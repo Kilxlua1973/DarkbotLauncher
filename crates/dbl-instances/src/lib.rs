@@ -147,7 +147,7 @@ fn private(rel: &Path) -> bool {
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
     let account = |name: &str| {
         ["account", "password", "credential", "do_not_send"].iter().any(|w| name.contains(w))
-            || ["alts", "ias.", "reauth", ".reauth"].iter().any(|w| name.starts_with(w))
+            || ["alts.", "ias.", "reauth", ".reauth"].iter().any(|w| name.starts_with(w))
     };
     match parts.as_slice() {
         [name] => {
@@ -165,11 +165,20 @@ fn private(rel: &Path) -> bool {
                     | "runtime"
                     | "webcache"
                     | "webcache2"
+                    | "clientid.txt"
+                    | "treatment_tags.json"
+                    // The last commands, also `/login <password>`.
+                    | "command_history.txt"
             ) || name.starts_with("launcher_")
+                // Java's crash files and dumps hold the whole command line with the access token.
+                || ["hs_err_pid", "replay_pid", "java_pid"].iter().any(|w| name.starts_with(w))
+                || name.ends_with(".log")
                 || account(name)
         }
-        ["saves" | "mods" | "resourcepacks" | "shaderpacks" | "datapacks" | "kubejs" | "scripts", ..] => false,
-        ["config", "ias"] => true,
+        ["saves" | "mods" | "resourcepacks" | "shaderpacks" | "datapacks" | "kubejs" | "scripts", ..]
+        | ["schematics" | "screenshots" | "replay_recordings", ..] => false,
+        // Backups a mod makes of its own settings hold its accounts as well.
+        ["config", "ias"] | [_, "backups"] => true,
         [_, name] | ["config", _, name] => account(name),
         _ => false,
     }
@@ -378,10 +387,14 @@ impl InstanceStore {
         let dir = self.dir(&inst.id);
         let result = (|| {
             std::fs::create_dir_all(&dir).map_err(|e| io(&e))?;
-            std::fs::write(dir.join(UNFINISHED), "").map_err(|e| io(&e))?;
+            let marker = std::fs::File::create(dir.join(UNFINISHED)).map_err(|e| io(&e))?;
+            // Held until the end, so a second launcher does not take this copy for an abandoned
+            // one. Where files cannot be locked it goes on without.
+            let _ = fs4::FileExt::try_lock(&marker);
             let out = fill(&dir)?;
             std::fs::create_dir_all(dir.join(".minecraft")).map_err(|e| io(&e))?;
             self.save(inst)?;
+            drop(marker);
             let _ = std::fs::remove_file(dir.join(UNFINISHED));
             Ok(out)
         })();
@@ -392,10 +405,14 @@ impl InstanceStore {
     }
 
     /// Folders of instances that were never finished because the launcher was ended in the
-    /// middle. To be asked only while nothing is being copied; the caller may delete them.
+    /// middle; the caller may delete them. A copy that is still running is not one of them.
     pub fn unfinished(&self) -> Vec<PathBuf> {
         let Ok(rd) = std::fs::read_dir(self.dirs.instances()) else { return Vec::new() };
-        rd.flatten().map(|e| e.path()).filter(|d| d.join(UNFINISHED).is_file() && !d.join(FILE).exists()).collect()
+        let abandoned = |marker: PathBuf| {
+            std::fs::File::open(marker)
+                .is_ok_and(|f| !matches!(fs4::FileExt::try_lock(&f), Err(fs4::TryLockError::WouldBlock)))
+        };
+        rd.flatten().map(|e| e.path()).filter(|d| !d.join(FILE).exists() && abandoned(d.join(UNFINISHED))).collect()
     }
 
     /// A linked game folder must be a real folder of its own: not the root of a drive, not
@@ -693,10 +710,17 @@ mod tests {
             "config/mod.toml",
             "config/ftbquests/quests/chapters/accounts.snbt",
             "kubejs/passwords.js",
-            "screenshots/2026.png",
+            "screenshots/altstadt.png",
+            "schematics/3x3_password_door.litematic",
+            "backups/Welt.zip",
         ];
         let leave = [
             "logs/latest.log",
+            "hs_err_pid4711.log",
+            "hs_err_pid4711.mdmp",
+            "java_pid4711.hprof",
+            "output-client.log",
+            "command_history.txt",
             "crash-reports/crash.txt",
             "usercache.json",
             "essential/microsoft_accounts.json",
@@ -707,6 +731,7 @@ mod tests {
             "config/client/Accounts.json",
             "meteor-client/accounts.nbt",
             "wurst/alts.encrypted_json",
+            "LiquidBounce/backups/auto.zip",
             ".sl_password",
             "launcher_msa_credentials.bin",
             "webcache2/Cookies",
@@ -756,7 +781,8 @@ mod tests {
         let (s, home) = store("takein");
         let from = foreign(&home);
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
-        std::fs::File::open(from.join("options.txt")).unwrap().set_modified(old).unwrap();
+        // Opened for writing: Windows allows the change of a date only then.
+        std::fs::File::options().write(true).open(from.join("options.txt")).unwrap().set_modified(old).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&home, from.join("saves/verknuepft")).unwrap();
         let leave = |rel: &Path| rel == Path::new("launcher.json");
@@ -863,8 +889,19 @@ mod tests {
         let lost = folder(false);
         // Ended right between the last two steps: complete.
         std::fs::write(s.dir(&done.id).join(UNFINISHED), "").unwrap();
-        assert_eq!(s.unfinished(), [half]);
+        assert_eq!(s.unfinished(), std::slice::from_ref(&half));
         assert!(lost.is_dir());
+        // A copy that is running (maybe in a second launcher) is not abandoned.
+        let running = Instance::new("Läuft", "1.21", 0);
+        let mut steps = 0;
+        s.take_in(&running, &foreign(&home), &|_| false, &mut |_| {
+            assert!(s.dir(&running.id).join(UNFINISHED).is_file());
+            assert_eq!(s.unfinished(), std::slice::from_ref(&half));
+            steps += 1;
+            true
+        })
+        .unwrap();
+        assert_eq!(steps, 4);
         // The marker does not wander into a copy.
         let copy = s.duplicate(&done.id, 1).unwrap();
         assert!(!s.dir(&copy.id).join(UNFINISHED).exists());

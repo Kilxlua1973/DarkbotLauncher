@@ -10,7 +10,9 @@ pub fn loader(name: &str, version: Option<&str>, minecraft: &str) -> Result<Load
         return Ok(Loader::Vanilla);
     }
     let version = strip_minecraft(version.unwrap_or_default().trim(), minecraft).to_string();
-    if version.is_empty() {
+    // Only OptiFine's do not begin with a number (`HD_U_I6`). Anything else is not a version but
+    // e.g. a folder somebody renamed: `1.8.9-Forge PvP`.
+    if version.is_empty() || !(version.starts_with(|c: char| c.is_ascii_digit()) || key == "optifine") {
         return Err(UnknownLoader);
     }
     match key.as_str() {
@@ -177,6 +179,7 @@ mod tests {
             ("1.20.1-OptiFine_HD_U_I6", None, "1.20.1", "opti-fine HD_U_I6"),
             ("1.12.2-LiteLoader1.12.2", None, "1.12.2", "lite-loader 1.12.2"),
             ("Mein Client", Some("1.8.9"), "1.8.9", "?"),
+            ("1.8.9-Forge PvP", None, "1.8.9", "?"),
         ] {
             assert_eq!(id(name, base), (minecraft.to_string(), loader.to_string()), "{name}");
         }

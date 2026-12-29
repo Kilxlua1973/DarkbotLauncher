@@ -3,6 +3,7 @@
 //! ```text
 //! gdlauncher_carbon/runtime_path_override          other data folder (if moved)
 //! gdlauncher_carbon/data/instances/<folder>/       instance.json, game files in instance/
+//! gdlauncher_next/override.data                    old: other data folder (if moved)
 //! gdlauncher_next/instances/<folder>/config.json   old: game files directly in the folder
 //! ```
 
@@ -14,16 +15,17 @@ use serde_json::Value;
 
 use crate::text::{iso_time, number, read_json, read_text, text, unix_time};
 use crate::version::{loader, Parsed};
-use crate::{scan_children, Found, Launcher, Read, Scan};
+use crate::{moved_or, scan_children, Found, Launcher, Read, Scan};
 
 pub fn scan(root: &Path, scan: &mut Scan) {
-    let moved =
-        read_text(&root.join("runtime_path_override")).map(|p| PathBuf::from(p.trim())).filter(|p| p.is_absolute());
-    let data = moved.unwrap_or_else(|| root.join("data"));
-    scan_children(&data.join("instances"), Some(Launcher::GdLauncher), scan);
-    // Old launcher (or its data folder was picked by hand).
+    let mut instances = |usual: PathBuf, setting: &str| {
+        let moved = read_text(&root.join(setting)).map(|p| PathBuf::from(p.trim())).filter(|p| p.is_absolute());
+        let data = moved_or(usual, moved, Launcher::GdLauncher, scan);
+        scan_children(&data.join("instances"), Some(Launcher::GdLauncher), scan);
+    };
+    instances(root.join("data"), "runtime_path_override");
     if root.file_name().is_some_and(|n| n == "gdlauncher_next") {
-        scan_children(&root.join("instances"), Some(Launcher::GdLauncher), scan);
+        instances(root.to_path_buf(), "override.data");
     }
 }
 

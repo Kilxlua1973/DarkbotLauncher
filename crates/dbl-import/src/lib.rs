@@ -21,7 +21,7 @@ mod version;
 
 use std::path::{Path, PathBuf};
 
-use dbl_core::instance::{GameVersion, Instance, Memory, Resolution, MAX_MEMORY_MB, MIN_MEMORY_MB};
+use dbl_core::instance::{GameVersion, Instance, Loader, Memory, Resolution, MAX_MEMORY_MB, MIN_MEMORY_MB};
 use serde::Serialize;
 
 pub use places::Places;
@@ -51,6 +51,8 @@ pub enum Hint {
     LoaderUnknown,
     /// Parts of the game itself were changed (jar mods); that is not taken over.
     GameModified,
+    /// It uses two mod loaders together; only one of them is taken over.
+    SecondLoader,
     /// Several profiles use the same folder: every import copies all of it.
     SharedFolder,
 }
@@ -78,6 +80,7 @@ pub struct Found {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub launcher: Launcher,
+    /// Name or folder; empty if it concerns the launcher as a whole.
     pub name: String,
     pub why: Why,
 }
@@ -91,8 +94,8 @@ pub enum Why {
     VersionUnknown,
     /// The folder with the game files is missing (never started, drive not connected).
     FolderMissing,
-    /// The other launcher is still open; its latest changes may be missing in the list.
-    StillOpen,
+    /// Not everything can be read until the other launcher was opened once.
+    OpenOnce,
 }
 
 type Read = Result<Found, Problem>;
@@ -107,7 +110,7 @@ impl Found {
         if !game_dir.is_dir() {
             return Err(problem(Why::FolderMissing));
         }
-        let found = Self {
+        let mut found = Self {
             launcher,
             group: None,
             game: parsed.game,
@@ -121,9 +124,16 @@ impl Found {
             name: name.clone(),
         };
         // The same check as when saving: a strange version never becomes an instance.
-        match found.instance(0, Memory::default()).validate() {
-            Ok(()) => Ok(found),
-            Err(_) => Err(problem(Why::VersionUnknown)),
+        let valid = |f: &Self| f.instance(0, Memory::default()).validate().is_ok();
+        if !valid(&found) {
+            // Maybe it is only the one of the loader; the worlds count more.
+            found.game.loader = Loader::Vanilla;
+            found.hints = vec![Hint::LoaderUnknown];
+        }
+        if valid(&found) {
+            Ok(found)
+        } else {
+            Err(problem(Why::VersionUnknown))
         }
     }
 
@@ -232,8 +242,12 @@ impl Scan {
 /// Looks in the usual folders of all launchers.
 pub fn scan_known(places: &Places) -> Scan {
     let mut scan = Scan::default();
+    let mut seen = Vec::new();
     for (launcher, root) in places.roots() {
-        if root.is_dir() {
+        // Two names of the list can be the same folder (Windows and macOS ignore the case).
+        let Ok(real) = std::fs::canonicalize(&root) else { continue };
+        if real.is_dir() && !seen.contains(&(launcher, real.clone())) {
+            seen.push((launcher, real));
             scan_root(launcher, &root, &mut scan);
         }
     }
@@ -269,15 +283,34 @@ pub fn scan_folder(dir: &Path) -> Scan {
             official::scan(&game, &mut scan);
         }
     }
-    if let Some(launcher) = prism::launcher_of(dir) {
-        prism::scan(launcher, dir, &mut scan);
+    let mut launcher = dir.join("configs").join("ATLauncher.json").is_file().then_some(Launcher::AtLauncher);
+    // A portable Prism can have its data in a folder of its own.
+    for root in [dir.to_path_buf(), dir.join("UserData")] {
+        if let Some(l) = prism::launcher_of(&root) {
+            launcher = Some(l);
+            prism::scan(l, &root, &mut scan);
+        }
     }
+    modrinth::scan(dir, None, &mut scan);
     gdlauncher::scan(dir, &mut scan);
     ftb::scan(dir, &mut scan);
     for sub in ["", "instances", "Instances", "minecraft/Instances"] {
-        scan_children(&dir.join(sub), None, &mut scan);
+        scan_children(&dir.join(sub), launcher, &mut scan);
     }
     scan.finish()
+}
+
+/// The folder another launcher was told to use, or its usual one. If the chosen one is not there
+/// (e.g. on a drive that is not connected), that is told.
+fn moved_or(usual: PathBuf, moved: Option<PathBuf>, launcher: Launcher, scan: &mut Scan) -> PathBuf {
+    match moved {
+        Some(dir) if dir.is_dir() => dir,
+        Some(dir) if dir != usual => {
+            scan.add(Err(folder_missing(launcher, &dir)));
+            usual
+        }
+        _ => usual,
+    }
 }
 
 fn scan_children(dir: &Path, launcher: Option<Launcher>, scan: &mut Scan) {
@@ -298,11 +331,9 @@ fn scan_one(dir: &Path, launcher: Option<Launcher>, scan: &mut Scan) -> bool {
         Some(curseforge::read(dir))
     } else if has("instance.json") {
         // Three launchers use this name; each reader says no to a file of the others.
-        gdlauncher::read(dir).or_else(|| ftb::read(dir)).or_else(|| atlauncher::read(dir)).or_else(|| {
-            let launcher = launcher?;
-            let json = text::read_json::<serde_json::Value>(&dir.join("instance.json"));
-            json.is_none().then(|| Err(unreadable(launcher, dir)))
-        })
+        let read = gdlauncher::read(dir).or_else(|| ftb::read(dir)).or_else(|| atlauncher::read(dir));
+        // Broken or very old. In a folder of unknown origin it can be from any program.
+        read.or_else(|| Some(Err(unreadable(launcher?, dir))))
     } else if has("config.json") {
         gdlauncher::read_old(dir)
     } else {
@@ -318,6 +349,11 @@ fn scan_one(dir: &Path, launcher: Option<Launcher>, scan: &mut Scan) -> bool {
 fn unreadable(launcher: Launcher, dir: &Path) -> Problem {
     let name = dir.file_name().and_then(|n| tidy(&n.to_string_lossy(), 64)).unwrap_or_default();
     Problem { launcher, name, why: Why::Unreadable }
+}
+
+/// A folder named in the settings of the other launcher is not there.
+fn folder_missing(launcher: Launcher, dir: &Path) -> Problem {
+    Problem { launcher, name: dir.display().to_string(), why: Why::FolderMissing }
 }
 
 /// A folder or file name taken from another launcher's data: never a path that leads elsewhere.

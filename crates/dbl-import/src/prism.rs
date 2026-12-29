@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! prismlauncher.cfg                     where the instances are (InstanceDir)
-//! instances/instgroups.json             groups
+//! instgroups.json                       groups (older: instances/instgroups.json)
 //! instances/<folder>/instance.cfg       name, play time, memory …
 //! instances/<folder>/mmc-pack.json      Minecraft version and mod loader
 //! instances/<folder>/minecraft/         game folder (or .minecraft/)
@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use crate::text::{number, parse_cfg, read_json, read_text, text, unix_time};
 use crate::version::{loader, Parsed};
-use crate::{scan_children, unreadable, Found, Hint, Launcher, Problem, Read, Scan, Why};
+use crate::{folder_missing, scan_children, unreadable, Found, Hint, Launcher, Read, Scan};
 
 const SETTINGS: [(&str, Launcher); 3] =
     [("prismlauncher.cfg", Launcher::Prism), ("polymc.cfg", Launcher::PolyMc), ("multimc.cfg", Launcher::MultiMc)];
@@ -36,12 +36,21 @@ pub fn scan(launcher: Launcher, root: &Path, scan: &mut Scan) {
     let more: Vec<String> =
         set("AdditionalInstanceDirs").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
     dirs.extend(more.iter().filter(|d| !d.trim().is_empty()).map(|d| root.join(d.trim())));
+    let before = scan.found.len();
     for dir in dirs {
         if dir.is_dir() {
             scan_children(&dir, Some(launcher), scan);
         } else if dir != root.join("instances") {
             // E.g. on a drive that is not connected.
-            scan.add(Err(Problem { launcher, name: dir.display().to_string(), why: Why::FolderMissing }));
+            scan.add(Err(folder_missing(launcher, &dir)));
+        }
+    }
+    // Newer versions keep the groups of all folders here; the file in `instances/` is then a
+    // leftover.
+    if let Some(groups) = read_json::<Value>(&root.join("instgroups.json")) {
+        for f in scan.found.iter_mut().skip(before) {
+            let group = f.game_dir.parent().and_then(|dir| group_in(&groups, dir));
+            f.set_group(group.as_deref());
         }
     }
 }
@@ -66,13 +75,18 @@ pub fn read(launcher: Launcher, dir: &Path) -> Read {
         return Err(unreadable(launcher, dir));
     };
     let pack_file = dir.join("mmc-pack.json");
-    let parsed = if pack_file.is_file() {
+    let versions = if pack_file.is_file() {
         let Some(pack) = read_json::<Pack>(&pack_file) else { return Err(unreadable(launcher, dir)) };
         from_components(&pack.components)
     } else {
         // Very old MultiMC instances keep the versions in instance.cfg.
         from_old_cfg(&cfg)
     };
+    let second_loader = versions.as_ref().is_some_and(|(_, loaders)| loaders.len() > 1);
+    let parsed = versions.map(|(minecraft, loaders)| {
+        let found = loaders.first().map_or(Ok(Loader::Vanilla), |(name, v)| loader(name, v.as_deref(), &minecraft));
+        Parsed::new(&minecraft, found)
+    });
     // The launcher's own rule: `minecraft` counts unless only `.minecraft` is there.
     let (plain, dotted) = (dir.join("minecraft"), dir.join(".minecraft"));
     let game_dir = if dotted.is_dir() && !plain.is_dir() { dotted } else { plain };
@@ -83,7 +97,8 @@ pub fn read(launcher: Launcher, dir: &Path) -> Read {
     f.playtime_secs = num("totalTimePlayed").unwrap_or(0);
     f.last_played_at = num("lastLaunchTime").and_then(unix_time);
     if on("OverrideMemory") {
-        f.set_memory(num("MinMemAlloc"), num("MaxMemAlloc"));
+        // The launcher starts the game with the larger one as maximum, whichever it is.
+        f.set_memory(num("MinMemAlloc").min(num("MaxMemAlloc")), num("MinMemAlloc").max(num("MaxMemAlloc")));
     }
     if on("OverrideWindow") {
         f.set_window(num("MinecraftWinWidth"), num("MinecraftWinHeight"), false);
@@ -93,10 +108,16 @@ pub fn read(launcher: Launcher, dir: &Path) -> Read {
     if ["jarmods", "patches"].iter().any(|d| std::fs::read_dir(dir.join(d)).is_ok_and(|mut rd| rd.next().is_some())) {
         f.hints.push(Hint::GameModified);
     }
+    if second_loader {
+        f.hints.push(Hint::SecondLoader);
+    }
     Ok(f)
 }
 
-fn from_components(components: &[Component]) -> Option<Parsed> {
+/// Minecraft version and the mod loaders (name, version), the most important one first.
+type Versions = (String, Vec<(&'static str, Option<String>)>);
+
+fn from_components(components: &[Component]) -> Option<Versions> {
     let version = |c: &Component| text(&c.version).or_else(|| text(&c.cached_version));
     let active = || components.iter().filter(|c| c.disabled != Value::Bool(true));
     let uid = |c: &Component| text(&c.uid).unwrap_or_default();
@@ -109,26 +130,26 @@ fn from_components(components: &[Component]) -> Option<Parsed> {
         // Last: it was also used together with Forge.
         "com.mumfrey.liteloader",
     ];
-    let found = loaders.iter().find_map(|l| active().find(|c| uid(c) == *l).map(|c| (*l, version(c))));
-    Some(Parsed::new(
-        &minecraft,
-        found.map_or(Ok(Loader::Vanilla), |(name, version)| loader(name, version.as_deref(), &minecraft)),
+    let found = loaders.iter().filter_map(|l| active().find(|c| uid(c) == *l).map(|c| (*l, version(c))));
+    Some((minecraft, found.collect()))
+}
+
+fn from_old_cfg(cfg: &BTreeMap<String, String>) -> Option<Versions> {
+    let set = |key: &str| cfg.get(key).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let found = [("forge", "ForgeVersion"), ("liteloader", "LiteloaderVersion")];
+    Some((
+        set("IntendedVersion")?,
+        found.into_iter().filter_map(|(name, key)| set(key).map(|v| (name, Some(v)))).collect(),
     ))
 }
 
-fn from_old_cfg(cfg: &BTreeMap<String, String>) -> Option<Parsed> {
-    let set = |key: &str| cfg.get(key).map(|v| v.trim()).filter(|v| !v.is_empty());
-    let minecraft = set("IntendedVersion")?;
-    let found = [("forge", "ForgeVersion"), ("liteloader", "LiteloaderVersion")]
-        .into_iter()
-        .find_map(|(name, key)| set(key).map(|v| loader(name, Some(v), minecraft)));
-    Some(Parsed::new(minecraft, found.unwrap_or(Ok(Loader::Vanilla))))
+fn group_of(dir: &Path) -> Option<String> {
+    group_in(&read_json(&dir.parent()?.join("instgroups.json"))?, dir)
 }
 
 /// `{"groups": {"Survival": {"instances": ["folder", …]}}}`
-fn group_of(dir: &Path) -> Option<String> {
+fn group_in(json: &Value, dir: &Path) -> Option<String> {
     let folder = dir.file_name()?.to_str()?;
-    let json: Value = read_json(&dir.parent()?.join("instgroups.json"))?;
     let has = |g: &Value| g["instances"].as_array().is_some_and(|l| l.iter().any(|i| i.as_str() == Some(folder)));
     json["groups"].as_object()?.iter().find(|(_, g)| has(g)).map(|(name, _)| name.clone())
 }

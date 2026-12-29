@@ -50,7 +50,7 @@ beforeEach(() => {
       found('Schon da'),
       found('Technik', { launcher: 'curseforge', loader: 'forge', hints: ['gameModified'] }),
     ],
-    problems: [{ launcher: 'modrinth', name: 'Modrinth App', why: 'stillOpen' }],
+    problems: [{ launcher: 'modrinth', name: '', why: 'openOnce' }],
   });
 });
 
@@ -63,7 +63,7 @@ describe('ImportLaunchers', () => {
     expect(within(prism).getByRole('checkbox', { name: /Schon da/ })).toHaveAccessibleName(/schon da/);
     expect(screen.getByRole('checkbox', { name: /Technik/ })).toHaveAccessibleName(/1\.21 · forge · Änderungen am Spiel selbst/);
     expect(screen.getByText(/noch nicht, das folgt mit einem Update/)).toBeInTheDocument();
-    expect(screen.getByText(/Modrinth App: Ist noch offen/)).toBeInTheDocument();
+    expect(screen.getByText(/^Modrinth App: Nicht alles ist lesbar/)).toBeInTheDocument();
 
     // Nothing is chosen at first; "all" leaves out what is there already.
     expect(screen.getByRole('button', { name: 'Importieren (0)' })).toBeDisabled();
@@ -80,7 +80,9 @@ describe('ImportLaunchers', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Dateien werden gezählt … Survival');
     act(() => s.onProgress({ phase: 'copying', index: 2, count: 2, name: 'Schon da', doneBytes: 3 * 1024 ** 3, totalBytes: 4 * 1024 ** 3 }));
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
-    expect(screen.getByRole('status')).toHaveTextContent('2 von 2: Schon da · 3 GB von 4 GB');
+    // Only the instance is read aloud, not every number.
+    expect(screen.getByRole('status')).toHaveTextContent(/^2 von 2: Schon da$/);
+    expect(screen.getByText('3 GB von 4 GB kopiert')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(api.cancelImport).toHaveBeenCalled();
     act(() =>

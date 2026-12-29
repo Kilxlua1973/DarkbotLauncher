@@ -7,7 +7,7 @@ use dbl_core::instance::Loader;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::text::{iso_time, number, read_json, text};
+use crate::text::{iso_time, number, read_json, text, unix_time};
 use crate::version::{loader, Parsed};
 use crate::{Found, Launcher, Read};
 
@@ -40,7 +40,8 @@ pub fn read(dir: &Path) -> Option<Read> {
         Parsed::new(&minecraft, found)
     });
     Some(Found::new(Launcher::AtLauncher, dir, text(&part.name), parsed, dir.to_path_buf()).map(|mut f| {
-        f.last_played_at = iso_time(&part.last_played);
+        // Text; another importer has also seen a number.
+        f.last_played_at = iso_time(&part.last_played).or_else(|| number(&part.last_played).and_then(unix_time));
         f.set_memory(None, number(&part.maximum_memory));
         f.launcher_file = |name| {
             matches!(name, "instance.png" | "bin" | "lib" | "natives" | ".atlauncher")

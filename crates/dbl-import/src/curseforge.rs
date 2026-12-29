@@ -19,6 +19,7 @@ struct File {
     game_version: Value,
     base_mod_loader: Value,
     last_played: Value,
+    time_played: Value,
     is_memory_override: Value,
     allocated_memory: Value,
 }
@@ -40,6 +41,8 @@ pub fn read(dir: &Path) -> Read {
     });
     let mut f = Found::new(Launcher::CurseForge, dir, text(&file.name), parsed, dir.to_path_buf())?;
     f.last_played_at = iso_time(&file.last_played);
+    // Milliseconds (missing in older files).
+    f.playtime_secs = number(&file.time_played).unwrap_or(0) / 1000;
     if file.is_memory_override == Value::Bool(true) {
         f.set_memory(None, number(&file.allocated_memory));
     }

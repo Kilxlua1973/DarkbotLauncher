@@ -236,7 +236,8 @@ impl Instance {
         // später Ordnername unter versions/, „.“ oder „..“ würden dort hinausführen.
         let starts_ok = mc.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
         if !starts_ok
-            || mc.len() > 32
+            // Mojang's longest so far: `1.19_deep_dark_experimental_snapshot-1`
+            || mc.len() > 64
             || mc.contains("..")
             || !mc.chars().all(|c| c.is_ascii_alphanumeric() || "._- ".contains(c))
         {

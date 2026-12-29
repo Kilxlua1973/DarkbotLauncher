@@ -27,6 +27,7 @@ Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Lau
 - Alles im Spielordner: Welten, Mods, Ressourcenpakete, Einstellungen, Screenshots.
 - Name, Gruppe, Minecraft-Version, Mod-Loader, Spielzeit, zuletzt gespielt, eigene Fenstergröße und eigener
   Arbeitsspeicher. Ohne eigenen Arbeitsspeicher gilt die Empfehlung für diesen Computer und die Zahl der Mods.
+  Bei GDLauncher kommt die Gruppe nicht mit (sie steht nur in seiner Datenbank), bei der FTB App die Fenstergröße nicht.
 
 ## Was nicht mitkommt
 
@@ -53,17 +54,19 @@ Tray-Menü.
 
 Abbrechen geht jederzeit; fertige Instanzen bleiben, die angefangene wird entfernt. Wird der Launcher mittendrin beendet,
 räumt er beim nächsten Start auf. Er erkennt seine angefangenen Kopien an der Datei `.unfinished`; einen Ordner ohne diese
-Datei löscht er nie, auch wenn die `instance.json` fehlt.
+Datei löscht er nie, auch wenn die `instance.json` fehlt. Solange eine Kopie läuft, ist die Datei gesperrt: So räumt auch
+ein zweiter Launcher sie nicht weg.
 
 ## Modrinth App
 
-Ihre Instanzliste ist eine SQLite-Datenbank, in der auch ihre Anmeldung liegt. Der Launcher öffnet sie nur lesend
-(`immutable`: keine Sperre, keine Zusatzdateien), fragt nur Instanzen und Ordner ab und legt keine Kopie an. Läuft die App
-noch, stehen die neuesten Änderungen in einer zweiten Datei (`app.db-wal`). Dann kommt der Hinweis, die App zu schließen
-und noch einmal zu suchen.
+Ihre Instanzliste ist eine SQLite-Datenbank, in der auch ihre Anmeldung liegt. Der Launcher öffnet sie nur lesend, fragt
+nur Instanzen und Ordner ab, legt keine Kopie an und ändert dort keine Datei. Die neuesten Änderungen stehen oft in einer
+zweiten Datei (`app.db-wal`), solange die App läuft oder wenn sie nicht sauber beendet wurde; auch die liest er mit
+(`readonly_shm`). Fehlt die dazugehörige `app.db-shm`, kommt der Hinweis, die App einmal zu öffnen. Denselben Hinweis gibt
+es bei Daten einer sehr alten App ohne Datenbank: Die heutige übernimmt sie beim ersten Start.
 
 ## Nicht auf der VM geprüft
 
-Die Tests bauen die Ordner aller neun Launcher so nach, wie deren Quelltext sie beschreibt; CurseForge ist nicht offen,
-dort nach bekannten Beispielen. Mit echten Installationen ist der Import noch nicht gelaufen, unter Windows und macOS auch
-nicht.
+Die Tests bauen die Ordner aller neun Launcher so nach, wie deren Quelltext sie beschreibt. CurseForge ist nicht offen: Dort
+gelten echte `minecraftinstance.json` aus öffentlichen Modpack-Projekten als Vorlage. Mit echten Installationen ist der
+Import noch nicht gelaufen, unter Windows und macOS auch nicht.

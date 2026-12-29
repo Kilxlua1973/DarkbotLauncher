@@ -116,7 +116,9 @@ fn prism_polymc_and_multimc() {
     h.write(&format!("{PRISM}/.LAUNCHER_TEMP/x"), "x");
 
     // MultiMC: old format, `.minecraft`, instances in another folder.
-    h.write("MultiMC/multimc.cfg", format!("InstanceDir={}\n", h.0.join("mmc").display()));
+    // A backslash (Windows) would be written twice there.
+    let moved = h.0.join("mmc").display().to_string().replace('\\', "\\\\");
+    h.write("MultiMC/multimc.cfg", format!("InstanceDir={moved}\n"));
     h.write(
         "mmc/alt/instance.cfg",
         "InstanceType=OneSix\nIntendedVersion=1.7.10\nForgeVersion=10.13.4.1614\nname=Alt \\#1\n",
@@ -193,7 +195,8 @@ fn curseforge() {
             "All the Mods 9",
             "1.20.1",
             json!({"name": "forge-47.2.0", "minecraftVersion": "1.20.1"}),
-            json!({"isMemoryOverride": true, "allocatedMemory": 10240, "lastPlayed": "2024-01-02T03:04:05.678Z"}),
+            json!({"isMemoryOverride": true, "allocatedMemory": 10240, "lastPlayed": "2024-01-02T03:04:05.678Z",
+                "timePlayed": 614_945_106, "playedCount": 114}),
         ),
     );
     h.write(
@@ -227,6 +230,7 @@ fn curseforge() {
     let atm = f["All the Mods 9"];
     assert_eq!(atm.game.loader, Loader::Forge { version: "47.2.0".into() });
     assert_eq!((atm.memory.map(|m| m.max_mb), atm.last_played_at), (Some(10240), Some(1_704_164_645)));
+    assert_eq!((atm.playtime_secs, f["Neo"].playtime_secs), (614_945, 0), "milliseconds; missing in older files");
     assert_eq!(f["Fabric"].game.loader, Loader::Fabric { version: "0.15.11".into() });
     assert_eq!((f["Fabric"].memory, f["Fabric"].last_played_at), (None, None));
     assert_eq!(f["Neo"].game.loader, Loader::NeoForge { version: "21.1.80".into() });
@@ -348,15 +352,32 @@ fn modrinth_app_since_june_2026() {
     );
     assert!(s.problems.is_empty(), "{:?}", s.problems);
 
-    // While the app is open, its latest changes are in a second file: say so.
+    // While the app is open, or if it ended without closing the file, its latest changes are in a
+    // second one.
     let writer = rusqlite::Connection::open(root.join("app.db")).unwrap();
     writer.pragma_update(None, "journal_mode", "wal").unwrap();
     writer.execute_batch("UPDATE instances SET name = 'Neuer Name' WHERE id = '1'").unwrap();
-    let before = snapshot(&root);
-    let s = scan_known(&places);
-    assert_eq!(snapshot(&root), before);
-    assert_eq!(why(&s), [(Launcher::Modrinth, "Modrinth App", Why::StillOpen)]);
-    assert_eq!(s.found.len(), 2);
+    // As after a crash: the three files, and nobody has them open.
+    let killed = h.0.join("abgestuerzt/ModrinthApp");
+    std::fs::create_dir_all(&killed).unwrap();
+    for file in ["app.db", "app.db-wal", "app.db-shm"] {
+        std::fs::copy(root.join(file), killed.join(file)).unwrap();
+    }
+    for dir in [&root, &killed] {
+        let before = snapshot(dir);
+        let s = scan_folder(dir);
+        assert!(s.problems.is_empty() && by_name(&s).contains_key("Neuer Name"), "{}: {s:?}", dir.display());
+        // (Writer and reader are one process in this test and share the third file.)
+        let same =
+            |(p, v): (&PathBuf, &Vec<u8>)| before.get(p) == Some(v) || (dir == &root && p.ends_with("app.db-shm"));
+        assert!(snapshot(dir).iter().all(same), "not a single byte changed");
+    }
+    // Without the third file the latest changes cannot be read: say so.
+    std::fs::remove_file(killed.join("app.db-shm")).unwrap();
+    let before = snapshot(&killed);
+    let s = scan_folder(&killed);
+    assert_eq!((why(&s), s.found.len()), (vec![(Launcher::Modrinth, "", Why::OpenOnce)], 2));
+    assert!(snapshot(&killed) == before);
     drop(writer);
     let s = scan_known(&places);
     assert!(s.problems.is_empty() && by_name(&s).contains_key("Neuer Name"), "after closing the app");
@@ -522,7 +543,7 @@ fn official_launcher() {
             ("Aus dem Store", "1.8.9", Loader::Vanilla),
             ("Eigenbau", "1.20.1", Loader::Vanilla),
             ("Forge", "1.20.1", Loader::Forge { version: "47.2.0".into() }),
-            ("Minecraft 26.4.1", "26.4.1", Loader::Vanilla),
+            ("Minecraft Launcher 26.4.1", "26.4.1", Loader::Vanilla),
             ("Neo", "1.20.4", Loader::NeoForge { version: "20.4.80-beta".into() }),
         ]
     );
@@ -611,4 +632,82 @@ fn names_groups_and_limits() {
     // A version that would lead outside never becomes an instance.
     let bad = Found::new(Launcher::Prism, &h.0, None, game("../../x"), h.0.clone()).unwrap_err();
     assert_eq!(bad.why, Why::VersionUnknown);
+}
+
+#[test]
+fn moved_folders_and_newer_places() {
+    let h = Home::new("umzug");
+    // Prism: the groups are now in the launcher's folder; the old file is a leftover.
+    let two = json!([{"uid": "net.minecraft", "version": "1.12.2"}, {"uid": "com.mumfrey.liteloader", "version": "1.12.2"},
+        {"uid": "net.minecraftforge", "version": "14.23.5.2860"}]);
+    prism_instance(&h, &format!("{PRISM}/a"), "name=A\nOverrideMemory=true\nMinMemAlloc=8192\nMaxMemAlloc=4096\n", two);
+    let groups = |name: &str| json!({"groups": {name: {"instances": ["a"]}}}).to_string();
+    h.write(&format!("{PRISM}/instgroups.json"), groups("Damals"));
+    h.write("data/PrismLauncher/instgroups.json", groups("Heute"));
+    // GDLauncher and FTB: the chosen folder is gone, the usual one still has instances.
+    let gdl = json!({"name": "G", "game_configuration": {"version": {"release": "1.21"}}}).to_string();
+    h.write("data/gdlauncher_carbon/data/instances/g/instance.json", gdl);
+    std::fs::create_dir_all(h.0.join("data/gdlauncher_carbon/data/instances/g/instance")).unwrap();
+    h.write("data/gdlauncher_carbon/runtime_path_override", h.0.join("weg").display().to_string());
+    h.write("local/.ftba/instances/f/instance.json", json!({"name": "F", "mcVersion": "1.21"}).to_string());
+    h.write("local/.ftba/storage/settings.json", json!({"instanceLocation": h.0.join("fort")}).to_string());
+    // Old GDLauncher, moved; ATLauncher from a Linux package with one broken file.
+    h.write("config/gdlauncher_next/override.data", h.0.join("neu").display().to_string());
+    h.write(
+        "neu/instances/Alt/config.json",
+        json!({"loader": {"loaderType": "vanilla", "mcVersion": "1.16.5"}}).to_string(),
+    );
+    h.write("data/atlauncher/configs/ATLauncher.json", "{}");
+    let atl = json!({"id": "1.21", "launcher": {"name": "T", "lastPlayed": 1_704_164_645_678_u64}}).to_string();
+    h.write("data/atlauncher/instances/t/instance.json", atl);
+    h.write("data/atlauncher/instances/k/instance.json", "{");
+
+    let s = scan_known(&h.places());
+    let f = by_name(&s);
+    assert_eq!(f.keys().copied().collect::<Vec<_>>(), ["A", "Alt", "F", "G", "T"]);
+    assert_eq!((f["A"].group.as_deref(), f["A"].hints.clone()), (Some("Heute"), vec![Hint::SecondLoader]));
+    assert_eq!(f["A"].memory, Some(Memory { min_mb: 4096, max_mb: 8192 }));
+    assert_eq!(f["T"].last_played_at, Some(1_704_164_645));
+    let gone = |dir: &str| h.0.join(dir).display().to_string();
+    let mut problems: Vec<_> = s.problems.iter().map(|p| (p.name.clone(), p.why)).collect();
+    problems.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut want =
+        [(gone("weg"), Why::FolderMissing), (gone("fort"), Why::FolderMissing), ("k".into(), Why::Unreadable)];
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(problems, want);
+    // Picked by hand it is told as well, and a portable Prism is found through its folder.
+    assert_eq!(why(&scan_folder(&h.0.join("data/atlauncher"))), [(Launcher::AtLauncher, "k", Why::Unreadable)]);
+    prism_instance(&h, "p/UserData/instances/x", "name=X\n", json!([{"uid": "net.minecraft", "version": "1.21"}]));
+    h.write("p/UserData/prismlauncher.cfg", "");
+    assert_eq!(scan_folder(&h.0.join("p")).found.len(), 1);
+    // Profiles of the Modrinth App before it had a database.
+    h.write("data/com.modrinth.theseus/profiles/x/profile.json", "{}");
+    assert!(why(&scan_known(&h.places())).contains(&(Launcher::Modrinth, "", Why::OpenOnce)));
+}
+
+#[test]
+fn official_launcher_in_two_editions_and_renamed_versions() {
+    let h = Home::new("beide");
+    let file = json!({"type": "release", "releaseTime": "T1", "downloads": {"client": {}}}).to_string();
+    h.write(".minecraft/versions/MeinVanilla/MeinVanilla.json", file);
+    h.write(
+        ".minecraft/versions/version_manifest_v2.json",
+        json!({"versions": [{"id": "1.7.10", "releaseTime": "T1"}]}).to_string(),
+    );
+    let profile = |used: &str, args: &str| json!({"name": "S", "type": "custom", "lastVersionId": "1.21", "lastUsed": used, "javaArgs": args, "gameDir": h.0});
+    let old = json!({"a": profile("2020-01-02T03:04:05Z", "-Xmx2G"),
+        "b": {"name": "Neu angelegt", "type": "custom", "lastVersionId": "MeinVanilla"},
+        "c": {"name": "Kopie", "type": "custom", "lastVersionId": "1.8.9-forge1.8.9-11.15.1.2318-1.8.9 - Kopie"},
+        "d": {"name": "", "type": "latest-release", "lastVersionId": "latest-release"}});
+    h.write(".minecraft/launcher_profiles.json", json!({"profiles": old}).to_string());
+    let store = json!({"profiles": {"x": profile("2026-01-02T03:04:05Z", "-Xmx8G")}}).to_string();
+    h.write(".minecraft/launcher_profiles_microsoft_store.json", store);
+
+    let s = scan_known(&h.places());
+    let f = by_name(&s);
+    assert!(s.problems.is_empty(), "the unused standard profile is left out: {:?}", s.problems);
+    assert_eq!(f.keys().copied().collect::<Vec<_>>(), ["Kopie", "Neu angelegt", "S"]);
+    assert_eq!((f["S"].memory.map(|m| m.max_mb), f["S"].hints.len()), (Some(8192), 0), "the current one, counted once");
+    assert_eq!(f["Neu angelegt"].game.minecraft, "1.7.10", "a renamed folder");
+    assert_eq!((f["Kopie"].game.minecraft.as_str(), f["Kopie"].hints[0]), ("1.8.9", Hint::LoaderUnknown));
 }

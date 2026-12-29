@@ -18,9 +18,9 @@ export const LAUNCHER_NAMES = {
 export type LauncherId = keyof typeof LAUNCHER_NAMES;
 
 /** Something to know before importing (see `Hint` in dbl-import). */
-export const HINTS = ['loaderUnknown', 'gameModified', 'sharedFolder'] as const;
+export const HINTS = ['loaderUnknown', 'gameModified', 'secondLoader', 'sharedFolder'] as const;
 /** Why something cannot be imported (see `Why` in dbl-import). */
-export const REASONS = ['unreadable', 'versionUnknown', 'folderMissing', 'stillOpen'] as const;
+export const REASONS = ['unreadable', 'versionUnknown', 'folderMissing', 'openOnce'] as const;
 
 export interface FoundInstance {
   id: string;

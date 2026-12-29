@@ -2,7 +2,7 @@
 //! `profiles/<folder>/`.
 //!
 //! The database also holds the sign-in of the Modrinth App. Only the tables below are read, and
-//! no copy of the file is made.
+//! no copy of the file is made. The way it is opened does not change a single file there.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::text::{number, unix_time};
 use crate::version::{loader, Parsed};
-use crate::{plain_name, Found, Launcher, Problem, Scan, Why};
+use crate::{folder_missing, plain_name, Found, Launcher, Problem, Scan, Why};
 
 /// Since June 2026.
 const NEW: &str = "
@@ -33,24 +33,36 @@ const OLD: &str = "
 
 /// `only`: a folder the user picked inside of it (all profiles or a single one).
 pub fn scan(root: &Path, only: Option<&Path>, scan: &mut Scan) {
+    let problem = |name: &str, why| Problem { launcher: Launcher::Modrinth, name: name.to_string(), why };
     let db = root.join("app.db");
     if !db.is_file() {
+        // Before there was a database, every profile had a file. The app takes them over when it
+        // is started.
+        let old = |e: std::fs::DirEntry| e.path().join("profile.json").is_file();
+        if std::fs::read_dir(root.join("profiles")).is_ok_and(|rd| rd.flatten().any(old)) {
+            scan.add(Err(problem("", Why::OpenOnce)));
+        }
         return;
     }
-    let problem = |name: &str, why| Problem { launcher: Launcher::Modrinth, name: name.to_string(), why };
-    // While the app runs (or after a crash) the latest changes are in a second file. Reading that
-    // one as well would change files of the app, so the user is asked to close it instead.
-    if std::fs::metadata(root.join("app.db-wal")).is_ok_and(|m| m.len() > 0) {
-        scan.add(Err(problem("Modrinth App", Why::StillOpen)));
-    }
-    let (base, rows) = match read(&db) {
-        Ok(r) => r,
-        Err(_) => return scan.add(Err(problem("app.db", Why::Unreadable))),
+    // While the app runs, or if it did not close the database when it ended, the latest changes
+    // are in a second file (`-wal`). SQLite needs a third one (`-shm`) to read them.
+    let newest = std::fs::metadata(root.join("app.db-wal")).is_ok_and(|m| m.len() > 0);
+    let complete = match newest {
+        false => read(&db, ALONE).ok(),
+        true if root.join("app.db-shm").is_file() => read(&db, WITH_NEWEST).ok(),
+        true => None,
     };
+    let all = complete.is_some();
+    let Some((base, rows)) = complete.or_else(|| read(&db, ALONE).ok()) else {
+        return scan.add(Err(problem("app.db", Why::Unreadable)));
+    };
+    if !all {
+        scan.add(Err(problem("", Why::OpenOnce)));
+    }
     let base = base.unwrap_or_else(|| root.to_path_buf());
     if !base.is_dir() {
         // Moved to a drive that is not connected.
-        return scan.add(Err(problem(&base.display().to_string(), Why::FolderMissing)));
+        return scan.add(Err(folder_missing(Launcher::Modrinth, &base)));
     }
     let only = only.map(|o| std::fs::canonicalize(o).unwrap_or_else(|_| o.to_path_buf()));
     for row in rows {
@@ -97,10 +109,15 @@ impl Row {
     }
 }
 
+/// Only `app.db`: SQLite neither locks it nor looks at or creates other files.
+const ALONE: &str = "immutable=1";
+/// Together with `-wal` and `-shm`, but the latter is not written either.
+const WITH_NEWEST: &str = "readonly_shm=1";
+
 /// The data folder, if it was moved, and all instances.
-fn read(db: &Path) -> rusqlite::Result<(Option<PathBuf>, Vec<Row>)> {
+fn read(db: &Path, how: &str) -> rusqlite::Result<(Option<PathBuf>, Vec<Row>)> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(uri(db), flags)?;
+    let conn = Connection::open_with_flags(format!("{}?{how}", uri(db)), flags)?;
     let has = |table: &str| {
         conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| {
             r.get::<_, i64>(0)
@@ -138,7 +155,6 @@ fn read(db: &Path) -> rusqlite::Result<(Option<PathBuf>, Vec<Row>)> {
     Ok((moved.filter(|d| !d.trim().is_empty()).map(PathBuf::from), rows))
 }
 
-/// `immutable`: SQLite neither locks the file nor creates others next to it.
 fn uri(db: &Path) -> String {
     #[cfg(unix)]
     let path = std::os::unix::ffi::OsStrExt::as_bytes(db.as_os_str()).to_vec();
@@ -156,5 +172,5 @@ fn uri(db: &Path) -> String {
             out.push_str(&format!("%{b:02X}"));
         }
     }
-    out + "?immutable=1"
+    out
 }

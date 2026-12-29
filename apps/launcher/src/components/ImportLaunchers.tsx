@@ -15,7 +15,7 @@ function Progress({ progress }: { progress: ImportProgress | null }) {
   const copying = progress?.phase === 'copying' ? progress : null;
   const percent = copying && copying.totalBytes > 0 ? Math.min(100, Math.floor((copying.doneBytes / copying.totalBytes) * 100)) : 0;
   return (
-    <div className="flex flex-col gap-1" role="status">
+    <div className="flex flex-col gap-1">
       <div
         className="h-3 overflow-hidden rounded bg-bg"
         role="progressbar"
@@ -26,17 +26,17 @@ function Progress({ progress }: { progress: ImportProgress | null }) {
       >
         <div className="h-full bg-accent transition-[width]" style={{ width: `${percent}%` }} />
       </div>
-      <p className="text-xs text-text-muted">
+      {/* Read aloud only when the next instance begins, not with every number. */}
+      <p role="status" className="text-xs text-text-muted">
         {copying
-          ? t('import.copying', {
-              index: copying.index,
-              count: copying.count,
-              name: copying.name,
-              done: formatBytes(copying.doneBytes),
-              total: formatBytes(copying.totalBytes),
-            })
+          ? t('import.copying', { index: copying.index, count: copying.count, name: copying.name })
           : t('import.counting', { name: progress?.name ?? '' })}
       </p>
+      {copying && (
+        <p className="text-xs text-text-muted">
+          {t('import.copied', { done: formatBytes(copying.doneBytes), total: formatBytes(copying.totalBytes) })}
+        </p>
+      )}
       <p className="text-xs text-text-muted">
         {t('import.keepOpen')}{' '}
         <button type="button" onClick={cancel} className="underline">
@@ -156,7 +156,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
               <ul className="list-disc pl-5">
                 {problems.map((p, n) => (
                   <li key={n}>
-                    {LAUNCHER_NAMES[p.launcher]} · {p.name}: {t(`import.why.${p.why}`)}
+                    {[LAUNCHER_NAMES[p.launcher], p.name].filter(Boolean).join(' · ')}: {t(`import.why.${p.why}`)}
                   </li>
                 ))}
               </ul>

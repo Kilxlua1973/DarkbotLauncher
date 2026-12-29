@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::text::{number, read_json, text, unix_time};
 use crate::version::from_version_id;
-use crate::{scan_children, Found, Launcher, Read, Scan};
+use crate::{moved_or, scan_children, Found, Launcher, Read, Scan};
 
 pub fn scan(root: &Path, scan: &mut Scan) {
     // The instances can be moved; current and older place of the settings.
@@ -16,13 +16,10 @@ pub fn scan(root: &Path, scan: &mut Scan) {
         let json: Value = read_json(&root.join(p))?;
         text(&json["instanceLocation"]).map(PathBuf::from).filter(|p| p.is_absolute())
     });
-    match moved {
-        Some(dir) => scan_children(&dir, Some(Launcher::Ftb), scan),
-        // Without its settings this could be the `instances` folder of any other launcher.
-        None if root.file_name().is_some_and(|n| n == ".ftba") => {
-            scan_children(&root.join("instances"), Some(Launcher::Ftb), scan);
-        }
-        None => {}
+    // Without its settings this could be the `instances` folder of any other launcher.
+    if moved.is_some() || root.file_name().is_some_and(|n| n == ".ftba") {
+        let dir = moved_or(root.join("instances"), moved, Launcher::Ftb, scan);
+        scan_children(&dir, Some(Launcher::Ftb), scan);
     }
 }
 

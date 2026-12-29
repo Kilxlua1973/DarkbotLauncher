@@ -43,7 +43,7 @@ impl Places {
 
         add(Prism, data, &["PrismLauncher"]);
         add(Prism, home, &[".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"]);
-        add(Prism, home, &["scoop/persist/prismlauncher"]);
+        add(Prism, home, &["snap/prismlauncher/common", "scoop/persist/prismlauncher"]);
         add(PolyMc, data, &["PolyMC"]);
         add(PolyMc, home, &[".var/app/org.polymc.PolyMC/data/PolyMC"]);
         // MultiMC has no installer: people unpack it where they like.
@@ -55,11 +55,10 @@ impl Places {
         add(CurseForge, home, &["curseforge/minecraft"]);
         add(CurseForge, documents, &["curseforge/minecraft"]);
 
-        add(Modrinth, data, &["ModrinthApp", "com.modrinth.theseus"]);
-        add(Modrinth, config, &["com.modrinth.theseus"]);
+        add(Modrinth, data, &["ModrinthApp"]);
         add(Modrinth, home, &[".var/app/com.modrinth.ModrinthApp/data/ModrinthApp"]);
 
-        add(AtLauncher, data, &["ATLauncher", ".atlauncher"]);
+        add(AtLauncher, data, &["ATLauncher", "atlauncher", ".atlauncher"]);
         add(AtLauncher, home, &[".atlauncher", "ATLauncher", "Desktop/ATLauncher", "Downloads/ATLauncher"]);
         add(AtLauncher, documents, &["ATLauncher"]);
 
@@ -74,8 +73,15 @@ impl Places {
             out.extend([r"C:\MultiMC", r"C:\Program Files\MultiMC"].map(|p| (MultiMc, p.into())));
             out.push((AtLauncher, r"C:\ATLauncher".into()));
         }
+        if cfg!(target_os = "macos") {
+            out.push((MultiMc, "/Applications/MultiMC.app/Data".into()));
+        }
+        // The Modrinth App before it had a database. Today's app has taken these instances over.
+        if !out.iter().any(|(launcher, root)| *launcher == Modrinth && root.join("app.db").is_file()) {
+            out.extend([data, config].into_iter().flatten().map(|b| (Modrinth, b.join("com.modrinth.theseus"))));
+        }
         // CurseForge can keep its instances elsewhere; its settings name the folder.
-        for base in [data, local].into_iter().flatten() {
+        for base in [data, local, config].into_iter().flatten() {
             if let Some(json) = read_json::<Value>(&base.join("CurseForge").join("settings.json")) {
                 let mut dirs = Vec::new();
                 curseforge_dirs(&json, &mut dirs);
