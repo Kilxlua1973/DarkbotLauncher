@@ -1,0 +1,18 @@
+[package]
+name = "dbl-import"
+description = "Instanzen in anderen Launchern finden und lesen (Prism, CurseForge, Modrinth …), ohne dort etwas zu ändern"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dbl-core = { path = "../dbl-core" }
+serde.workspace = true
+serde_json.workspace = true
+# Reads the instance list of the Modrinth App (app.db). SQLite is built in, so nothing has to be installed.
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+time = { version = "=0.3.55", default-features = false, features = ["std", "parsing"] }
+
+[lints]
+workspace = true

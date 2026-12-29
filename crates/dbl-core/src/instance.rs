@@ -90,6 +90,22 @@ pub enum Loader {
     LiteLoader { version: String },
 }
 
+impl Loader {
+    /// Version des Loaders (Vanilla hat keine).
+    pub fn version(&self) -> Option<&str> {
+        match self {
+            Loader::Vanilla => None,
+            Loader::Fabric { version }
+            | Loader::LegacyFabric { version }
+            | Loader::Quilt { version }
+            | Loader::Forge { version }
+            | Loader::NeoForge { version }
+            | Loader::OptiFine { version }
+            | Loader::LiteLoader { version } => Some(version),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase")]
 pub enum JavaChoice {
@@ -225,6 +241,17 @@ impl Instance {
             || !mc.chars().all(|c| c.is_ascii_alphanumeric() || "._- ".contains(c))
         {
             return Err(CoreError::ungueltig("minecraft", "unbekanntes Versionsformat"));
+        }
+        // Wird später ebenfalls Teil von Pfaden und Adressen.
+        if let Some(v) = self.game.loader.version() {
+            if v.is_empty()
+                || v.len() > 64
+                || v.starts_with('.')
+                || v.contains("..")
+                || !v.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+            {
+                return Err(CoreError::ungueltig("loader", "unbekanntes Versionsformat"));
+            }
         }
         if let Some(icon) = &self.icon {
             let ok = match icon.strip_prefix("builtin:") {
@@ -380,6 +407,20 @@ mod tests {
             assert!(i.validate().is_err(), "{bad}");
         }
         i.game.minecraft = "1.20.1".into();
+        for (version, ok) in [
+            ("0.16.9", true),
+            ("21.1.80-beta+1", true),
+            ("HD_U_I6", true),
+            ("", false),
+            ("../../x", false),
+            ("a/b", false),
+            ("1..2", false),
+            ("1 2", false),
+        ] {
+            i.game.loader = Loader::Forge { version: version.into() };
+            assert_eq!(i.validate().is_ok(), ok, "{version}");
+        }
+        i.game.loader = Loader::Vanilla;
         i.icon = Some("/etc/passwd".into());
         assert!(i.validate().is_err());
         i.icon = Some("builtin:grass".into());
