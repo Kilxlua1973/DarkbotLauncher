@@ -6,6 +6,7 @@
 mod accounts;
 mod downloads;
 mod game;
+mod import;
 mod java;
 mod settings;
 mod shell;
@@ -102,7 +103,21 @@ pub fn run() {
             app.manage(updater::UpdateState::new());
             app.manage(accounts::AccountsState::new(dirs.accounts_file()));
             accounts::refresh_in_background(app.handle().clone());
-            app.manage(game::GameState::new(dirs.clone()));
+            let game = game::GameState::new(dirs.clone());
+            // Copies that were interrupted last time. Listed now, before a new one can start.
+            let leftovers = game.store().unfinished();
+            if !leftovers.is_empty() {
+                log::info!("{} unfertige Kopien werden entfernt", leftovers.len());
+                tauri::async_runtime::spawn_blocking(move || {
+                    for dir in leftovers {
+                        if let Err(e) = std::fs::remove_dir_all(&dir) {
+                            log::warn!("{}: {e}", dir.display());
+                        }
+                    }
+                });
+            }
+            app.manage(game);
+            app.manage(import::ImportState::default());
             app.manage(downloads::DownloadsState::new(dirs));
             // A tray icon is optional (some Linux desktops have none).
             if let Err(e) = shell::setup_tray(app.handle()) {
@@ -151,6 +166,9 @@ pub fn run() {
             game::instance_import,
             game::instance_open_folder,
             game::system_memory,
+            import::import_scan,
+            import::import_run,
+            import::import_cancel,
             storage::storage_usage,
             storage::storage_clear_cache,
             storage::storage_empty_trash,

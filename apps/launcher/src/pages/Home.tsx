@@ -6,7 +6,7 @@ import { ACCOUNTS_KEY } from '../components/AccountMenu';
 import { PlayButton, type InstanceOption } from '../components/PlayButton';
 import { useT } from '../i18n';
 import { activeAccount, listAccounts } from '../lib/accounts';
-import { INSTANCES_KEY, listInstances } from '../lib/game';
+import { canStart, INSTANCES_KEY, listInstances } from '../lib/game';
 import { useAuth } from '../stores/auth';
 import { useGame } from '../stores/game';
 import { useNav } from '../stores/navigation';
@@ -17,7 +17,10 @@ export function Home() {
   const accounts = useQuery({ queryKey: ACCOUNTS_KEY, queryFn: listAccounts });
   // Most recently played first (sorted in Rust), so the default is the last one played.
   const list = useQuery({ queryKey: INSTANCES_KEY, queryFn: listInstances });
-  const instances: InstanceOption[] = (list.data?.instances ?? []).map((i) => ({ id: i.id, name: i.name, version: i.minecraft }));
+  // What cannot start yet comes last, so "Play" never begins with it.
+  const instances: InstanceOption[] = [...(list.data?.instances ?? [])]
+    .sort((a, b) => Number(canStart(b)) - Number(canStart(a)))
+    .map((i) => ({ id: i.id, name: i.name, version: i.minecraft }));
   const game = useGame();
   const go = useNav((s) => s.go);
   // A deleted selection falls back to the first instance (like the play button does).

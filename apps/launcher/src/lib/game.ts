@@ -48,6 +48,9 @@ export interface GameExit {
 
 export const INSTANCES_KEY = ['instances'] as const;
 
+/** Mod loaders are not supported yet; such instances come from an import. */
+export const canStart = (i: InstanceView) => i.loader === 'vanilla';
+
 export async function listInstances(): Promise<InstancesView> {
   if (!isTauri()) return { instances: [], broken: 0 };
   return invoke<InstancesView>('instances_list');
@@ -114,4 +117,9 @@ export const LAUNCH_ERROR_CODES = [
   'INSTANCE_NOT_FOUND',
   'INSTANCE_INVALID',
   'INSTANCE_IO',
+  'INSTANCE_SOURCE_MISSING',
+  'INSTANCE_NO_SPACE',
+  'INSTANCE_IN_USE',
+  'INSTANCE_COPY',
+  'IMPORT_RUNNING',
 ] as const;

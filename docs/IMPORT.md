@@ -1,0 +1,68 @@
+# Import aus anderen Launchern
+
+Unter „Instanzen“ → „Aus anderem Launcher“. Der Launcher sucht in den üblichen Ordnern, zeigt, was er findet, und kopiert
+das Ausgewählte. Der andere Launcher wird **nie verändert**: Alles dort wird nur gelesen.
+
+Bausteine: `crates/dbl-import` (finden und lesen), `crates/dbl-instances` (kopieren),
+`apps/launcher/src-tauri/src/import.rs` (Ablauf), `apps/launcher/src/components/ImportLaunchers.tsx` (Oberfläche).
+
+## Welche Launcher
+
+| Launcher | Woran erkannt | Spielordner |
+|---|---|---|
+| Minecraft Launcher | `.minecraft/launcher_profiles.json` (Microsoft Store: `…_microsoft_store.json`) | `.minecraft` oder `gameDir` des Profils |
+| Prism, PolyMC, MultiMC | `instance.cfg` + `mmc-pack.json` | `minecraft` oder `.minecraft` in der Instanz |
+| CurseForge | `minecraftinstance.json` | Instanzordner |
+| Modrinth App | Datenbank `app.db` | `profiles/<ordner>` |
+| ATLauncher | `instance.json` mit Teil `launcher` | Instanzordner |
+| GDLauncher | `instance.json` mit `game_configuration`; alt: `config.json` mit `loader` | `instance/`; alt: Instanzordner |
+| FTB App | `instance.json` mit `mcVersion` | Instanzordner |
+
+Die üblichen Ordner stehen in `places.rs` (Windows, macOS, Linux, dort auch Flatpak und Snap). Verschobene Ordner findet
+der Launcher über die Einstellungen des anderen Launchers. Alles andere geht über „Ordner auswählen …“: eine einzelne
+Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Launchers.
+
+## Was mitkommt
+
+- Alles im Spielordner: Welten, Mods, Ressourcenpakete, Einstellungen, Screenshots.
+- Name, Gruppe, Minecraft-Version, Mod-Loader, Spielzeit, zuletzt gespielt, eigene Fenstergröße und eigener
+  Arbeitsspeicher. Ohne eigenen Arbeitsspeicher gilt die Empfehlung für diesen Computer und die Zahl der Mods.
+
+## Was nicht mitkommt
+
+- Java-Pfad, JVM-Argumente, Umgebungsvariablen, Befehle vor und nach dem Spiel, Konto: Sie gehören zum anderen Launcher
+  oder könnten etwas ausführen.
+- Dateien des anderen Launchers selbst, beim Minecraft Launcher auch `assets`, `libraries`, `versions` und seine
+  Konto-Dateien. Spieldateien lädt der Launcher neu und geprüft.
+- Verknüpfte Ordner im Spielordner: Ihnen wird nicht gefolgt, das Ergebnis nennt sie.
+- Jar-Mods und selbst geänderte Bestandteile (Prism, MultiMC). Die Liste weist darauf hin.
+- Symbole und die Herkunft eines Modpacks (kommt mit den Modpacks).
+
+Ein Mod-Loader, den der Launcher nicht kennt, wird zu Vanilla mit Hinweis: Die Welten zählen mehr. Lässt sich eine
+Instanz gar nicht lesen, steht sie mit dem Grund in der Liste, statt zu verschwinden.
+
+Instanzen mit Mod-Loader kann der Launcher noch nicht starten. Sie stehen auf der Startseite deshalb hinten und nicht im
+Tray-Menü.
+
+## Ablauf beim Kopieren
+
+1. Zählen: Größe aller ausgewählten Instanzen, dann Vergleich mit dem freien Platz. Reicht er nicht, wird nichts kopiert.
+2. Kopieren, eine nach der anderen. Klappt eine nicht (Datei geöffnet, kein Zugriff), geht es mit der nächsten weiter.
+3. `instance.json` kommt zuletzt. So steht nie eine halbe Instanz in der Liste.
+
+Abbrechen geht jederzeit; fertige Instanzen bleiben, die angefangene wird entfernt. Wird der Launcher mittendrin beendet,
+räumt er beim nächsten Start auf. Er erkennt seine angefangenen Kopien an der Datei `.unfinished`; einen Ordner ohne diese
+Datei löscht er nie, auch wenn die `instance.json` fehlt.
+
+## Modrinth App
+
+Ihre Instanzliste ist eine SQLite-Datenbank, in der auch ihre Anmeldung liegt. Der Launcher öffnet sie nur lesend
+(`immutable`: keine Sperre, keine Zusatzdateien), fragt nur Instanzen und Ordner ab und legt keine Kopie an. Läuft die App
+noch, stehen die neuesten Änderungen in einer zweiten Datei (`app.db-wal`). Dann kommt der Hinweis, die App zu schließen
+und noch einmal zu suchen.
+
+## Nicht auf der VM geprüft
+
+Die Tests bauen die Ordner aller neun Launcher so nach, wie deren Quelltext sie beschreibt; CurseForge ist nicht offen,
+dort nach bekannten Beispielen. Mit echten Installationen ist der Import noch nicht gelaufen, unter Windows und macOS auch
+nicht.

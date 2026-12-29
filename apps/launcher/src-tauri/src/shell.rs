@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dbl_core::instance::Instance;
+use dbl_core::instance::{Instance, Loader};
 use dbl_core::settings::{Language, LaunchBehavior};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -44,7 +44,11 @@ fn text(app: &AppHandle, de: &'static str, en: &'static str) -> &'static str {
 }
 
 fn recent_instances(app: &AppHandle) -> Vec<Instance> {
-    app.try_state::<GameState>().map(|g| g.store().list().0.into_iter().take(RECENT).collect()).unwrap_or_default()
+    // Only what can start: mod loaders are not supported yet.
+    let recent = |g: State<GameState>| {
+        g.store().list().0.into_iter().filter(|i| i.game.loader == Loader::Vanilla).take(RECENT).collect()
+    };
+    app.try_state::<GameState>().map(recent).unwrap_or_default()
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
@@ -151,8 +155,9 @@ pub fn on_game_ended(app: &AppHandle, behavior: LaunchBehavior, crashed: bool) {
     let window_away = app
         .get_webview_window("main")
         .is_none_or(|w| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false));
-    let downloading = app.try_state::<crate::downloads::DownloadsState>().is_some_and(|d| d.is_busy());
-    if CLOSE_AFTER_GAMES.load(std::sync::atomic::Ordering::SeqCst) && window_away && !crashed && !downloading {
+    let busy = app.try_state::<crate::downloads::DownloadsState>().is_some_and(|d| d.is_busy())
+        || crate::import::is_running(app);
+    if CLOSE_AFTER_GAMES.load(std::sync::atomic::Ordering::SeqCst) && window_away && !crashed && !busy {
         // The user wanted to close the launcher (and did not open it again); that happens now.
         app.exit(0);
     } else if behavior != LaunchBehavior::KeepOpen

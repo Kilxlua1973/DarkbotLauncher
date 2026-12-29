@@ -1,0 +1,152 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { de } from '../i18n/de';
+import { en } from '../i18n/en';
+import type { InstanceView } from '../lib/game';
+import { HINTS, LAUNCHER_NAMES, REASONS, type FoundInstance, type ImportResult } from '../lib/importer';
+import { useImporter } from '../stores/importer';
+import { readRepoFile } from '../test/repo';
+import { ImportLaunchers } from './ImportLaunchers';
+
+const api = vi.hoisted(() => ({ scanImports: vi.fn(), runImport: vi.fn(), cancelImport: vi.fn() }));
+vi.mock('../lib/importer', async (orig) => ({ ...(await orig<typeof import('../lib/importer')>()), ...api }));
+const dialog = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock('@tauri-apps/plugin-dialog', () => dialog);
+
+const found = (name: string, extra: Partial<FoundInstance> = {}): FoundInstance => ({
+  id: `${name}-id`,
+  launcher: 'prism',
+  name,
+  group: null,
+  minecraft: '1.21',
+  loader: 'vanilla',
+  lastPlayedAt: null,
+  hints: [],
+  folder: `/x/${name}`,
+  ...extra,
+});
+const here = (name: string): InstanceView => ({ id: name, name, minecraft: '1.21', loader: 'vanilla', favorite: false, group: null, lastPlayedAt: null, playtimeSecs: 0, running: false });
+const result = (r: Partial<ImportResult>): ImportResult => ({ imported: [], failed: [], cancelled: false, noSpace: null, ...r });
+
+function renderIt(instances: InstanceView[] = []) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ImportLaunchers instances={instances} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useImporter.setState({ running: false, progress: null, result: null, error: null });
+  api.runImport.mockResolvedValue(undefined);
+  api.cancelImport.mockResolvedValue(undefined);
+  api.scanImports.mockResolvedValue({
+    found: [
+      found('Survival'),
+      found('Schon da'),
+      found('Technik', { launcher: 'curseforge', loader: 'forge', hints: ['gameModified'] }),
+    ],
+    problems: [{ launcher: 'modrinth', name: 'Modrinth App', why: 'stillOpen' }],
+  });
+});
+
+describe('ImportLaunchers', () => {
+  it('lists what was found, imports the chosen ones and shows progress and result', async () => {
+    renderIt([here('Schon da')]);
+    const prism = await screen.findByRole('group', { name: 'Prism Launcher' });
+    expect(api.scanImports).toHaveBeenCalledWith(null);
+    expect(within(prism).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(prism).getByRole('checkbox', { name: /Schon da/ })).toHaveAccessibleName(/schon da/);
+    expect(screen.getByRole('checkbox', { name: /Technik/ })).toHaveAccessibleName(/1\.21 · forge · Änderungen am Spiel selbst/);
+    expect(screen.getByText(/noch nicht, das folgt mit einem Update/)).toBeInTheDocument();
+    expect(screen.getByText(/Modrinth App: Ist noch offen/)).toBeInTheDocument();
+
+    // Nothing is chosen at first; "all" leaves out what is there already.
+    expect(screen.getByRole('button', { name: 'Importieren (0)' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Alle auswählen' }));
+    expect(screen.getByRole('checkbox', { name: /Schon da/ })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Technik/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Schon da/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Importieren (2)' }));
+    expect(api.runImport).toHaveBeenCalledWith(['Survival-id', 'Schon da-id']);
+
+    // The command is answered; it is only over with the event.
+    const s = useImporter.getState();
+    act(() => s.onProgress({ phase: 'counting', index: 1, count: 2, name: 'Survival', doneBytes: 0, totalBytes: 0 }));
+    expect(screen.getByRole('status')).toHaveTextContent('Dateien werden gezählt … Survival');
+    act(() => s.onProgress({ phase: 'copying', index: 2, count: 2, name: 'Schon da', doneBytes: 3 * 1024 ** 3, totalBytes: 4 * 1024 ** 3 }));
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
+    expect(screen.getByRole('status')).toHaveTextContent('2 von 2: Schon da · 3 GB von 4 GB');
+    await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    expect(api.cancelImport).toHaveBeenCalled();
+    act(() =>
+      s.onFinished(
+        result({
+          imported: [{ name: 'Survival', links: ['saves'] }],
+          failed: [{ name: 'Schon da', code: 'INSTANCE_IN_USE', path: 'saves/Welt/session.lock' }],
+          cancelled: true,
+        }),
+      ),
+    );
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('1 importiert: Survival');
+    expect(status).toHaveTextContent('Verknüpfungen wurden nicht mitkopiert: saves');
+    expect(status).toHaveTextContent(/„Schon da“ hat nicht geklappt: Eine Datei ist noch geöffnet.*\(saves\/Welt\/session\.lock\)/);
+    expect(status).toHaveTextContent('Abgebrochen');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Importieren (0)' })).toBeDisabled();
+  });
+
+  it('searches in a folder the user picks, and everywhere again', async () => {
+    api.scanImports.mockResolvedValue({ found: [], problems: [] });
+    renderIt();
+    expect(await screen.findByText(/Nichts gefunden/)).toBeInTheDocument();
+    dialog.open.mockResolvedValue(null);
+    await userEvent.click(screen.getByRole('button', { name: 'Ordner auswählen …' }));
+    expect(api.scanImports).toHaveBeenCalledTimes(1);
+    dialog.open.mockResolvedValue('/usb/MultiMC');
+    await userEvent.click(screen.getByRole('button', { name: 'Ordner auswählen …' }));
+    expect(await screen.findByText(/In diesem Ordner sind keine Instanzen/)).toBeInTheDocument();
+    expect(api.scanImports).toHaveBeenLastCalledWith('/usb/MultiMC');
+    expect(screen.getByText('Gesucht in: /usb/MultiMC')).toBeInTheDocument();
+    // The same folder again: searched again, not taken from memory.
+    await userEvent.click(screen.getByRole('button', { name: 'Ordner auswählen …' }));
+    await waitFor(() => expect(api.scanImports).toHaveBeenCalledTimes(3));
+    api.scanImports.mockResolvedValue({ found: [found('Neu')], problems: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Überall suchen' }));
+    expect(await screen.findByRole('checkbox', { name: /Neu/ })).toBeInTheDocument();
+    expect(api.scanImports).toHaveBeenLastCalledWith(null);
+  });
+
+  it('shows errors and too little space', async () => {
+    api.runImport.mockRejectedValue({ code: 'IMPORT_RUNNING', message: 'x' });
+    renderIt();
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Survival/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Importieren (1)' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Gerade läuft ein Import');
+    // It really runs (the window was reloaded): the progress appears by itself.
+    act(() => useImporter.getState().onProgress({ phase: 'copying', index: 1, count: 1, name: 'A', doneBytes: 1, totalBytes: 2 }));
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+    expect(screen.queryByRole('alert')).toBeNull();
+    act(() => useImporter.getState().onFinished(result({ noSpace: { needed: 5 * 1024 ** 3, free: 1024 ** 3 } })));
+    expect(screen.getByRole('status')).toHaveTextContent('Zu wenig Speicherplatz: 5 GB nötig, 1 GB frei');
+  });
+
+  it('knows every launcher, hint and reason of the Rust side, in both languages', () => {
+    const rust = readRepoFile('crates/dbl-import/src/lib.rs');
+    const variants = (name: string) =>
+      [...rust.slice(rust.indexOf(`pub enum ${name} {`), rust.indexOf('\n}', rust.indexOf(`pub enum ${name} {`))).matchAll(/^ {4}([A-Z]\w+),/gm)].map((m) => m[1]!);
+    const camel = (s: string) => s[0]!.toLowerCase() + s.slice(1);
+    expect(variants('Launcher').map((v) => v.toLowerCase()).sort()).toEqual(Object.keys(LAUNCHER_NAMES).sort());
+    expect(variants('Hint').map(camel).sort()).toEqual([...HINTS].sort());
+    expect(variants('Why').map(camel).sort()).toEqual([...REASONS].sort());
+    for (const key of [...HINTS.map((h) => `import.hint.${h}`), ...REASONS.map((w) => `import.why.${w}`)]) {
+      expect(de).toHaveProperty([key]);
+      expect(en).toHaveProperty([key]);
+    }
+  });
+});

@@ -12,6 +12,7 @@ import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
 import { ACCOUNTS_KEY } from './AccountMenu';
 import { useGameErrorText } from './gameText';
+import { ImportLaunchers } from './ImportLaunchers';
 import { InstanceSettings } from './InstanceSettings';
 import { importInstance } from '../lib/instance';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -231,6 +232,7 @@ function ImportButton() {
 export function InstanceList() {
   const t = useT();
   const list = useQuery({ queryKey: INSTANCES_KEY, queryFn: listInstances, enabled: isTauri() });
+  const [importing, setImporting] = useState(false);
   if (!isTauri()) return <p className="text-text-muted">{t('instances.desktopOnly')}</p>;
   const instances = list.data?.instances ?? [];
 
@@ -239,7 +241,11 @@ export function InstanceList() {
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-pixel flex-1 text-lg text-text">{t('instances.title')}</h2>
         <ImportButton />
+        <button type="button" aria-expanded={importing} onClick={() => setImporting(!importing)} className="text-sm text-text-muted underline">
+          {t('import.open')}
+        </button>
       </div>
+      {importing && <ImportLaunchers instances={instances} />}
       <CreateForm />
       {list.data && instances.length === 0 && <p className="text-sm text-text-muted">{t('instances.empty')}</p>}
       {(list.data?.broken ?? 0) > 0 && <p className="text-sm text-text-muted">{t('instances.broken', { count: list.data?.broken ?? 0 })}</p>}

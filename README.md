@@ -19,6 +19,7 @@ Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 | [docs/DOWNLOADS.md](docs/DOWNLOADS.md) | Versionen und Download-Motor |
 | [docs/JAVA.md](docs/JAVA.md) | Java-Laufzeiten |
 | [docs/START.md](docs/START.md) | Instanzen, Spielstart, Log, Crash-Analyse, Tray, Export/Import |
+| [docs/IMPORT.md](docs/IMPORT.md) | Instanzen aus anderen Launchern übernehmen |
 | [docs/RELEASE.md](docs/RELEASE.md) | **Veröffentlichen:** GitHub, Schlüssel, Signatur, neue Version, Download-Knopf |
 
 ## Einrichtung
@@ -48,6 +49,7 @@ Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung ei
 | `crates/dbl-download` | Versionen, Download-Motor |
 | `crates/dbl-java` | Java-Laufzeiten (Mojang, Adoptium) |
 | `crates/dbl-instances` | Instanzen auf der Platte, Export/Import |
+| `crates/dbl-import` | Instanzen anderer Launcher finden und lesen |
 | `crates/dbl-launch` | Startbefehl, Spielprozess, Log, Crash-Analyse |
 | `.github/workflows` | CI (Tests bei jedem Push) und Release (Installer bei Tag `v…`) |
 | `scripts` | `bump-version.mjs` für neue Versionen |

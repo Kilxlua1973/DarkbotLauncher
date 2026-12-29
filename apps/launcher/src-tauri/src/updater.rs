@@ -211,6 +211,9 @@ fn install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
     if game_running(app) {
         return Err(err("UPDATE_GAME_RUNNING", "Erst das Spiel beenden.".into()));
     }
+    if restart && crate::import::is_running(app) {
+        return Err(crate::import::busy_error());
+    }
     let state = app.try_state::<UpdateState>().ok_or_else(|| err("UPDATE_FAILED", "kein Updater".into()))?;
     let taken = state.ready.lock().ok().and_then(|mut r| r.take());
     let Some((update, bytes)) = taken else { return Err(err("UPDATE_FAILED", "Kein Update bereit.".into())) };

@@ -100,7 +100,7 @@ fn parse_id(id: &str) -> Result<Uuid, CommandError> {
     Uuid::parse_str(id).map_err(|_| err("INSTANCE_NOT_FOUND", "unbekannte Instanz"))
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     dbl_auth::service::unix_now()
 }
 
@@ -119,7 +119,7 @@ pub struct InstanceView {
     running: bool,
 }
 
-fn loader_name(l: &Loader) -> &'static str {
+pub fn loader_name(l: &Loader) -> &'static str {
     match l {
         Loader::Vanilla => "vanilla",
         Loader::Fabric { .. } => "fabric",
@@ -299,7 +299,7 @@ async fn prepare_launch(
     let inst =
         tokio::task::spawn_blocking(move || store.load(&id)).await.map_err(|e| err("INSTANCE_IO", e.to_string()))??;
     if inst.game.loader != Loader::Vanilla {
-        return Err(err("LOADER_UNSUPPORTED", "Modloader kommen in Phase 2. Diese Instanz kann noch nicht starten."));
+        return Err(err("LOADER_UNSUPPORTED", "Instanzen mit Mod-Loader kann der Launcher noch nicht starten."));
     }
     let dirs = state.dirs.clone();
     let mc = inst.game.minecraft.clone();
@@ -569,7 +569,7 @@ fn read_tail(path: &std::path::Path, max: u64) -> std::io::Result<String> {
     })
 }
 
-fn blocking_err(e: tokio::task::JoinError) -> CommandError {
+pub fn blocking_err(e: tokio::task::JoinError) -> CommandError {
     err("INSTANCE_IO", e.to_string())
 }
 
@@ -671,19 +671,19 @@ pub struct SystemMemory {
     recommended: Option<Memory>,
 }
 
+/// Memory of the computer; 0 if the system does not tell (the slider then uses its own limits).
+pub fn total_memory_mb() -> u64 {
+    match sysinfo::System::new() {
+        Ok(mut sys) => {
+            sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
+            sys.total_memory() / (1024 * 1024)
+        }
+        Err(_) => 0,
+    }
+}
+
 #[tauri::command]
 pub async fn system_memory() -> Result<SystemMemory, CommandError> {
-    let total_mb = tokio::task::spawn_blocking(|| {
-        // 0 if the system does not tell (the slider then uses its own limits).
-        match sysinfo::System::new() {
-            Ok(mut sys) => {
-                sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
-                sys.total_memory() / (1024 * 1024)
-            }
-            Err(_) => 0,
-        }
-    })
-    .await
-    .map_err(blocking_err)?;
+    let total_mb = tokio::task::spawn_blocking(total_memory_mb).await.map_err(blocking_err)?;
     Ok(SystemMemory { total_mb, recommended: (total_mb > 0).then(|| Memory::recommended(total_mb, 0)) })
 }

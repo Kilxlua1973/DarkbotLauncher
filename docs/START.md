@@ -110,9 +110,10 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
   Nach dem letzten Spiel kommt das Fenster zurück.
 - Wird das Fenster geschlossen, während ein Spiel läuft, verschwindet es in den Tray (Log und Spielzeit laufen weiter)
   und der Launcher beendet sich nach dem letzten Spiel von selbst. Wird er vorher wieder geöffnet (auch über die
-  Taskleiste), bleibt er offen. Nach einem Absturz oder während eines Downloads kommt stattdessen das Fenster zurück.
+  Taskleiste), bleibt er offen. Nach einem Absturz oder während eines Downloads oder Imports kommt stattdessen das
+  Fenster zurück.
   „Beenden“ im Tray schließt ihn sofort; das Spiel läuft als eigener Prozess weiter.
-- Tray-Menü: „Launcher öffnen“, die letzten 5 Instanzen zum Schnellstart, „Beenden“ (Sprache aus den Einstellungen).
+- Tray-Menü: „Launcher öffnen“, die letzten 5 Instanzen zum Schnellstart (nur solche, die starten können), „Beenden“ (Sprache aus den Einstellungen).
   Ohne Tray-Symbol (manche Linux-Desktops) wird statt „in den Tray“ minimiert, damit das Fenster nie unsichtbar bleibt.
 - `darkbot-launcher --launch <id oder Name>`: startet die Instanz (Name nur, wenn er eindeutig ist). Läuft der Launcher
   schon, geht der Aufruf an ihn (ein Fenster, „single instance“).
@@ -140,6 +141,7 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
   verworfen, weil Argumentdateien (`@datei`) oder `-XX:VMOptionsFile` jede Sperrliste umgehen. Grenzen: 200 000 Dateien,
   8 GB, je Datei höchstens 200-fach gepackt; Pfade nach außen und Verknüpfungen werden abgelehnt bzw. übersprungen;
   ein fehlgeschlagener Import hinterlässt nichts.
+- Knopf „Aus anderem Launcher“: siehe [IMPORT.md](IMPORT.md).
 - Eigene JVM-Argumente, die fremden Code laden können, zeigt die Oberfläche mit einer Warnung (sie bleiben erlaubt,
   wenn man sie selbst eintippt).
 - Ein verknüpfter `.minecraft`-Ordner darf nicht das Laufwerk, der Datenordner des Launchers oder dessen Elternordner sein.

@@ -19,6 +19,7 @@ dbl-auth = { path = "../../../crates/dbl-auth", features = ["keychain"] }
 dbl-download = { path = "../../../crates/dbl-download" }
 dbl-java = { path = "../../../crates/dbl-java" }
 dbl-instances = { path = "../../../crates/dbl-instances" }
+dbl-import = { path = "../../../crates/dbl-import" }
 dbl-launch = { path = "../../../crates/dbl-launch" }
 uuid.workspace = true
 url = "=2.5.9"

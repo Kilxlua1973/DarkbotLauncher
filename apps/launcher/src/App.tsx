@@ -9,6 +9,7 @@ import { Instances } from './pages/Instances';
 import { Placeholder } from './pages/Placeholder';
 import { Settings } from './pages/Settings';
 import { listenAuthEvents } from './lib/accounts';
+import { listenImportEvents } from './lib/importer';
 import { onFinished, onProgress } from './lib/versions';
 import { INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
 import { useGame } from './stores/game';
@@ -18,6 +19,7 @@ import { FirstRun } from './components/FirstRun';
 import { useAuth } from './stores/auth';
 import { isTauri } from './lib/tauri';
 import { useDownloads } from './stores/downloads';
+import { useImporter } from './stores/importer';
 import { useNav } from './stores/navigation';
 import { useSettings } from './stores/settings';
 import { applyTheme } from './theme/applyTheme';
@@ -96,6 +98,24 @@ function useGameEvents() {
   }, [qc]);
 }
 
+/** Progress and result of an import from other launchers, once for the whole app. */
+function useImportEvents() {
+  useEffect(() => {
+    if (!isTauri()) return;
+    const { onProgress: progress, onFinished: finished } = useImporter.getState();
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void listenImportEvents({ progress, finished }).then((fn) => {
+      if (alive) stop = fn;
+      else fn();
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, []);
+}
+
 /** Login events from Rust, once for the whole app. */
 function useAuthEvents() {
   const qc = useQueryClient();
@@ -145,6 +165,7 @@ export function App({ splashMs = 900 }: AppProps) {
   useDownloadEvents();
   useAuthEvents();
   useGameEvents();
+  useImportEvents();
   useEffect(() => {
     void startSettingsSync();
   }, []);
