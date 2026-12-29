@@ -1,0 +1,189 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { ACCOUNTS_KEY } from './components/AccountMenu';
+import { LoginDialog } from './components/LoginDialog';
+import { Sidebar } from './components/Sidebar';
+import { SplashScreen } from './components/SplashScreen';
+import { Home } from './pages/Home';
+import { Instances } from './pages/Instances';
+import { Placeholder } from './pages/Placeholder';
+import { Settings } from './pages/Settings';
+import { listenAuthEvents } from './lib/accounts';
+import { onFinished, onProgress } from './lib/versions';
+import { INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
+import { useGame } from './stores/game';
+import { startSettingsSync } from './stores/settingsSync';
+import { UpdateBanner } from './components/UpdateBanner';
+import { FirstRun } from './components/FirstRun';
+import { useAuth } from './stores/auth';
+import { isTauri } from './lib/tauri';
+import { useDownloads } from './stores/downloads';
+import { useNav } from './stores/navigation';
+import { useSettings } from './stores/settings';
+import { applyTheme } from './theme/applyTheme';
+import { resolveTheme } from './theme/themes';
+
+/** Folgt dem hell/dunkel-Modus des Betriebssystems (für das Theme „System“). */
+function useSystemDark(): boolean {
+  // Einmal erzeugen, sonst würde der Effekt bei jedem Neuzeichnen neu angemeldet.
+  const query = useMemo(
+    () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null),
+    [],
+  );
+  const [dark, setDark] = useState(query?.matches ?? true);
+  useEffect(() => {
+    if (!query) return;
+    const onChange = (e: MediaQueryListEvent) => setDark(e.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, [query]);
+  return dark;
+}
+
+/** Download-Fortschritt aus Rust einmal für die ganze App empfangen. */
+function useDownloadEvents() {
+  const setProgress = useDownloads((s) => s.setProgress);
+  const finished = useDownloads((s) => s.finished);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!isTauri()) return;
+    const stops: (() => void)[] = [];
+    let alive = true;
+    const keep = (fn: () => void) => {
+      if (alive) stops.push(fn);
+      else fn();
+    };
+    void onProgress((p) => alive && setProgress(p)).then(keep);
+    void onFinished(() => {
+      if (!alive) return;
+      finished();
+      // A new Java may have been installed: refresh the list in the settings.
+      void qc.invalidateQueries({ queryKey: ['java'] });
+    }).then(keep);
+    return () => {
+      alive = false;
+      stops.forEach((fn) => fn());
+    };
+  }, [setProgress, finished, qc]);
+}
+
+/** Game events from Rust (log, status, end), once for the whole app. */
+function useGameEvents() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stop: (() => void) | undefined;
+    let alive = true;
+    const g = useGame.getState;
+    void listenGameEvents({
+      log: (e) => alive && g().onLog(e.instanceId, e.lines),
+      status: (e) => alive && g().onStatus(e.instanceId, e.status, e.offline),
+      exited: (e) => alive && g().onExited(e),
+      instancesChanged: () => void qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
+    }).then((fn) => {
+      if (alive) stop = fn;
+      else fn();
+      // After a reload of the window: which games are still running? Asked only once the
+      // listeners are there, so an end in between is not lost.
+      runningGames()
+        .then((ids) => alive && g().markRunning(ids))
+        .catch(() => undefined);
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [qc]);
+}
+
+/** Login events from Rust, once for the whole app. */
+function useAuthEvents() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!isTauri()) return;
+    const s = useAuth.getState();
+    const refresh = () => void qc.invalidateQueries({ queryKey: ACCOUNTS_KEY });
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void listenAuthEvents({
+      progress: (e) => s.onProgress(e.attemptId, e.step),
+      url: (e) => s.onUrl(e.attemptId, e.url),
+      browserFailed: (e) => s.onBrowserFailed(e.attemptId),
+      finished: (e) => {
+        s.onFinished(e.attemptId, e.account);
+        refresh();
+      },
+      failed: (e) => s.onFailed(e.attemptId, e),
+      accountsChanged: refresh,
+    }).then((fn) => {
+      if (alive) stop = fn;
+      else fn();
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [qc]);
+}
+
+export function useAppliedTheme() {
+  const { themeId, highContrast, fontScale, reducedMotion, language } = useSettings();
+  const systemDark = useSystemDark();
+  useEffect(() => {
+    applyTheme(resolveTheme(themeId, systemDark), { highContrast, fontScale, reducedMotion });
+    document.documentElement.lang = language;
+  }, [themeId, systemDark, highContrast, fontScale, reducedMotion, language]);
+}
+
+interface AppProps {
+  /** Mindestdauer des Ladebildschirms in ms (Tests: 0). */
+  splashMs?: number;
+}
+
+export function App({ splashMs = 900 }: AppProps) {
+  useAppliedTheme();
+  useDownloadEvents();
+  useAuthEvents();
+  useGameEvents();
+  useEffect(() => {
+    void startSettingsSync();
+  }, []);
+  const loginOpen = useAuth((s) => s.dialogOpen);
+  const page = useNav((s) => s.page);
+  const [phase, setPhase] = useState<'splash' | 'leaving' | 'ready'>(splashMs > 0 ? 'splash' : 'ready');
+
+  useEffect(() => {
+    if (splashMs <= 0) return;
+    const a = setTimeout(() => setPhase('leaving'), splashMs);
+    const b = setTimeout(() => setPhase('ready'), splashMs + 300);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
+  }, [splashMs]);
+
+  return (
+    <>
+      {phase !== 'ready' && <SplashScreen leaving={phase === 'leaving'} />}
+      {loginOpen && <LoginDialog />}
+      {phase === 'ready' && <FirstRun />}
+      <div className="dbl-shell flex h-full bg-bg text-text">
+        <Sidebar />
+        <main className="flex min-w-0 flex-1 flex-col">
+          <UpdateBanner />
+          <div className="min-h-0 flex-1">
+          {page === 'home' ? (
+            <Home />
+          ) : page === 'settings' ? (
+            <Settings />
+          ) : page === 'instances' ? (
+            <Instances />
+          ) : (
+            <Placeholder page={page} />
+          )}
+          </div>
+        </main>
+      </div>
+    </>
+  );
+}

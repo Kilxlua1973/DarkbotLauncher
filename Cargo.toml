@@ -1,0 +1,29 @@
+# Rust-Arbeitsbereich des Darkbot Launchers.
+# `default-members` enthält nur die reinen Rust-Bausteine: Sie lassen sich überall mit
+# `cargo test` prüfen. Die Tauri-App (src-tauri) braucht Systembibliotheken (webkit2gtk)
+# und wird gezielt mit `cargo build -p darkbot-launcher` oder über `pnpm tauri build` gebaut.
+[workspace]
+resolver = "2"
+members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-download", "crates/dbl-java", "crates/dbl-instances", "crates/dbl-launch", "apps/launcher/src-tauri"]
+default-members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-download", "crates/dbl-java", "crates/dbl-instances", "crates/dbl-launch"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Mexify"]
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# Kein unwrap()/expect() im Produktivcode. In Tests erlaubt (siehe cfg_attr in lib.rs).
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "amoled",
+  "name": {
+    "de": "AMOLED",
+    "en": "AMOLED"
+  },
+  "author": "Darkbot",
+  "base": "dark",
+  "colors": {
+    "background": "#000000",
+    "surface": "#0A0812",
+    "surfaceHover": "#15111F",
+    "border": "#221B33",
+    "text": "#F5F3FF",
+    "textMuted": "#9A94B5",
+    "primary": "#7C3AED",
+    "primaryHover": "#8B5CF6",
+    "primaryText": "#FFFFFF",
+    "accent": "#22D3EE",
+    "danger": "#F43F5E",
+    "success": "#22C55E",
+    "warning": "#F59E0B"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

@@ -1,0 +1,33 @@
+[package]
+name = "dbl-launch"
+description = "Spielstart des Darkbot Launchers: Startbefehl aus der Versionsdatei, Natives, Prozess, Live-Log, Crash-Analyse"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+# Opens the mclo.gs client for a local mock server. Only for tests.
+test-util = []
+
+[dependencies]
+dbl-core = { path = "../dbl-core" }
+dbl-auth = { path = "../dbl-auth" }
+dbl-download = { path = "../dbl-download" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+# Hinweis für diese VM: mit CARGO_BUILD_JOBS=2 bauen (aws-lc braucht viel Speicher).
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json", "form"] }
+tokio = { version = "=1.54.2", features = ["fs", "io-util", "time", "rt", "sync", "macros", "process"] }
+url = "=2.5.9"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+dbl-launch = { path = ".", features = ["test-util"] }
+tokio = { version = "=1.54.2", features = ["full"] }
+wiremock = "=0.6.5"
+
+[lints]
+workspace = true

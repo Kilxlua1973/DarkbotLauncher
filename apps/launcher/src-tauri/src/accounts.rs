@@ -1,0 +1,398 @@
+//! Tauri commands and events for accounts. Only wiring; the tested logic lives in `dbl-auth`.
+//!
+//! Commands answer immediately; a running login reports through events that carry its
+//! `attemptId`, so the UI can ignore events of an older attempt:
+//!
+//! - `auth-progress`  { attemptId, step }
+//! - `auth-url`       { attemptId, url }            (for "Open browser again" / "Copy link")
+//! - `auth-browser-failed` { attemptId }
+//! - `auth-finished`  { attemptId, account }        (AccountSummary, no tokens)
+//! - `auth-failed`    { attemptId, code, retryable, detail }
+//! - `accounts-changed`
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use dbl_auth::service::unix_now;
+use dbl_auth::store::AnyStore;
+use dbl_auth::{AccountService, AccountSummary, AuthClient, AuthError, CancelToken, LoginEvent, Step};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+use tokio::sync::OnceCell;
+
+type Service = AccountService<AnyStore>;
+
+/// The running login (at most one).
+struct Attempt {
+    id: String,
+    cancel: CancelToken,
+    /// What "Open browser again" opens (sign-in URL or the device code page).
+    url: Option<String>,
+}
+
+pub struct AccountsState {
+    accounts_path: PathBuf,
+    service: OnceCell<Result<(Arc<Service>, bool), CommandError>>,
+    attempt: std::sync::Mutex<Option<Attempt>>,
+}
+
+impl AccountsState {
+    pub fn new(accounts_path: PathBuf) -> Self {
+        Self { accounts_path, service: OnceCell::new(), attempt: std::sync::Mutex::new(None) }
+    }
+
+    /// Session for a game start: the instance's fixed account or the active one, with the
+    /// offline fallback for accounts verified before. The token stays in Rust.
+    pub(crate) async fn launch_session(
+        &self,
+        app: &AppHandle,
+        instance_account: Option<&str>,
+    ) -> Result<dbl_auth::session::Session, CommandError> {
+        let (service, _) = self.service().await?;
+        let account = service.resolve_launch_account(instance_account).await?;
+        let session = service.launch_session(&account.id, true).await;
+        emit_accounts_changed(app);
+        Ok(session?)
+    }
+
+    /// The service, created on first use. Probing the keychain may block (unlock dialog),
+    /// so it runs on a blocking thread and never during app start-up itself.
+    async fn service(&self) -> Result<(Arc<Service>, bool), CommandError> {
+        self.service
+            .get_or_init(|| async {
+                let client = AuthClient::official().map_err(CommandError::from)?;
+                let (store, _probe_error) = tokio::task::spawn_blocking(AnyStore::detect)
+                    .await
+                    .map_err(|e| CommandError::other(e.to_string()))?;
+                let persistent = store.persistent();
+                Ok((Arc::new(AccountService::new(client, store, self.accounts_path.clone())), persistent))
+            })
+            .await
+            .clone()
+    }
+
+    /// Replaces a running login with a new one (cancelling the old one cleanly).
+    fn begin_attempt(&self, url: Option<String>) -> (String, CancelToken) {
+        let id = uuid_like();
+        let cancel = CancelToken::new();
+        if let Ok(mut slot) = self.attempt.lock() {
+            if let Some(old) = slot.take() {
+                old.cancel.cancel();
+            }
+            *slot = Some(Attempt { id: id.clone(), cancel: cancel.clone(), url });
+        }
+        (id, cancel)
+    }
+
+    fn set_attempt_url(&self, id: &str, url: String) {
+        if let Ok(mut slot) = self.attempt.lock() {
+            if let Some(a) = slot.as_mut().filter(|a| a.id == id) {
+                a.url = Some(url);
+            }
+        }
+    }
+
+    fn end_attempt(&self, id: &str) {
+        if let Ok(mut slot) = self.attempt.lock() {
+            if slot.as_ref().is_some_and(|a| a.id == id) {
+                *slot = None;
+            }
+        }
+    }
+}
+
+fn uuid_like() -> String {
+    let mut b = [0u8; 16];
+    let _ = getrandom::fill(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Error for the UI: stable code (translated there), retry flag, safe detail.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+    retryable: bool,
+    detail: Option<String>,
+}
+
+impl CommandError {
+    fn other(message: String) -> Self {
+        Self { code: "UNKNOWN_ERROR", message, retryable: true, detail: None }
+    }
+}
+
+impl From<AuthError> for CommandError {
+    fn from(e: AuthError) -> Self {
+        Self { code: e.code(), message: e.to_string(), retryable: e.retryable(), detail: e.detail() }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressEvent<'a> {
+    attempt_id: &'a str,
+    step: Step,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UrlEvent<'a> {
+    attempt_id: &'a str,
+    url: &'a str,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttemptEvent<'a> {
+    attempt_id: &'a str,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FinishedEvent<'a> {
+    attempt_id: &'a str,
+    account: AccountSummary,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FailedEvent<'a> {
+    attempt_id: &'a str,
+    #[serde(flatten)]
+    error: CommandError,
+}
+
+/// Brings the launcher window to the front after the browser step.
+fn focus_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+pub(crate) fn emit_accounts_changed(app: &AppHandle) {
+    let _ = app.emit("accounts-changed", ());
+}
+
+/// Reports the end of a login attempt to the UI.
+fn finish(app: &AppHandle, attempt_id: &str, result: Result<dbl_core::account::Account, AuthError>) {
+    match result {
+        Ok(account) => {
+            let summary = AccountSummary::from_account(&account, Some(account.id.as_str()));
+            let _ = app.emit("auth-finished", FinishedEvent { attempt_id, account: summary });
+            emit_accounts_changed(app);
+        }
+        Err(e) => {
+            let _ = app.emit("auth-failed", FailedEvent { attempt_id, error: e.into() });
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountsView {
+    /// Are logins kept across restarts (keychain available)?
+    persistent: bool,
+    accounts: Vec<AccountSummary>,
+}
+
+#[tauri::command]
+pub async fn accounts_list(state: State<'_, AccountsState>) -> Result<AccountsView, CommandError> {
+    let (service, persistent) = state.service().await?;
+    Ok(AccountsView { persistent, accounts: service.summaries().await? })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLoginStarted {
+    attempt_id: String,
+}
+
+/// Starts the browser login and returns at once. A second call replaces the running one.
+#[tauri::command]
+pub async fn account_login_browser(
+    app: AppHandle,
+    state: State<'_, AccountsState>,
+) -> Result<BrowserLoginStarted, CommandError> {
+    let (service, _) = state.service().await?;
+    let (attempt_id, cancel) = state.begin_attempt(None);
+    let id = attempt_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let a = app.clone();
+        let id2 = id.clone();
+        let on_event = move |e: LoginEvent| match e {
+            LoginEvent::Step(step) => {
+                if step == Step::XboxLive {
+                    // The browser step is over: show the launcher again.
+                    focus_main(&a);
+                }
+                let _ = a.emit("auth-progress", ProgressEvent { attempt_id: &id2, step });
+            }
+            LoginEvent::AuthorizeUrl(url) => {
+                a.state::<AccountsState>().set_attempt_url(&id2, url.clone());
+                let _ = a.emit("auth-url", UrlEvent { attempt_id: &id2, url: &url });
+            }
+            LoginEvent::BrowserOpenFailed => {
+                let _ = a.emit("auth-browser-failed", AttemptEvent { attempt_id: &id2 });
+            }
+        };
+        let opener = app.clone();
+        let result = service
+            .login_browser(&cancel, &on_event, move |url| {
+                opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+            })
+            .await;
+        app.state::<AccountsState>().end_attempt(&id);
+        finish(&app, &id, result);
+    });
+    Ok(BrowserLoginStarted { attempt_id })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceLoginStarted {
+    attempt_id: String,
+    user_code: String,
+    verification_uri: String,
+    /// Unix seconds.
+    expires_at: i64,
+}
+
+/// Starts the device code login ("Sign in with a code").
+#[tauri::command]
+pub async fn account_login_device(
+    app: AppHandle,
+    state: State<'_, AccountsState>,
+) -> Result<DeviceLoginStarted, CommandError> {
+    let (service, _) = state.service().await?;
+    let (attempt_id, cancel) = state.begin_attempt(None);
+    let device = match service.login_device_start(&cancel).await {
+        Ok(d) => d,
+        Err(e) => {
+            state.end_attempt(&attempt_id);
+            return Err(e.into());
+        }
+    };
+    state.set_attempt_url(&attempt_id, device.verification_uri.clone());
+    let started = DeviceLoginStarted {
+        attempt_id: attempt_id.clone(),
+        user_code: device.user_code.clone(),
+        verification_uri: device.verification_uri.clone(),
+        expires_at: unix_now().saturating_add(i64::try_from(device.expires_in).unwrap_or(900)),
+    };
+    let id = attempt_id;
+    tauri::async_runtime::spawn(async move {
+        let a = app.clone();
+        let id2 = id.clone();
+        let on_event = move |e: LoginEvent| {
+            if let LoginEvent::Step(step) = e {
+                let _ = a.emit("auth-progress", ProgressEvent { attempt_id: &id2, step });
+            }
+        };
+        let result = service.login_device_finish(&device, &cancel, &on_event).await;
+        app.state::<AccountsState>().end_attempt(&id);
+        if result.is_ok() {
+            focus_main(&app);
+        }
+        finish(&app, &id, result);
+    });
+    Ok(started)
+}
+
+/// Cancels a running login. Unknown or finished attempts are ignored.
+#[tauri::command]
+pub async fn account_login_cancel(state: State<'_, AccountsState>, attempt_id: String) -> Result<(), CommandError> {
+    if let Ok(slot) = state.attempt.lock() {
+        if let Some(a) = slot.as_ref().filter(|a| a.id == attempt_id) {
+            a.cancel.cancel();
+        }
+    }
+    Ok(())
+}
+
+/// "Open browser again": opens the sign-in page (or the device code page) once more.
+#[tauri::command]
+pub async fn account_login_open_browser(
+    app: AppHandle,
+    state: State<'_, AccountsState>,
+    attempt_id: String,
+) -> Result<(), CommandError> {
+    let url = state
+        .attempt
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().filter(|a| a.id == attempt_id).and_then(|a| a.url.clone()));
+    let Some(url) = url else { return Err(AuthError::LoginCancelled.into()) };
+    app.opener().open_url(url, None::<&str>).map_err(|e| AuthError::BrowserOpenFailed(e.to_string()).into())
+}
+
+/// Opens one of a few fixed official help pages (never an address from the UI).
+#[tauri::command]
+pub async fn account_open_help(app: AppHandle, page: String) -> Result<(), CommandError> {
+    let url = match page.as_str() {
+        // Create an Xbox profile / complete age verification
+        "xbox_profile" => "https://www.xbox.com/live",
+        // Add a child account to a Microsoft family
+        "family" => "https://account.microsoft.com/family",
+        // Official Minecraft launcher download (to choose a player name)
+        "minecraft_launcher" => "https://www.minecraft.net/download",
+        _ => return Err(CommandError::other("unbekannte Seite".into())),
+    };
+    app.opener().open_url(url, None::<&str>).map_err(|e| AuthError::BrowserOpenFailed(e.to_string()).into())
+}
+
+/// Makes sure the account has a valid session (refreshes if needed). Returns only the
+/// safe summary; the token never leaves Rust.
+#[tauri::command]
+pub async fn account_refresh(
+    app: AppHandle,
+    state: State<'_, AccountsState>,
+    account_id: String,
+) -> Result<AccountSummary, CommandError> {
+    let (service, _) = state.service().await?;
+    let result = service.session(&account_id).await;
+    emit_accounts_changed(&app);
+    let session = result?;
+    let active = service.list().await?.active;
+    Ok(AccountSummary::from_account(&session.account, active.as_deref()))
+}
+
+#[tauri::command]
+pub async fn account_set_active(
+    app: AppHandle,
+    state: State<'_, AccountsState>,
+    account_id: String,
+) -> Result<(), CommandError> {
+    let (service, _) = state.service().await?;
+    service.set_active(&account_id).await?;
+    emit_accounts_changed(&app);
+    Ok(())
+}
+
+/// Removes an account from this launcher (keychain entries and local data). The Microsoft
+/// account itself is not affected.
+#[tauri::command]
+pub async fn account_remove(
+    app: AppHandle,
+    state: State<'_, AccountsState>,
+    account_id: String,
+) -> Result<(), CommandError> {
+    let (service, _) = state.service().await?;
+    service.remove(&account_id).await?;
+    emit_accounts_changed(&app);
+    Ok(())
+}
+
+/// App start: show saved accounts immediately (UI), refresh them in the background.
+pub fn refresh_in_background(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AccountsState>();
+        if let Ok((service, _)) = state.service().await {
+            service.refresh_all().await;
+            emit_accounts_changed(&app);
+        }
+    });
+}

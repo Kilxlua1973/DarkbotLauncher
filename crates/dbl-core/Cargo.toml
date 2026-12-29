@@ -1,0 +1,16 @@
+[package]
+name = "dbl-core"
+description = "Gemeinsame Typen des Darkbot Launchers: Branding, Pfade, Instanzen, Accounts, Einstellungen, Themes, Rollen"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

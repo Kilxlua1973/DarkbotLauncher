@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "nether",
+  "name": {
+    "de": "Nether",
+    "en": "Nether"
+  },
+  "author": "Darkbot",
+  "base": "dark",
+  "colors": {
+    "background": "#1A0B0B",
+    "surface": "#2A1010",
+    "surfaceHover": "#3A1616",
+    "border": "#4A1C1C",
+    "text": "#FBE9E7",
+    "textMuted": "#C49A94",
+    "primary": "#B91C1C",
+    "primaryHover": "#DC2626",
+    "primaryText": "#FFFFFF",
+    "accent": "#F59E0B",
+    "danger": "#FB7185",
+    "success": "#84CC16",
+    "warning": "#FBBF24"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

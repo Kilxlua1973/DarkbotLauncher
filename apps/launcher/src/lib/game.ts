@@ -1,0 +1,117 @@
+// Instances and the game start over the Rust backend (dbl-instances, dbl-launch).
+// No token ever comes here: log lines are masked in Rust.
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { CommandError } from './accounts';
+import { isTauri } from './tauri';
+
+export interface InstanceView {
+  id: string;
+  name: string;
+  minecraft: string;
+  loader: string;
+  favorite: boolean;
+  group: string | null;
+  lastPlayedAt: number | null;
+  playtimeSecs: number;
+  running: boolean;
+}
+
+export interface InstancesView {
+  instances: InstanceView[];
+  broken: number;
+}
+
+export type LogStream = 'out' | 'err' | 'launcher';
+export interface LogLine {
+  stream: LogStream;
+  text: string;
+}
+
+export type GameStatus = 'preparing' | 'java' | 'running';
+
+export interface Finding {
+  code: string;
+  detail: string | null;
+}
+
+export interface GameExit {
+  instanceId: string;
+  code: number | null;
+  secs: number;
+  stoppedByUser: boolean;
+  findings: Finding[];
+  error: CommandError | null;
+  /** File name of this run's log; null if the start failed before the game ran. */
+  log: string | null;
+}
+
+export const INSTANCES_KEY = ['instances'] as const;
+
+export async function listInstances(): Promise<InstancesView> {
+  if (!isTauri()) return { instances: [], broken: 0 };
+  return invoke<InstancesView>('instances_list');
+}
+
+export const createInstance = (name: string, version: string) => invoke<InstanceView>('instance_create', { name, version });
+export const deleteInstance = (id: string) => invoke<void>('instance_delete', { id });
+export const launchGame = (id: string) => invoke<void>('game_launch', { id });
+export const stopGame = (id: string) => invoke<void>('game_stop', { id });
+export const runningGames = () => invoke<string[]>('game_running');
+export const uploadLog = (id: string, log: string) => invoke<string>('game_log_upload', { id, log });
+export const openLogPage = (url: string) => invoke<void>('game_log_open', { url });
+
+export interface GameEventHandlers {
+  log: (e: { instanceId: string; lines: LogLine[] }) => void;
+  status: (e: { instanceId: string; status: GameStatus; offline: boolean }) => void;
+  exited: (e: GameExit) => void;
+  instancesChanged: () => void;
+}
+
+export async function listenGameEvents(h: GameEventHandlers): Promise<UnlistenFn> {
+  const stops = await Promise.all([
+    listen<{ instanceId: string; lines: LogLine[] }>('game-log', (e) => h.log(e.payload)),
+    listen<{ instanceId: string; status: GameStatus; offline: boolean }>('game-status', (e) => h.status(e.payload)),
+    listen<GameExit>('game-exited', (e) => h.exited(e.payload)),
+    listen('instances-changed', () => h.instancesChanged()),
+  ]);
+  return () => stops.forEach((s) => s());
+}
+
+/** Crash codes from Rust (dbl-launch crash::ALL_CODES); each has a cause and a fix text. */
+export const CRASH_CODES = [
+  'OUT_OF_MEMORY',
+  'HEAP_TOO_LARGE',
+  'WRONG_JAVA',
+  'BAD_JVM_ARGUMENT',
+  'MISSING_MOD',
+  'GRAPHICS_DRIVER',
+  'NATIVES',
+  'JVM_CRASH',
+  'UNKNOWN_CRASH',
+] as const;
+
+/** Error codes of the launch commands that have their own text. */
+export const LAUNCH_ERROR_CODES = [
+  'LAUNCH_NOT_INSTALLED',
+  'LAUNCH_BAD_VERSION',
+  'LAUNCH_UNSAFE',
+  'LAUNCH_IO',
+  'LAUNCH_SPAWN',
+  'LAUNCH_WRONG_JAVA',
+  'LOG_UPLOAD_FAILED',
+  'LOG_NOT_FOUND',
+  'GAME_RUNNING',
+  'LOADER_UNSUPPORTED',
+  'DOWNLOAD_RUNNING',
+  'ROSETTA_MISSING',
+  'SHORTCUT_FAILED',
+  'SETTINGS_INVALID',
+  'SETTINGS_IO',
+  'UPDATE_FAILED',
+  'UPDATE_DISABLED',
+  'UPDATE_GAME_RUNNING',
+  'INSTANCE_NOT_FOUND',
+  'INSTANCE_INVALID',
+  'INSTANCE_IO',
+] as const;

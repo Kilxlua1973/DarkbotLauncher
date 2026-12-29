@@ -1,0 +1,258 @@
+// Instances: create (the version is installed right away), play/stop, delete (to the trash).
+// Detailed settings (RAM, JVM arguments, account …) come with the instance module.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { useT } from '../i18n';
+import { activeAccount, isCommandError, listAccounts } from '../lib/accounts';
+import { createInstance, deleteInstance, INSTANCES_KEY, listInstances, type InstanceView } from '../lib/game';
+import { isTauri } from '../lib/tauri';
+import { listVersions } from '../lib/versions';
+import { useAuth } from '../stores/auth';
+import { useDownloads } from '../stores/downloads';
+import { useGame } from '../stores/game';
+import { ACCOUNTS_KEY } from './AccountMenu';
+import { useGameErrorText } from './gameText';
+import { InstanceSettings } from './InstanceSettings';
+import { importInstance } from '../lib/instance';
+import { open } from '@tauri-apps/plugin-dialog';
+
+export function useSignedIn(): boolean {
+  const accounts = useQuery({ queryKey: ACCOUNTS_KEY, queryFn: listAccounts });
+  return Boolean(accounts.data && activeAccount(accounts.data.accounts));
+}
+
+function CreateForm() {
+  const t = useT();
+  const nameId = useId();
+  const versionId = useId();
+  const qc = useQueryClient();
+  const dl = useDownloads();
+  const [name, setName] = useState('');
+  const [version, setVersion] = useState('');
+  const versions = useQuery({ queryKey: ['versions', false, false], queryFn: () => listVersions(false, false), staleTime: 10 * 60 * 1000 });
+  const list = versions.data?.versions ?? [];
+  const chosen = list.some((v) => v.id === version) ? version : (versions.data?.latestRelease ?? '');
+  const errText = useGameErrorText();
+  const create = useMutation({
+    mutationFn: () => createInstance(name.trim() || `Minecraft ${chosen}`, chosen),
+    onSuccess: async (inst) => {
+      setName('');
+      await qc.invalidateQueries({ queryKey: INSTANCES_KEY });
+      // Load the game files right away (skips what is there already).
+      void dl.start(inst.minecraft);
+    },
+  });
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (chosen) create.mutate();
+      }}
+    >
+      <label htmlFor={nameId} className="flex flex-col gap-1 text-sm text-text">
+        {t('instances.name')}
+        <input
+          id={nameId}
+          value={name}
+          maxLength={64}
+          placeholder={chosen ? `Minecraft ${chosen}` : ''}
+          onChange={(e) => setName(e.target.value)}
+          className="w-56 rounded-dbl border border-border bg-bg px-3 py-2 text-text"
+        />
+      </label>
+      <label htmlFor={versionId} className="flex flex-col gap-1 text-sm text-text">
+        {t('instances.version')}
+        <select
+          id={versionId}
+          value={chosen}
+          onChange={(e) => setVersion(e.target.value)}
+          className="w-40 rounded-dbl border border-border bg-bg px-3 py-2 text-text"
+        >
+          {list.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.id}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="submit"
+        disabled={!chosen || create.isPending || dl.running}
+        className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {t('instances.create')}
+      </button>
+      {create.error != null && (
+        <p role="alert" className="w-full text-sm text-danger">
+          {errText(create.error)}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function Row({ inst }: { inst: InstanceView }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const game = useGame();
+  const slot = game.slots[inst.id];
+  const status = slot?.status ?? (inst.running ? 'running' : 'idle');
+  const signedIn = useSignedIn();
+  const openLogin = useAuth((s) => s.open);
+  const dl = useDownloads();
+  const errText = useGameErrorText();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => deleteInstance(inst.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
+  });
+  const notInstalled = isCommandError(slot?.error) && slot.error.code === 'LAUNCH_NOT_INSTALLED';
+
+  return (
+    <li className="flex flex-col gap-2 rounded-dbl border border-border bg-bg p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => game.select(inst.id)} className="flex-1 text-left">
+          <span className="block font-semibold text-text">
+            {inst.favorite && <span aria-label={t('instanceSettings.favorite')}>★ </span>}
+            {inst.name}
+          </span>
+          <span className="block text-xs text-text-muted">
+            {inst.minecraft}
+            {inst.loader !== 'vanilla' && ` · ${inst.loader}`}
+            {inst.playtimeSecs > 0 && ` · ${t('instances.playtime', { hours: (inst.playtimeSecs / 3600).toFixed(1) })}`}
+          </span>
+        </button>
+        {status === 'running' ? (
+          <button type="button" onClick={() => game.stop(inst.id)} className="rounded-dbl border border-border px-4 py-2 text-text hover:border-danger">
+            {t('instances.stop')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            // While a download runs, the start would wait for the same files.
+            disabled={status !== 'idle' || dl.running}
+            title={dl.running ? t('instances.waitDownload') : undefined}
+            onClick={() => (signedIn ? void game.launch(inst.id) : openLogin())}
+            className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
+          >
+            {status === 'preparing' ? t('instances.preparing') : status === 'java' ? t('instances.javaLoading') : t('home.play')}
+          </button>
+        )}
+        {(status === 'preparing' || status === 'java') && (
+          <button type="button" onClick={() => game.stop(inst.id)} className="text-sm text-text-muted underline">
+            {t('versions.cancel')}
+          </button>
+        )}
+        {status === 'idle' && !confirmDelete && (
+          <>
+            <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)} className="text-sm text-text-muted underline">
+              {t('instanceSettings.title')}
+            </button>
+            <button type="button" onClick={() => setConfirmDelete(true)} className="text-sm text-text-muted underline">
+              {t('instances.delete')}
+            </button>
+          </>
+        )}
+      </div>
+      {editing && status === 'idle' && <InstanceSettings id={inst.id} onClose={() => setEditing(false)} />}
+      {confirmDelete && (
+        <div className="flex flex-wrap items-center gap-3 text-sm" role="alertdialog" aria-label={t('instances.delete')}>
+          <span className="text-text">{t('instances.deleteConfirm', { name: inst.name })}</span>
+          <button type="button" onClick={() => remove.mutate()} className="rounded-dbl bg-danger px-3 py-1 text-primary-text">
+            {t('instances.deleteYes')}
+          </button>
+          <button type="button" onClick={() => setConfirmDelete(false)} className="text-text-muted underline">
+            {t('versions.cancel')}
+          </button>
+        </div>
+      )}
+      {slot?.error != null && status === 'idle' && (
+        <p role="alert" className="text-sm text-danger">
+          {errText(slot.error)}{' '}
+          {notInstalled && (
+            <button type="button" disabled={dl.running} onClick={() => void dl.start(inst.minecraft)} className="underline">
+              {t('versions.install')}
+            </button>
+          )}
+        </p>
+      )}
+      {remove.error != null && (
+        <p role="alert" className="text-sm text-danger">
+          {errText(remove.error)}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** Favorites first, then the order from Rust (last played); grouped by "group". */
+export function groupInstances(list: InstanceView[]): { group: string | null; items: InstanceView[] }[] {
+  const sorted = [...list].sort((a, b) => Number(b.favorite) - Number(a.favorite));
+  const groups = new Map<string | null, InstanceView[]>();
+  for (const i of sorted) {
+    const g = i.group ?? null;
+    groups.set(g, [...(groups.get(g) ?? []), i]);
+  }
+  // Without a group first, then the groups by name.
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b)))
+    .map(([group, items]) => ({ group, items }));
+}
+
+function ImportButton() {
+  const t = useT();
+  const qc = useQueryClient();
+  const errText = useGameErrorText();
+  const m = useMutation({
+    mutationFn: async () => {
+      const p = await open({ multiple: false, directory: false, filters: [{ name: 'Zip', extensions: ['zip'] }] });
+      return typeof p === 'string' ? importInstance(p) : null;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
+  });
+  return (
+    <>
+      <button type="button" disabled={m.isPending} onClick={() => m.mutate()} className="text-sm text-text-muted underline">
+        {t('instances.import')}
+      </button>
+      {m.data && <span className="text-sm text-success">{t('instances.imported', { name: m.data.name })}</span>}
+      {m.error != null && (
+        <span role="alert" className="text-sm text-danger">
+          {errText(m.error)}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function InstanceList() {
+  const t = useT();
+  const list = useQuery({ queryKey: INSTANCES_KEY, queryFn: listInstances, enabled: isTauri() });
+  if (!isTauri()) return <p className="text-text-muted">{t('instances.desktopOnly')}</p>;
+  const instances = list.data?.instances ?? [];
+
+  return (
+    <section className="flex max-w-3xl flex-col gap-4 rounded-dbl border border-border bg-surface p-6" aria-label={t('instances.title')}>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-pixel flex-1 text-lg text-text">{t('instances.title')}</h2>
+        <ImportButton />
+      </div>
+      <CreateForm />
+      {list.data && instances.length === 0 && <p className="text-sm text-text-muted">{t('instances.empty')}</p>}
+      {(list.data?.broken ?? 0) > 0 && <p className="text-sm text-text-muted">{t('instances.broken', { count: list.data?.broken ?? 0 })}</p>}
+      {groupInstances(instances).map(({ group, items }) => (
+        <div key={group ?? ''} className="flex flex-col gap-2">
+          {group && <h3 className="text-sm font-semibold text-text-muted">{group}</h3>}
+          <ul className="flex flex-col gap-3">
+            {items.map((i) => (
+              <Row key={i.id} inst={i} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}

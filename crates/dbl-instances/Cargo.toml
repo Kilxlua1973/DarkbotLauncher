@@ -1,0 +1,17 @@
+[package]
+name = "dbl-instances"
+description = "Instanzen des Darkbot Launchers: anlegen, auflisten, speichern, löschen (in den Papierkorb)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dbl-core = { path = "../dbl-core" }
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

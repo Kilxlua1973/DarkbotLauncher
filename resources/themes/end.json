@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "end",
+  "name": {
+    "de": "End",
+    "en": "End"
+  },
+  "author": "Darkbot",
+  "base": "dark",
+  "colors": {
+    "background": "#0E0C17",
+    "surface": "#1A1729",
+    "surfaceHover": "#252138",
+    "border": "#322C4A",
+    "text": "#F3F0D7",
+    "textMuted": "#A8A38A",
+    "primary": "#9333EA",
+    "primaryHover": "#A855F7",
+    "primaryText": "#FFFFFF",
+    "accent": "#E9E3A6",
+    "danger": "#F43F5E",
+    "success": "#4ADE80",
+    "warning": "#FBBF24"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

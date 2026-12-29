@@ -1,0 +1,34 @@
+[package]
+name = "dbl-java"
+description = "Java für den Darkbot Launcher: passende Laufzeit je Minecraft-Version laden (Mojang, Ausweich Adoptium), prüfen, finden"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+# Opens `JavaManager::for_tests` (mock server, no host checks). Only for tests.
+test-util = []
+
+[dependencies]
+dbl-core = { path = "../dbl-core" }
+dbl-download = { path = "../dbl-download" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Hinweis für diese VM: mit CARGO_BUILD_JOBS=2 bauen (aws-lc braucht viel Speicher).
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
+tokio = { version = "=1.54.2", features = ["fs", "io-util", "time", "rt", "sync", "macros", "process"] }
+url = "=2.5.9"
+flate2 = "=1.1.11"
+tar = "=0.4.47"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+dbl-java = { path = ".", features = ["test-util"] }
+tokio = { version = "=1.54.2", features = ["full"] }
+wiremock = "=0.6.5"
+sha2 = "=0.11.3"
+
+[lints]
+workspace = true

@@ -1,0 +1,689 @@
+//! Tauri commands for instances and the game start. Logic lives in `dbl-instances` and
+//! `dbl-launch`; here is only wiring: state, events, no token ever leaves Rust.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::{Read, Seek};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use dbl_core::instance::{Instance, JavaChoice, Loader, Memory, QuickPlayTarget};
+use dbl_core::paths::DataDirs;
+use dbl_download::{Cancel, Options, Os, Progress};
+use dbl_instances::{InstanceError, InstanceStore};
+use dbl_java::{probe, JavaRequirement};
+use dbl_launch::mclogs::McLogs;
+use dbl_launch::{args, natives, prepare, process, Finding, LaunchError, LaunchInput, LogLine};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_opener::OpenerExt;
+use tokio::sync::watch;
+use uuid::Uuid;
+
+use crate::accounts::{self, AccountsState};
+use crate::downloads::{CommandError, DownloadsState};
+use crate::settings::SettingsState;
+use dbl_core::settings::LaunchBehavior;
+use tauri::Manager;
+
+pub const LOG_EVENT: &str = "game-log";
+pub const STATUS_EVENT: &str = "game-status";
+pub const EXITED_EVENT: &str = "game-exited";
+pub const INSTANCES_EVENT: &str = "instances-changed";
+
+pub struct GameState {
+    dirs: DataDirs,
+    store: InstanceStore,
+    /// Running (or starting) games: instance → stop switch.
+    running: Mutex<HashMap<Uuid, Cancel>>,
+    mclogs: Result<Arc<McLogs>, String>,
+}
+
+impl GameState {
+    pub fn new(dirs: DataDirs) -> Self {
+        Self {
+            store: InstanceStore::new(dirs.clone()),
+            dirs,
+            running: Mutex::new(HashMap::new()),
+            mclogs: McLogs::new().map(Arc::new).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// The data folder (`.darkbot-launcher`).
+    pub fn data_root(&self) -> PathBuf {
+        self.dirs.root.clone()
+    }
+
+    pub fn store(&self) -> &InstanceStore {
+        &self.store
+    }
+
+    pub fn any_running(&self) -> bool {
+        self.running.lock().map(|r| !r.is_empty()).unwrap_or(false)
+    }
+
+    fn is_running(&self, id: &Uuid) -> bool {
+        self.running.lock().map(|r| r.contains_key(id)).unwrap_or(false)
+    }
+
+    fn finish(&self, id: &Uuid) {
+        if let Ok(mut r) = self.running.lock() {
+            r.remove(id);
+        }
+    }
+}
+
+fn err(code: &'static str, message: impl Into<String>) -> CommandError {
+    CommandError { code, message: message.into() }
+}
+
+impl From<InstanceError> for CommandError {
+    fn from(e: InstanceError) -> Self {
+        err(e.code(), e.to_string())
+    }
+}
+
+impl From<LaunchError> for CommandError {
+    fn from(e: LaunchError) -> Self {
+        err(e.code(), e.to_string())
+    }
+}
+
+impl From<accounts::CommandError> for CommandError {
+    fn from(e: accounts::CommandError) -> Self {
+        err(e.code, e.message)
+    }
+}
+
+fn parse_id(id: &str) -> Result<Uuid, CommandError> {
+    Uuid::parse_str(id).map_err(|_| err("INSTANCE_NOT_FOUND", "unbekannte Instanz"))
+}
+
+fn now() -> i64 {
+    dbl_auth::service::unix_now()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceView {
+    id: String,
+    name: String,
+    minecraft: String,
+    /// `vanilla`, `fabric`, … (only vanilla can start for now)
+    loader: &'static str,
+    favorite: bool,
+    group: Option<String>,
+    last_played_at: Option<i64>,
+    playtime_secs: u64,
+    running: bool,
+}
+
+fn loader_name(l: &Loader) -> &'static str {
+    match l {
+        Loader::Vanilla => "vanilla",
+        Loader::Fabric { .. } => "fabric",
+        Loader::LegacyFabric { .. } => "legacy-fabric",
+        Loader::Quilt { .. } => "quilt",
+        Loader::Forge { .. } => "forge",
+        Loader::NeoForge { .. } => "neo-forge",
+        Loader::OptiFine { .. } => "optifine",
+        Loader::LiteLoader { .. } => "liteloader",
+    }
+}
+
+impl InstanceView {
+    fn new(i: &Instance, running: bool) -> Self {
+        Self {
+            id: i.id.to_string(),
+            name: i.name.clone(),
+            minecraft: i.game.minecraft.clone(),
+            loader: loader_name(&i.game.loader),
+            favorite: i.favorite,
+            group: i.group.clone(),
+            last_played_at: i.last_played_at,
+            playtime_secs: i.playtime_secs,
+            running,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstancesView {
+    instances: Vec<InstanceView>,
+    /// Folders whose `instance.json` could not be read (reason only, for a hint).
+    broken: usize,
+}
+
+#[tauri::command]
+pub async fn instances_list(state: State<'_, GameState>) -> Result<InstancesView, CommandError> {
+    let store = state.store.clone();
+    let (list, broken) =
+        tokio::task::spawn_blocking(move || store.list()).await.map_err(|e| err("INSTANCE_IO", e.to_string()))?;
+    Ok(InstancesView {
+        instances: list.iter().map(|i| InstanceView::new(i, state.is_running(&i.id))).collect(),
+        broken: broken.len(),
+    })
+}
+
+#[tauri::command]
+pub async fn instance_create(
+    app: AppHandle,
+    state: State<'_, GameState>,
+    name: String,
+    version: String,
+) -> Result<InstanceView, CommandError> {
+    let store = state.store.clone();
+    let inst = tokio::task::spawn_blocking(move || store.create(&name, &version, now()))
+        .await
+        .map_err(|e| err("INSTANCE_IO", e.to_string()))??;
+    let _ = app.emit(INSTANCES_EVENT, ());
+    crate::shell::refresh_tray(&app);
+    Ok(InstanceView::new(&inst, false))
+}
+
+/// Moves the instance to `backups/deleted/` (not while it is running).
+#[tauri::command]
+pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
+    let id = parse_id(&id)?;
+    if state.is_running(&id) {
+        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
+    }
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.delete(&id, now()))
+        .await
+        .map_err(|e| err("INSTANCE_IO", e.to_string()))??;
+    let _ = app.emit(INSTANCES_EVENT, ());
+    crate::shell::refresh_tray(&app);
+    Ok(())
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusEvent {
+    instance_id: String,
+    /// `preparing`, `java`, `running`
+    status: &'static str,
+    /// Offline start: online servers and Realms will not work.
+    offline: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogEvent {
+    instance_id: String,
+    lines: Vec<LogLine>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExitedEvent {
+    instance_id: String,
+    code: Option<i32>,
+    secs: u64,
+    stopped_by_user: bool,
+    findings: Vec<Finding>,
+    error: Option<CommandError>,
+    /// File name of THIS run's log (none if the start failed before the game ran).
+    log: Option<String>,
+}
+
+/// Starts an instance. Returns once the game process is being started; log lines, status and
+/// the end arrive as events.
+#[tauri::command]
+pub async fn game_launch(app: AppHandle, id: String) -> Result<(), CommandError> {
+    start(app, parse_id(&id)?).await
+}
+
+/// The start itself, also used by the tray and `--launch`.
+pub async fn start(app: AppHandle, id: Uuid) -> Result<(), CommandError> {
+    // try_state: a `--launch` can arrive while the app is still setting up.
+    let not_ready = || err("UNKNOWN_ERROR", "Der Launcher startet noch.");
+    let state = app.try_state::<GameState>().ok_or_else(not_ready)?;
+    let accounts = app.try_state::<AccountsState>().ok_or_else(not_ready)?;
+    let downloads = app.try_state::<DownloadsState>().ok_or_else(not_ready)?;
+    let cancel = Cancel::default();
+    log::info!("Start der Instanz {id}");
+    {
+        let mut running = state.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
+        if running.contains_key(&id) {
+            return Err(err("GAME_RUNNING", "Diese Instanz läuft schon."));
+        }
+        running.insert(id, cancel.clone());
+    }
+    match prepare_launch(&app, &state, &accounts, &downloads, id, &cancel).await {
+        Ok(run) => {
+            crate::shell::on_game_started(&app, run.behavior);
+            spawn_game(app.clone(), id, run, cancel, state.store.clone());
+            Ok(())
+        }
+        Err(e) => {
+            log::warn!("Start der Instanz {id} nicht möglich: {}", e.code);
+            state.finish(&id);
+            // Also as event: it comes after the status events, so the window never stays on
+            // "preparing" (the command answer and events have no fixed order).
+            let stopped = e.code == "cancelled";
+            let _ = app.emit(
+                EXITED_EVENT,
+                ExitedEvent {
+                    instance_id: id.to_string(),
+                    code: None,
+                    secs: 0,
+                    stopped_by_user: stopped,
+                    findings: Vec::new(),
+                    error: (!stopped).then(|| e.clone()),
+                    log: None,
+                },
+            );
+            Err(e)
+        }
+    }
+}
+
+fn emit_status(app: &AppHandle, id: &Uuid, status: &'static str, offline: bool) {
+    let _ = app.emit(STATUS_EVENT, StatusEvent { instance_id: id.to_string(), status, offline });
+}
+
+async fn prepare_launch(
+    app: &AppHandle,
+    state: &GameState,
+    accounts: &AccountsState,
+    downloads: &DownloadsState,
+    id: Uuid,
+    cancel: &Cancel,
+) -> Result<Prepared, CommandError> {
+    emit_status(app, &id, "preparing", false);
+    // No install at the same time (same version or Java folder); held until the game starts.
+    let store = state.store.clone();
+    let inst =
+        tokio::task::spawn_blocking(move || store.load(&id)).await.map_err(|e| err("INSTANCE_IO", e.to_string()))??;
+    if inst.game.loader != Loader::Vanilla {
+        return Err(err("LOADER_UNSUPPORTED", "Modloader kommen in Phase 2. Diese Instanz kann noch nicht starten."));
+    }
+    let dirs = state.dirs.clone();
+    let mc = inst.game.minecraft.clone();
+    let d = dirs.clone();
+    let (version, os) = tokio::task::spawn_blocking(move || -> Result<_, LaunchError> {
+        let v = prepare::read_version(&d, &mc)?;
+        // Apple Silicon + a version without ARM libraries: everything as Intel (Rosetta).
+        let native = Os::current();
+        let os = if args::needs_rosetta(&v, &native) { Os { name: "osx", arch: "x86_64" } } else { native };
+        prepare::check_installed(&v, &d, &os)?;
+        Ok((v, os))
+    })
+    .await
+    .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
+
+    // Java: the matching one (downloaded if missing) or the instance's own path.
+    let req = JavaRequirement::from_version_json(version.java_version.as_ref());
+    let java = match &inst.java {
+        JavaChoice::Auto => {
+            emit_status(app, &id, "java", false);
+            // Only during the Java phase: no install (or other start) writes into the same
+            // Java folder. Waits for it instead of failing; "Cancel" still works.
+            let _busy = tokio::select! {
+                guard = downloads.busy_wait() => guard,
+                _ = cancel.cancelled() => return Err(err("cancelled", "Abgebrochen.")),
+            };
+            let (tx, _rx) = watch::channel(Progress::default());
+            let java = downloads.java()?.for_os(os.clone());
+            let rosetta = os.name == "osx" && os.arch == "x86_64" && Os::current().arch == "arm64";
+            let rt = java.ensure(&req, Options::default(), tx, cancel.clone(), false).await.map_err(|e| {
+                // An Intel Java that does not start on Apple Silicon: Rosetta is missing.
+                if rosetta && e.code() == "JAVA_BROKEN" {
+                    err("ROSETTA_MISSING", "Für diese Version braucht der Mac Rosetta 2.")
+                } else {
+                    CommandError::from(e)
+                }
+            })?;
+            // Installed before, Rosetta removed since: check once, so the hint is clear
+            // instead of "Bad CPU type".
+            if rosetta && probe::probe(&rt.java).await.is_err() {
+                return Err(err("ROSETTA_MISSING", "Für diese Version braucht der Mac Rosetta 2."));
+            }
+            rt.launch_binary().to_path_buf()
+        }
+        JavaChoice::Custom { path } => {
+            if !probe::is_java_binary(path) {
+                return Err(dbl_java::JavaError::NotFound(path.display().to_string()).into());
+            }
+            let info = probe::probe(path).await?;
+            // New versions need at least their Java. Really old ones (before 1.13, no
+            // `arguments` in the version file) only run on Java 8.
+            let java8_only = req.major <= 8 && version.arguments.is_none();
+            if info.major < req.major || (java8_only && info.major > 8) {
+                return Err(LaunchError::JavaMismatch { need: req.major, have: info.major }.into());
+            }
+            // Windows: start without a console window when javaw.exe lies next to java.exe.
+            let javaw = path.with_file_name("javaw.exe");
+            if os.name == "windows" && javaw.is_file() {
+                javaw
+            } else {
+                path.clone()
+            }
+        }
+    };
+
+    if cancel.is_cancelled() {
+        return Err(err("cancelled", "Abgebrochen."));
+    }
+    let session = accounts.launch_session(app, inst.account.as_deref()).await?;
+    let offline = session.offline;
+    let client_id = dbl_auth::launch::installation_id(&dirs.root.join("installation_id"))
+        .map_err(|e| err("LAUNCH_IO", e.to_string()))?;
+    let auth = dbl_auth::launch::LaunchAuth::from_session(&session, &client_id);
+    let masker = auth.masker();
+
+    let game_dir = state.store.game_dir(&inst);
+    let natives_dir = state.store.natives_dir(&inst.id);
+    let (v, d, o, g, n) = (version.clone(), dirs.clone(), os.clone(), game_dir.clone(), natives_dir.clone());
+    let game_assets = tokio::task::spawn_blocking(move || -> Result<PathBuf, LaunchError> {
+        std::fs::create_dir_all(&g).map_err(|e| LaunchError::Io(e.to_string()))?;
+        natives::unpack_all(&args::native_jars(&v, &d, &o)?, &n)?;
+        prepare::game_assets(&v, &d, &g)
+    })
+    .await
+    .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
+
+    let env: Vec<(String, String)> = inst.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let quick_play = inst.quick_play.as_ref().map(|q| match q {
+        QuickPlayTarget::World { name } => dbl_launch::QuickPlay::Singleplayer(name.clone()),
+        QuickPlayTarget::Server { address } => dbl_launch::QuickPlay::Multiplayer(address.clone()),
+        QuickPlayTarget::Realm { id } => dbl_launch::QuickPlay::Realms(id.clone()),
+    });
+    let input = LaunchInput {
+        version: &version,
+        dirs: &dirs,
+        os: &os,
+        java: &java,
+        game_dir: &game_dir,
+        natives_dir: &natives_dir,
+        game_assets,
+        memory: inst.memory,
+        extra_jvm: &inst.jvm_args,
+        resolution: inst.resolution,
+        quick_play: quick_play.as_ref(),
+        env,
+    };
+    let cmd = args::build(&input, &auth)?;
+    let log_file = process::new_log_file(&dirs.logs(), &inst.id, now());
+    // Cancelled during the account check or unpacking: do not start Java at all.
+    if cancel.is_cancelled() {
+        return Err(err("cancelled", "Abgebrochen."));
+    }
+    emit_status(app, &id, "running", offline);
+    // The instance's own choice, otherwise the global one.
+    let behavior = inst
+        .launch_behavior
+        .unwrap_or_else(|| app.try_state::<SettingsState>().map(|s| s.get().launch_behavior).unwrap_or_default());
+    Ok(Prepared { cmd, masker, log_file, behavior })
+}
+
+/// Runs the game in the background. Log lines are sent in batches (about every 150 ms), so
+/// a chatty game cannot flood the window.
+/// A prepared start.
+struct Prepared {
+    cmd: args::LaunchCommand,
+    masker: dbl_auth::launch::TokenMasker,
+    log_file: PathBuf,
+    behavior: LaunchBehavior,
+}
+
+fn spawn_game(app: AppHandle, id: Uuid, run: Prepared, cancel: Cancel, store: InstanceStore) {
+    let Prepared { cmd, masker, log_file, behavior } = run;
+    const MAX_PENDING: usize = 20_000;
+    let pending: Arc<Mutex<VecDeque<LogLine>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let done = Arc::new(AtomicBool::new(false));
+    let (p, d, a) = (pending.clone(), done.clone(), app.clone());
+    let ticker = tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let batch: Vec<LogLine> = p.lock().map(|mut v| v.drain(..).collect()).unwrap_or_default();
+            if !batch.is_empty() {
+                let _ = a.emit(LOG_EVENT, LogEvent { instance_id: id.to_string(), lines: batch });
+            } else if d.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        let started_at = now();
+        let sink = pending.clone();
+        let result = process::run(&cmd, &masker, &log_file, cancel, move |line| {
+            if let Ok(mut v) = sink.lock() {
+                if v.len() >= MAX_PENDING {
+                    v.pop_front();
+                }
+                v.push_back(line);
+            }
+        })
+        .await;
+        done.store(true, Ordering::SeqCst);
+        let _ = ticker.await;
+        let event = match result {
+            Ok(exit) => {
+                let s = store.clone();
+                let secs = exit.secs;
+                let _ = tokio::task::spawn_blocking(move || s.record_play(&id, started_at, secs)).await;
+                ExitedEvent {
+                    instance_id: id.to_string(),
+                    code: exit.code,
+                    secs: exit.secs,
+                    stopped_by_user: exit.stopped_by_user,
+                    findings: exit.findings,
+                    error: None,
+                    log: file_name(&exit.log_file),
+                }
+            }
+            Err(e) => ExitedEvent {
+                instance_id: id.to_string(),
+                code: None,
+                secs: 0,
+                stopped_by_user: false,
+                findings: Vec::new(),
+                error: Some(e.into()),
+                log: log_file.is_file().then(|| file_name(&log_file)).flatten(),
+            },
+        };
+        if let Some(state) = tauri::Manager::try_state::<GameState>(&app) {
+            state.finish(&id);
+        }
+        log::info!(
+            "Instanz {id} beendet: Code {:?}, {} s, Befunde {:?}",
+            event.code,
+            event.secs,
+            event.findings.iter().map(|f| f.code).collect::<Vec<_>>()
+        );
+        // A crash or start error: the window comes back to show it.
+        let crashed = event.error.is_some() || (!event.stopped_by_user && event.code != Some(0));
+        let _ = app.emit(EXITED_EVENT, event);
+        let _ = app.emit(INSTANCES_EVENT, ());
+        crate::shell::on_game_ended(&app, behavior, crashed);
+        crate::shell::refresh_tray(&app);
+    });
+}
+
+#[tauri::command]
+pub async fn game_stop(state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
+    let id = parse_id(&id)?;
+    if let Some(c) = state.running.lock().ok().and_then(|r| r.get(&id).cloned()) {
+        c.cancel();
+    }
+    Ok(())
+}
+
+/// Instances whose game is running (after a reload of the window).
+#[tauri::command]
+pub async fn game_running(state: State<'_, GameState>) -> Result<Vec<String>, CommandError> {
+    Ok(state.running.lock().map(|r| r.keys().map(Uuid::to_string).collect()).unwrap_or_default())
+}
+
+fn file_name(p: &std::path::Path) -> Option<String> {
+    p.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+/// Uploads the log of one run (the file name from `game-exited`) to mclo.gs. The UI asks
+/// first: the log becomes public. The saved log is masked already. Returns the page address.
+#[tauri::command]
+pub async fn game_log_upload(state: State<'_, GameState>, id: String, log: String) -> Result<String, CommandError> {
+    let id = parse_id(&id)?;
+    if !dbl_core::paths::is_safe_file_name(&log) || !log.ends_with(".log") {
+        return Err(err("LOG_NOT_FOUND", "Unbekanntes Log."));
+    }
+    let path = state.dirs.logs().join("game").join(id.to_string()).join(log);
+    let text = tokio::task::spawn_blocking(move || -> Result<String, CommandError> {
+        if !path.is_file() {
+            return Err(err("LOG_NOT_FOUND", "Dieses Log gibt es nicht mehr."));
+        }
+        read_tail(&path, 10 * 1000 * 1000).map_err(|e| err("LAUNCH_IO", e.to_string()))
+    })
+    .await
+    .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
+    let mclogs = state.mclogs.clone().map_err(|m| err("LOG_UPLOAD_FAILED", m))?;
+    Ok(mclogs.upload(&text).await?)
+}
+
+/// Opens an uploaded log in the browser (only mclo.gs pages).
+#[tauri::command]
+pub async fn game_log_open(app: AppHandle, url: String) -> Result<(), CommandError> {
+    let ok = url::Url::parse(&url).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("mclo.gs"));
+    if !ok {
+        return Err(err("LAUNCH_UNSAFE", "Nur mclo.gs-Seiten werden geöffnet."));
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| err("BROWSER_OPEN_FAILED", e.to_string()))
+}
+
+/// The end of a (big) log file, starting at a line beginning.
+fn read_tail(path: &std::path::Path, max: u64) -> std::io::Result<String> {
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let start = len.saturating_sub(max);
+    f.seek(std::io::SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    f.take(max).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(match (start > 0, text.find('\n')) {
+        (true, Some(i)) => text[i + 1..].to_string(),
+        _ => text,
+    })
+}
+
+fn blocking_err(e: tokio::task::JoinError) -> CommandError {
+    err("INSTANCE_IO", e.to_string())
+}
+
+/// All settings of one instance (no secrets in there).
+#[tauri::command]
+pub async fn instance_get(state: State<'_, GameState>, id: String) -> Result<Instance, CommandError> {
+    let id = parse_id(&id)?;
+    let store = state.store.clone();
+    Ok(tokio::task::spawn_blocking(move || store.load(&id)).await.map_err(blocking_err)??)
+}
+
+/// Changes the given fields (checked in Rust); not while the instance runs.
+#[tauri::command]
+pub async fn instance_update(
+    app: AppHandle,
+    state: State<'_, GameState>,
+    id: String,
+    patch: serde_json::Value,
+) -> Result<Instance, CommandError> {
+    let id = parse_id(&id)?;
+    if state.is_running(&id) {
+        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
+    }
+    let store = state.store.clone();
+    let inst = tokio::task::spawn_blocking(move || store.update(&id, &patch)).await.map_err(blocking_err)??;
+    let _ = app.emit(INSTANCES_EVENT, ());
+    crate::shell::refresh_tray(&app);
+    Ok(inst)
+}
+
+#[tauri::command]
+pub async fn instance_duplicate(
+    app: AppHandle,
+    state: State<'_, GameState>,
+    id: String,
+) -> Result<InstanceView, CommandError> {
+    let id = parse_id(&id)?;
+    if state.is_running(&id) {
+        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
+    }
+    let store = state.store.clone();
+    let inst = tokio::task::spawn_blocking(move || store.duplicate(&id, now())).await.map_err(blocking_err)??;
+    let _ = app.emit(INSTANCES_EVENT, ());
+    crate::shell::refresh_tray(&app);
+    Ok(InstanceView::new(&inst, false))
+}
+
+/// Exports to the path the user picked in the save dialog (always `.zip`).
+#[tauri::command]
+pub async fn instance_export(state: State<'_, GameState>, id: String, path: String) -> Result<String, CommandError> {
+    let id = parse_id(&id)?;
+    if state.is_running(&id) {
+        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
+    }
+    let mut dest = PathBuf::from(path);
+    if dest.extension().is_none_or(|e| !e.eq_ignore_ascii_case("zip")) {
+        dest.set_extension("zip");
+    }
+    let store = state.store.clone();
+    let d = dest.clone();
+    tokio::task::spawn_blocking(move || store.export(&id, &d)).await.map_err(blocking_err)??;
+    Ok(dest.display().to_string())
+}
+
+/// Imports a zip the user picked as a new instance.
+#[tauri::command]
+pub async fn instance_import(
+    app: AppHandle,
+    state: State<'_, GameState>,
+    path: String,
+) -> Result<InstanceView, CommandError> {
+    let store = state.store.clone();
+    let inst = tokio::task::spawn_blocking(move || store.import(std::path::Path::new(&path), now()))
+        .await
+        .map_err(blocking_err)??;
+    let _ = app.emit(INSTANCES_EVENT, ());
+    crate::shell::refresh_tray(&app);
+    Ok(InstanceView::new(&inst, false))
+}
+
+/// Opens the game folder of the instance in the file manager.
+#[tauri::command]
+pub async fn instance_open_folder(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
+    let id = parse_id(&id)?;
+    let inst = state.store.load(&id)?;
+    let dir = state.store.game_dir(&inst);
+    std::fs::create_dir_all(&dir).map_err(|e| err("INSTANCE_IO", e.to_string()))?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| err("BROWSER_OPEN_FAILED", e.to_string()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMemory {
+    total_mb: u64,
+    /// "Detect recommended": careful value for vanilla (no mods yet). None if the system
+    /// did not tell its memory.
+    recommended: Option<Memory>,
+}
+
+#[tauri::command]
+pub async fn system_memory() -> Result<SystemMemory, CommandError> {
+    let total_mb = tokio::task::spawn_blocking(|| {
+        // 0 if the system does not tell (the slider then uses its own limits).
+        match sysinfo::System::new() {
+            Ok(mut sys) => {
+                sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
+                sys.total_memory() / (1024 * 1024)
+            }
+            Err(_) => 0,
+        }
+    })
+    .await
+    .map_err(blocking_err)?;
+    Ok(SystemMemory { total_mb, recommended: (total_mb > 0).then(|| Memory::recommended(total_mb, 0)) })
+}

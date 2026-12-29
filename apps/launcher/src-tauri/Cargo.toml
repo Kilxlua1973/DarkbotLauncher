@@ -1,0 +1,42 @@
+[package]
+name = "darkbot-launcher"
+description = "Darkbot Launcher (Tauri-App)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "darkbot_launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dbl-core = { path = "../../../crates/dbl-core" }
+dbl-auth = { path = "../../../crates/dbl-auth", features = ["keychain"] }
+dbl-download = { path = "../../../crates/dbl-download" }
+dbl-java = { path = "../../../crates/dbl-java" }
+dbl-instances = { path = "../../../crates/dbl-instances" }
+dbl-launch = { path = "../../../crates/dbl-launch" }
+uuid.workspace = true
+url = "=2.5.9"
+tauri = { version = "=2.13.0", features = ["tray-icon"] }
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-dialog = "=2.9.0"
+tauri-plugin-log = "=2.10.2"
+log = "=0.4.35"
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls", "zip"] }
+sysinfo = { version = "=0.40.5", default-features = false, features = ["system"] }
+tokio = { version = "=1.54.2", features = ["sync", "time", "macros"] }
+getrandom = "=0.4.4"
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+mslnk = "=0.1.8"
+
+[lints]
+workspace = true

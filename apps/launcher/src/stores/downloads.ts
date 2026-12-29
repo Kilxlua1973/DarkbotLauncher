@@ -1,0 +1,53 @@
+// Laufender Download, global gehalten: Er überlebt einen Seitenwechsel (die Rust-Seite lädt
+// ja auch weiter). Fortschritt kommt über ein Ereignis, das App.tsx einmal anmeldet.
+import { create } from 'zustand';
+import { isCommandError } from '../lib/accounts';
+import { cancelInstall, installVersion, type DownloadProgress, type InstallResult } from '../lib/versions';
+
+interface DownloadState {
+  running: boolean;
+  version: string | null;
+  progress: DownloadProgress | null;
+  result: InstallResult | null;
+  error: unknown;
+  cancelled: boolean;
+  start: (version: string) => Promise<void>;
+  cancel: () => void;
+  setProgress: (p: DownloadProgress) => void;
+  /** Rust says the install run has ended. */
+  finished: () => void;
+}
+
+export const useDownloads = create<DownloadState>()((set, get) => ({
+  running: false,
+  version: null,
+  progress: null,
+  result: null,
+  error: null,
+  cancelled: false,
+  start: async (version) => {
+    if (get().running) return;
+    set({ running: true, version, progress: null, result: null, error: null, cancelled: false });
+    try {
+      const result = await installVersion(version);
+      set({ result });
+    } catch (e) {
+      // „busy“ (z. B. nach einem Neuladen der Oberfläche während eines Downloads) wird als
+      // Fehler gezeigt; die Oberfläche bietet dann trotzdem „Abbrechen“ an.
+      if (isCommandError(e) && e.code === 'cancelled') set({ cancelled: true });
+      else set({ error: e });
+    }
+    set({ running: false });
+  },
+  cancel: () => {
+    cancelInstall().catch(() => undefined);
+    // Ein „busy“-Hinweis (verwaister Lauf nach Neuladen) ist mit dem Abbrechen erledigt.
+    if (!get().running) set({ error: null });
+  },
+  setProgress: (progress) => set({ progress }),
+  finished: () => {
+    // Orphaned run (UI was reloaded meanwhile) is over: clear the "busy" note.
+    const { running, error } = get();
+    if (!running && isCommandError(error) && error.code === 'busy') set({ error: null });
+  },
+}));

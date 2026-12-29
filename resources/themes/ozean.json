@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "ozean",
+  "name": {
+    "de": "Ozean",
+    "en": "Ocean"
+  },
+  "author": "Darkbot",
+  "base": "dark",
+  "colors": {
+    "background": "#071A26",
+    "surface": "#0C2636",
+    "surfaceHover": "#113247",
+    "border": "#1A4058",
+    "text": "#E0F7FF",
+    "textMuted": "#8DB4C4",
+    "primary": "#0EA5E9",
+    "primaryHover": "#38BDF8",
+    "primaryText": "#04111A",
+    "accent": "#2DD4BF",
+    "danger": "#F43F5E",
+    "success": "#34D399",
+    "warning": "#FBBF24"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

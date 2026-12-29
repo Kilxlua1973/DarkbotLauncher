@@ -1,0 +1,137 @@
+//! Storage overview in the settings, "clear cache" and "empty trash".
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use tauri::State;
+
+use crate::downloads::CommandError;
+use crate::game::GameState;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageItem {
+    /// `versions`, `libraries`, `assets`, `java`, `instances`, `cache`, `logs`, `trash`
+    key: &'static str,
+    bytes: u64,
+}
+
+/// Size of a folder (links are not followed; files with several hard links count once each).
+pub fn dir_size(dir: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(e.path());
+            } else if ft.is_file() {
+                total += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    total
+}
+
+fn folders(root: &Path) -> [(&'static str, PathBuf); 8] {
+    [
+        ("versions", root.join("versions")),
+        ("libraries", root.join("libraries")),
+        ("assets", root.join("assets")),
+        ("java", root.join("java")),
+        ("instances", root.join("instances")),
+        ("cache", root.join("cache")),
+        ("logs", root.join("logs")),
+        ("trash", root.join("backups").join("deleted")),
+    ]
+}
+
+fn blocking_err(e: tokio::task::JoinError) -> CommandError {
+    CommandError { code: "LAUNCH_IO", message: e.to_string() }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageView {
+    items: Vec<StorageItem>,
+    /// The whole data folder (also files not listed, e.g. settings and themes).
+    total: u64,
+}
+
+#[tauri::command]
+pub async fn storage_usage(state: State<'_, GameState>) -> Result<StorageView, CommandError> {
+    let root = state.data_root();
+    tokio::task::spawn_blocking(move || StorageView {
+        items: folders(&root).into_iter().map(|(key, p)| StorageItem { key, bytes: dir_size(&p) }).collect(),
+        total: dir_size(&root),
+    })
+    .await
+    .map_err(blocking_err)
+}
+
+/// Empties a folder but keeps the folder itself.
+pub fn empty_dir(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    std::fs::create_dir_all(dir)
+}
+
+/// The download cache (version list, Java lists, manifests): everything there is loaded again
+/// when needed. Not while something is downloading or a game starts.
+#[tauri::command]
+pub async fn storage_clear_cache(
+    state: State<'_, GameState>,
+    downloads: State<'_, crate::downloads::DownloadsState>,
+) -> Result<(), CommandError> {
+    // Held until the cache is empty, so no download can start in between.
+    let busy = downloads.try_busy();
+    if busy.is_none() || state.any_running() {
+        return Err(CommandError {
+            code: "DOWNLOAD_RUNNING",
+            message: "Gerade läuft ein Download oder ein Spiel.".into(),
+        });
+    }
+    let dir = state.data_root().join("cache");
+    let result = tokio::task::spawn_blocking(move || empty_dir(&dir))
+        .await
+        .map_err(blocking_err)?
+        .map_err(|e| CommandError { code: "LAUNCH_IO", message: e.to_string() });
+    drop(busy);
+    result
+}
+
+/// Deleted instances for good (backups/deleted).
+#[tauri::command]
+pub async fn storage_empty_trash(state: State<'_, GameState>) -> Result<(), CommandError> {
+    let dir = state.data_root().join("backups").join("deleted");
+    tokio::task::spawn_blocking(move || empty_dir(&dir))
+        .await
+        .map_err(blocking_err)?
+        .map_err(|e| CommandError { code: "LAUNCH_IO", message: e.to_string() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_and_emptying() {
+        let d = std::env::temp_dir().join(format!("dbl-storage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a/b")).unwrap();
+        std::fs::write(d.join("a/x"), vec![0u8; 100]).unwrap();
+        std::fs::write(d.join("a/b/y"), vec![0u8; 50]).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/usr", d.join("a/link")).unwrap();
+        assert_eq!(dir_size(&d), 150, "links are not followed");
+        empty_dir(&d.join("a")).unwrap();
+        assert!(d.join("a").is_dir());
+        assert_eq!(dir_size(&d), 0);
+        assert!(std::path::Path::new("/usr").exists(), "a link's target is never touched");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

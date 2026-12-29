@@ -1,0 +1,11 @@
+{
+  "name": "darkbot-launcher-workspace",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "branding": "node branding/scripts/render.mjs",
+    "test": "node --test branding/scripts/pixel.test.mjs scripts/version.test.mjs scripts/update-key.test.mjs scripts/release.test.mjs && pnpm -r test",
+    "test:rust": "cargo test",
+    "bump": "node scripts/bump-version.mjs"
+  }
+}

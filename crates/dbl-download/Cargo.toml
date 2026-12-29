@@ -1,0 +1,26 @@
+[package]
+name = "dbl-download"
+description = "Downloads des Darkbot Launchers: Mojang-Versionsliste, Versionsdateien, Bibliotheken, Assets; parallel, mit SHA1-Prüfung und Fortsetzen"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dbl-core = { path = "../dbl-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Hinweis für diese VM: mit CARGO_BUILD_JOBS=2 bauen (aws-lc braucht viel Speicher).
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
+tokio = { version = "=1.54.2", features = ["fs", "io-util", "time", "rt", "sync", "macros"] }
+sha1 = "=0.11.0"
+sha2 = "=0.11.3"
+url = "=2.5.9"
+
+[dev-dependencies]
+tokio = { version = "=1.54.2", features = ["full", "test-util"] }
+wiremock = "=0.6.5"
+
+[lints]
+workspace = true

@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "wald",
+  "name": {
+    "de": "Wald",
+    "en": "Forest"
+  },
+  "author": "Darkbot",
+  "base": "dark",
+  "colors": {
+    "background": "#0D1A10",
+    "surface": "#142618",
+    "surfaceHover": "#1C3321",
+    "border": "#26422C",
+    "text": "#E8F5E9",
+    "textMuted": "#9DB8A0",
+    "primary": "#15803D",
+    "primaryHover": "#16A34A",
+    "primaryText": "#FFFFFF",
+    "accent": "#FACC15",
+    "danger": "#F87171",
+    "success": "#4ADE80",
+    "warning": "#FB923C"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

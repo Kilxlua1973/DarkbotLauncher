@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "hell",
+  "name": {
+    "de": "Hell",
+    "en": "Light"
+  },
+  "author": "Darkbot",
+  "base": "light",
+  "colors": {
+    "background": "#F6F4FB",
+    "surface": "#FFFFFF",
+    "surfaceHover": "#EEEAF8",
+    "border": "#DDD6F3",
+    "text": "#1A1530",
+    "textMuted": "#5F5880",
+    "primary": "#6D28D9",
+    "primaryHover": "#5B21B6",
+    "primaryText": "#FFFFFF",
+    "accent": "#0E7490",
+    "danger": "#E11D48",
+    "success": "#15803D",
+    "warning": "#B45309"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

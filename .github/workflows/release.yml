@@ -1,0 +1,213 @@
+# Bei einem Tag `v…` (z. B. v0.2.0): Installer für Windows, macOS (Apple Silicon und Intel)
+# und Linux bauen und als ENTWURF auf GitHub ablegen. Veröffentlicht wird erst, wenn Mexify
+# den Entwurf prüft und auf „Publish“ klickt (siehe docs/RELEASE.md).
+#
+# Geheimnisse (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   Update-Signatur (Pflicht für Updates)
+#   WINDOWS_CERTIFICATE (PFX als Base64), WINDOWS_CERTIFICATE_PASSWORD   Windows-Signatur (optional)
+#   WINDOWS_SIGN_SECRET       Zugangsdaten eines Signierdienstes; der Befehl liest sie aus der Umgebung (optional)
+# Variablen (keine Geheimnisse!):
+#   DBL_UPDATER_PUBKEY        öffentlicher Update-Schlüssel (Pflicht für Updates)
+#   WINDOWS_SIGN_COMMAND      Alternative zum PFX, z. B. für einen Cloud-Signierdienst; %1 = Datei (optional)
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  # Genau EIN Entwurf, in den alle Builds hochladen (sonst könnten parallele Builds mehrere anlegen).
+  # Vorher der Schlüssel-Test: Bei nicht zusammengehörenden Schlüsseln warnt Tauri nur, und kein
+  # installierter Launcher bekäme je ein Update.
+  create-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+      notes: ${{ steps.release.outputs.notes }}
+    env:
+      HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      DBL_UPDATER_PUBKEY: ${{ vars.DBL_UPDATER_PUBKEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # Eigener Schritt ohne den geheimen Schlüssel: Beim Installieren läuft Code fremder Pakete.
+      - name: Signier-Werkzeug holen
+        if: env.HAS_PRIVATE_KEY == 'true' && env.DBL_UPDATER_PUBKEY != ''
+        run: corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile
+
+      - name: Update-Schlüssel prüfen
+        if: env.HAS_PRIVATE_KEY == 'true' || env.DBL_UPDATER_PUBKEY != ''
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ "$HAS_PRIVATE_KEY" != true ] || [ -z "$DBL_UPDATER_PUBKEY" ]; then
+            echo "::error::Vom Update-Schlüssel fehlt ein Teil: TAURI_SIGNING_PRIVATE_KEY gehört unter Secrets, DBL_UPDATER_PUBKEY unter Variables (docs/RELEASE.md)."
+            exit 1
+          fi
+          echo test > "$RUNNER_TEMP/key-test"
+          pnpm --filter launcher tauri signer sign "$RUNNER_TEMP/key-test" || {
+            echo "::error::Unterschreiben ging nicht: TAURI_SIGNING_PRIVATE_KEY oder TAURI_SIGNING_PRIVATE_KEY_PASSWORD stimmt nicht."
+            exit 1
+          }
+          node scripts/update-key.mjs check "$RUNNER_TEMP/key-test"
+
+      # Tag = Version im Code? Dann den Entwurf anlegen; ein erneuter Lauf nimmt den vorhandenen.
+      - name: Entwurf anlegen
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release.mjs draft
+
+  build:
+    needs: create-release
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            platform: windows-latest
+            args: ''
+          - name: macOS (Apple Silicon)
+            platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+          - name: macOS (Intel)
+            platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+          # GitHub schaltet ubuntu-22.04 am 17. April 2027 ab (Ausfälle ab 23. März). Mit ubuntu-24.04
+          # laufen die Pakete nicht mehr auf älteren Systemen wie Ubuntu 22.04 oder Debian 12.
+          - name: Linux
+            platform: ubuntu-22.04
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    env:
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && vars.DBL_UPDATER_PUBKEY != '' }}
+      HAS_WIN_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Systembibliotheken für Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
+        with:
+          toolchain: stable
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: pnpm
+        run: corepack enable && corepack prepare pnpm@9.15.4 --activate
+
+      - run: pnpm install --frozen-lockfile
+
+      # Update-Pakete nur mit Schlüssel (sonst baut der Release ohne Updater).
+      - name: Update-Pakete einschalten
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        env:
+          DBL_UPDATER_PUBKEY: ${{ vars.DBL_UPDATER_PUBKEY }}
+        run: |
+          node scripts/update-key.mjs config apps/launcher/src-tauri/release-updater.json
+          echo "EXTRA_ARGS=$EXTRA_ARGS --config src-tauri/release-updater.json" >> "$GITHUB_ENV"
+
+      - name: Hinweis ohne Update-Schlüssel
+        if: env.HAS_UPDATER_KEY != 'true'
+        shell: bash
+        run: echo "::warning::Kein Update-Schlüssel hinterlegt – diese Version kann sich nicht selbst aktualisieren."
+
+      # Windows-Signatur mit PFX-Zertifikat (optional).
+      - name: Windows-Zertifikat laden
+        if: runner.os == 'Windows' && env.HAS_WIN_CERT == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+          Remove-Item $path
+          $cfg = @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } }
+          $cfg | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 apps/launcher/src-tauri/release-signing.json
+          "EXTRA_ARGS=$env:EXTRA_ARGS --config src-tauri/release-signing.json" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      # Windows-Signatur über einen Befehl (z. B. Cloud-Signierdienst), optional.
+      - name: Windows-Signierbefehl
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGN_COMMAND != ''
+        shell: pwsh
+        env:
+          SIGN_COMMAND: ${{ vars.WINDOWS_SIGN_COMMAND }}
+        run: |
+          $cfg = @{ bundle = @{ windows = @{ signCommand = $env:SIGN_COMMAND } } }
+          $cfg | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 apps/launcher/src-tauri/release-signcmd.json
+          "EXTRA_ARGS=$env:EXTRA_ARGS --config src-tauri/release-signcmd.json" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Hinweis ohne Windows-Signatur
+        if: runner.os == 'Windows' && env.HAS_WIN_CERT != 'true' && vars.WINDOWS_SIGN_COMMAND == ''
+        shell: bash
+        run: echo "::warning::Windows-Installer ist NICHT signiert – Windows zeigt eine Warnung. Entwurf nicht veröffentlichen, bis das Zertifikat da ist."
+
+      # „Re-run failed jobs“ überspringt create-release: nie in eine veröffentlichte Version hochladen.
+      - name: Ist es noch ein Entwurf?
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+        run: node scripts/release.mjs open
+
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # In den Launcher eingebaut: nur damit prüft er Updates (siehe updater.rs). Nur zusammen
+          # mit dem privaten Schlüssel – sonst gäbe es kein latest.json zum Prüfen.
+          DBL_UPDATER_PUBKEY: ${{ env.HAS_UPDATER_KEY == 'true' && vars.DBL_UPDATER_PUBKEY || '' }}
+          DBL_UPDATE_URL: ${{ env.HAS_UPDATER_KEY == 'true' && format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) || '' }}
+          WINDOWS_SIGN_SECRET: ${{ secrets.WINDOWS_SIGN_SECRET }}
+        with:
+          projectPath: apps/launcher
+          tauriScript: pnpm tauri
+          releaseId: ${{ needs.create-release.outputs.id }}
+          releaseBody: ${{ needs.create-release.outputs.notes }}
+          uploadUpdaterJson: ${{ env.HAS_UPDATER_KEY == 'true' }}
+          args: ${{ matrix.args }} ${{ env.EXTRA_ARGS }}
+
+  # Die vier Builds ergänzen latest.json nacheinander und können sich dabei Einträge überschreiben.
+  # Darum am Ende jedes Update-Paket laden und prüfen wie ein installierter Launcher.
+  check-updates:
+    needs: [create-release, build]
+    if: vars.DBL_UPDATER_PUBKEY != ''
+    name: Updates prüfen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: latest.json und Unterschriften prüfen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+          DBL_UPDATER_PUBKEY: ${{ vars.DBL_UPDATER_PUBKEY }}
+        run: node scripts/release.mjs verify

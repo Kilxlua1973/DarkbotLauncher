@@ -1,0 +1,246 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { de } from '../i18n/de';
+import { en } from '../i18n/en';
+import { CRASH_CODES, LAUNCH_ERROR_CODES, type InstanceView } from '../lib/game';
+import { useAuth } from '../stores/auth';
+import { useDownloads } from '../stores/downloads';
+import { MAX_LINES, useGame } from '../stores/game';
+import { readRepoFile } from '../test/repo';
+import { GameLog, levelOf } from './GameLog';
+import { InstanceList } from './InstanceList';
+
+const tauri = vi.hoisted(() => ({ desktop: true }));
+vi.mock('../lib/tauri', async (orig) => ({ ...(await orig<typeof import('../lib/tauri')>()), isTauri: () => tauri.desktop }));
+
+const game = vi.hoisted(() => ({
+  listInstances: vi.fn(),
+  createInstance: vi.fn(),
+  deleteInstance: vi.fn(),
+  launchGame: vi.fn(),
+  stopGame: vi.fn(),
+  uploadLog: vi.fn(),
+  openLogPage: vi.fn(),
+}));
+vi.mock('../lib/game', async (orig) => ({ ...(await orig<typeof import('../lib/game')>()), ...game }));
+
+const acc = vi.hoisted(() => ({ listAccounts: vi.fn() }));
+vi.mock('../lib/accounts', async (orig) => ({ ...(await orig<typeof import('../lib/accounts')>()), ...acc }));
+
+const versions = vi.hoisted(() => ({ listVersions: vi.fn(), installVersion: vi.fn(), cancelInstall: vi.fn() }));
+vi.mock('../lib/versions', async (orig) => ({ ...(await orig<typeof import('../lib/versions')>()), ...versions }));
+
+const inst = (name: string, extra: Partial<InstanceView> = {}): InstanceView => ({
+  id: `${name}-id`,
+  name,
+  minecraft: '26.4.1',
+  loader: 'vanilla',
+  favorite: false,
+  group: null,
+  lastPlayedAt: null,
+  playtimeSecs: 0,
+  running: false,
+  ...extra,
+});
+
+const signedIn = { persistent: true, desktop: true, accounts: [{ id: 'a', mcUuid: 'u', name: 'DB_Tester', skinUrl: null, skinModel: 'classic', capeUrl: null, status: 'ready', active: true, lastVerifiedAt: 1, canPlayOffline: true }] };
+
+function renderIt(ui: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  tauri.desktop = true;
+  useGame.setState({ slots: {}, selected: null });
+  useDownloads.setState({ running: false, version: null, progress: null, result: null, error: null, cancelled: false });
+  acc.listAccounts.mockResolvedValue(signedIn);
+  versions.listVersions.mockResolvedValue({ latestRelease: '26.4.1', versions: [{ id: '26.4.1', kind: 'release', releaseTime: '' }, { id: '1.12.2', kind: 'release', releaseTime: '' }] });
+  versions.installVersion.mockReturnValue(new Promise(() => {}));
+  game.listInstances.mockResolvedValue({ instances: [inst('Survival', { playtimeSecs: 5400 })], broken: 0 });
+  game.launchGame.mockResolvedValue(undefined);
+  game.stopGame.mockResolvedValue(undefined);
+});
+
+describe('InstanceList', () => {
+  it('creates an instance and loads its version right away', async () => {
+    game.createInstance.mockResolvedValue(inst('Neu', { minecraft: '1.12.2' }));
+    renderIt(<InstanceList />);
+    await screen.findByRole('option', { name: '1.12.2' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Version' }), '1.12.2');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Neu');
+    await userEvent.click(screen.getByRole('button', { name: 'Instanz anlegen' }));
+    expect(game.createInstance).toHaveBeenCalledWith('Neu', '1.12.2');
+    await waitFor(() => expect(versions.installVersion).toHaveBeenCalledWith('1.12.2'));
+  });
+
+  it('plays when signed in, opens the login otherwise', async () => {
+    renderIt(<InstanceList />);
+    expect(await screen.findByText(/1\.5 h gespielt/)).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Spielen' });
+    await waitFor(() => expect(acc.listAccounts).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole('button', { name: 'Spielen' }));
+    expect(game.launchGame).toHaveBeenCalledWith('Survival-id');
+    expect(screen.getByRole('button', { name: 'Wird vorbereitet …' })).toBeDisabled();
+    act(() => useGame.getState().onStatus('Survival-id', 'running', false));
+    await userEvent.click(screen.getByRole('button', { name: 'Beenden' }));
+    expect(game.stopGame).toHaveBeenCalledWith('Survival-id');
+  });
+
+  it('without an account the login opens', async () => {
+    acc.listAccounts.mockResolvedValue({ persistent: true, desktop: true, accounts: [] });
+    const open = vi.fn();
+    useAuth.setState({ open });
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
+    expect(open).toHaveBeenCalled();
+    expect(game.launchGame).not.toHaveBeenCalled();
+  });
+
+  it('a missing installation offers the repair', async () => {
+    game.launchGame.mockRejectedValue({ code: 'LAUNCH_NOT_INSTALLED', message: 'x' });
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('noch nicht vollständig installiert');
+    await userEvent.click(screen.getByRole('button', { name: 'Installieren / Reparieren' }));
+    expect(versions.installVersion).toHaveBeenCalledWith('26.4.1');
+  });
+
+  it('cancel while preparing stops it without an error; no start during a download', async () => {
+    let fail: (e: unknown) => void = () => {};
+    game.launchGame.mockReturnValue(new Promise((_, r) => (fail = r)));
+    game.stopGame.mockImplementation(async () => fail({ code: 'cancelled', message: 'Abgebrochen.' }));
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    expect(game.stopGame).toHaveBeenCalledWith('Survival-id');
+    expect(await screen.findByRole('button', { name: 'Spielen' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    act(() => useDownloads.setState({ running: true, version: '26.4.1' }));
+    expect(screen.getByRole('button', { name: 'Spielen' })).toBeDisabled();
+  });
+
+  it('deleting asks first', async () => {
+    game.deleteInstance.mockResolvedValue(undefined);
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Löschen' }));
+    expect(game.deleteInstance).not.toHaveBeenCalled();
+    expect(screen.getByText(/Papierkorb/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ja, löschen' }));
+    expect(game.deleteInstance).toHaveBeenCalledWith('Survival-id');
+  });
+});
+
+describe('GameLog', () => {
+  const lines = [
+    { stream: 'launcher' as const, text: 'Start: /j/bin/java --accessToken ***' },
+    { stream: 'out' as const, text: '[12:00:00] [Render thread/INFO]: Setting user: DB_Tester' },
+    { stream: 'out' as const, text: '[12:00:01] [Render thread/WARN]: Missing sound' },
+    { stream: 'err' as const, text: 'Exception in thread "main" java.lang.OutOfMemoryError: Java heap space' },
+  ];
+
+  it('shows, filters and searches the live log; explains the crash', async () => {
+    useGame.setState({ selected: 'i', slots: { i: { status: 'running', offline: true, lines: [], exit: null, error: null } } });
+    renderIt(<GameLog />);
+    act(() => useGame.getState().onLog('i', lines));
+    const log = screen.getByRole('log');
+    expect(log).toHaveTextContent('Setting user');
+    expect(screen.getByText(/Offline gestartet/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter' }), 'error');
+    expect(log).not.toHaveTextContent('Setting user');
+    expect(log).toHaveTextContent('OutOfMemoryError');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter' }), 'all');
+    await userEvent.type(screen.getByRole('searchbox'), 'sound');
+    expect(log).toHaveTextContent('Missing sound');
+    expect(log).not.toHaveTextContent('OutOfMemoryError');
+
+    act(() => useGame.getState().onExited({ instanceId: 'i', code: 1, secs: 3, stoppedByUser: false, findings: [{ code: 'OUT_OF_MEMORY', detail: null }], error: null, log: 'a.log' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Zu wenig Arbeitsspeicher');
+    expect(screen.getByRole('alert')).toHaveTextContent('mehr RAM');
+  });
+
+  it('uploads only after confirming, then offers to open the page', async () => {
+    game.uploadLog.mockResolvedValue('https://mclo.gs/abc');
+    useGame.setState({ selected: 'i', slots: { i: { status: 'idle', offline: false, lines, exit: { instanceId: 'i', code: 0, secs: 9, stoppedByUser: false, findings: [], error: null, log: '000001700000-00.log' }, error: null } } });
+    renderIt(<GameLog />);
+    await userEvent.click(screen.getByRole('button', { name: 'Log zu mclo.gs hochladen' }));
+    expect(game.uploadLog).not.toHaveBeenCalled();
+    expect(screen.getByText(/öffentlich auf mclo.gs/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ja, hochladen' }));
+    expect(game.uploadLog).toHaveBeenCalledWith('i', '000001700000-00.log');
+    expect(await screen.findByText('https://mclo.gs/abc')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Öffnen' }));
+    expect(game.openLogPage).toHaveBeenCalledWith('https://mclo.gs/abc');
+  });
+
+  it('a start that failed before the game ran offers no upload (no log of its own)', () => {
+    useGame.setState({ selected: 'i', slots: { i: { status: 'idle', offline: false, lines: [], exit: { instanceId: 'i', code: null, secs: 0, stoppedByUser: false, findings: [], error: { code: 'LAUNCH_NOT_INSTALLED', message: 'x' }, log: null }, error: null } } });
+    renderIt(<GameLog />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Start hat nicht geklappt');
+    expect(screen.queryByRole('button', { name: 'Log zu mclo.gs hochladen' })).toBeNull();
+  });
+
+  it('a stopped game is no crash', () => {
+    useGame.setState({ selected: 'i', slots: { i: { status: 'idle', offline: false, lines, exit: { instanceId: 'i', code: null, secs: 9, stoppedByUser: true, findings: [], error: null, log: 'a.log' }, error: null } } });
+    renderIt(<GameLog />);
+    expect(screen.queryByText('Das Spiel ist abgestürzt')).toBeNull();
+  });
+
+  it('levels', () => {
+    expect(levelOf(lines[1]!)).toBe('info');
+    expect(levelOf(lines[2]!)).toBe('warn');
+    expect(levelOf(lines[3]!)).toBe('error');
+    expect(levelOf({ stream: 'out', text: '\tat net.minecraft.client.Main.main(Main.java:1)' })).toBe('error');
+  });
+});
+
+describe('game store', () => {
+  it('keeps at most MAX_LINES lines and records a failed start', async () => {
+    const many = Array.from({ length: MAX_LINES + 10 }, (_, i) => ({ stream: 'out' as const, text: `l${i}` }));
+    useGame.getState().onLog('x', many);
+    const kept = useGame.getState().slots.x!.lines;
+    expect(kept.length).toBe(MAX_LINES);
+    expect(kept.at(-1)!.text).toBe(`l${MAX_LINES + 9}`);
+
+    game.launchGame.mockRejectedValue({ code: 'GAME_RUNNING', message: 'x' });
+    await useGame.getState().launch('y');
+    expect(useGame.getState().slots.y).toMatchObject({ status: 'idle', error: { code: 'GAME_RUNNING' } });
+  });
+});
+
+describe('event order', () => {
+  it('a late "preparing" after a failed start does not lock the button', async () => {
+    game.launchGame.mockRejectedValue({ code: 'LOADER_UNSUPPORTED', message: 'x' });
+    await useGame.getState().launch('z');
+    useGame.getState().onStatus('z', 'preparing', false);
+    expect(useGame.getState().slots.z).toMatchObject({ status: 'idle', error: { code: 'LOADER_UNSUPPORTED' } });
+  });
+});
+
+describe('texts for every crash and launch code', () => {
+  it('match the Rust list and exist in DE and EN', () => {
+    const rust = readRepoFile('crates/dbl-launch/src/crash.rs');
+    const block = rust.slice(rust.indexOf('pub const ALL_CODES'), rust.indexOf('];', rust.indexOf('pub const ALL_CODES')));
+    const codes = [...block.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]!);
+    expect([...codes].sort()).toEqual([...CRASH_CODES].sort());
+    for (const code of CRASH_CODES) {
+      for (const part of ['cause', 'fix']) {
+        expect(de, code).toHaveProperty(`crash.${code}.${part}`);
+        expect(en, code).toHaveProperty(`crash.${code}.${part}`);
+      }
+    }
+    const launchRust = readRepoFile('crates/dbl-launch/src/error.rs') + readRepoFile('crates/dbl-instances/src/lib.rs');
+    for (const m of launchRust.matchAll(/=> "([A-Z_]+)"/g)) {
+      expect(LAUNCH_ERROR_CODES as readonly string[], m[1]).toContain(m[1]);
+    }
+    for (const code of LAUNCH_ERROR_CODES) {
+      expect(de, code).toHaveProperty(`launchError.${code}`);
+      expect(en, code).toHaveProperty(`launchError.${code}`);
+    }
+  });
+});

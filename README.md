@@ -1,0 +1,56 @@
+# Darkbot Launcher
+
+Ein moderner Launcher für Minecraft: Java Edition. Schnell, schön, sicher und leicht zu bedienen.
+Tauri 2 (Rust) + React + TypeScript + Tailwind.
+
+> Kein offizielles Minecraft-Produkt. Nicht von Mojang oder Microsoft genehmigt oder mit ihnen verbunden.
+> (Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.) Kontakt: <https://dark-bot.eu>
+
+## Stand
+
+Phase 1: Login mit Microsoft, Versionen und Downloads, Java automatisch, Instanzen mit Einstellungen,
+Spielstart mit Live-Log und Crash-Analyse, Tray und Schnellstart, Auto-Updater, Installer über GitHub Actions.
+Was neu ist: [CHANGELOG.md](CHANGELOG.md).
+
+| Doku | Inhalt |
+|---|---|
+| [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau, Bausteine, Datenordner |
+| [docs/auth.md](docs/auth.md) | Microsoft-Login, Tokens, Keychain |
+| [docs/DOWNLOADS.md](docs/DOWNLOADS.md) | Versionen und Download-Motor |
+| [docs/JAVA.md](docs/JAVA.md) | Java-Laufzeiten |
+| [docs/START.md](docs/START.md) | Instanzen, Spielstart, Log, Crash-Analyse, Tray, Export/Import |
+| [docs/RELEASE.md](docs/RELEASE.md) | **Veröffentlichen:** GitHub, Schlüssel, Signatur, neue Version, Download-Knopf |
+
+## Einrichtung
+
+Voraussetzungen: Rust (über rustup), Node.js 22, pnpm 9 (`corepack pnpm@9.15.4`).
+Für die Desktop-App unter Linux zusätzlich: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev pkg-config`.
+
+```bash
+pnpm install                 # Pakete (bei gesetztem NODE_ENV=production: NODE_ENV=development pnpm install)
+cargo test                   # Rust-Kernbausteine
+pnpm test                    # Branding-, Skript- und Oberflächen-Tests
+pnpm --filter launcher dev   # Oberfläche im Browser: http://127.0.0.1:1420
+pnpm --filter launcher tauri dev   # echte Desktop-App (braucht die Systembibliotheken)
+pnpm branding                # Icons, Tray, Favicon, Installerbilder aus branding/logo.svg neu erzeugen
+```
+
+Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung eintragen (`CLIENT_ID` in
+`crates/dbl-auth/src/config.rs`).
+
+## Ordner
+
+| Ordner | Inhalt |
+|---|---|
+| `apps/launcher` | Tauri-App (Oberfläche in `src/`, Rust-Hülle in `src-tauri/`) |
+| `crates/dbl-core` | gemeinsame Typen und Regeln (Instanzen, Accounts, Einstellungen, Themes, Rollen) |
+| `crates/dbl-auth` | Microsoft-/Minecraft-Login, Konten, Tokens |
+| `crates/dbl-download` | Versionen, Download-Motor |
+| `crates/dbl-java` | Java-Laufzeiten (Mojang, Adoptium) |
+| `crates/dbl-instances` | Instanzen auf der Platte, Export/Import |
+| `crates/dbl-launch` | Startbefehl, Spielprozess, Log, Crash-Analyse |
+| `.github/workflows` | CI (Tests bei jedem Push) und Release (Installer bei Tag `v…`) |
+| `scripts` | `bump-version.mjs` für neue Versionen |
+| `resources/themes` | eingebaute Themes als JSON |
+| `branding` | Logo (vorgegeben) und Erzeugung aller Grafiken |
+| `docs` | Architektur und Entscheidungen |
