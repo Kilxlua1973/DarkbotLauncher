@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use dbl_core::instance::{Loader, Memory};
 use dbl_import::{Found, Hint, Launcher, Places, Why};
-use dbl_instances::{InstanceError, InstanceStore};
+use dbl_instances::{InstanceError, InstanceStore, KEEP_FREE};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
@@ -259,8 +259,7 @@ fn run(
         }
     }
     let total_bytes = ready.iter().map(|(_, s)| s.bytes).sum();
-    // Every file fills whole blocks, usually of 4 KB.
-    let needed = ready.iter().map(|(_, s)| s.bytes + s.files * 4096).sum();
+    let needed = ready.iter().map(|(_, s)| s.on_disk()).fold(KEEP_FREE, u64::saturating_add);
     if let Some(free) = free.filter(|free| *free < needed) {
         out.no_space = Some(Space { needed, free });
         return out;
@@ -369,7 +368,7 @@ mod tests {
     fn too_little_space_copies_nothing() {
         let (store, found, home) = setup("space");
         let r = run(&store, &found, Some(1000), 0, &AtomicBool::new(false), &mut |_| {});
-        assert_eq!(r.no_space, Some(Space { needed: 60 + 3 * 4096, free: 1000 }));
+        assert_eq!(r.no_space, Some(Space { needed: KEEP_FREE + 60 + 3 * 4096, free: 1000 }));
         assert!(r.imported.is_empty() && names(&store).is_empty());
         // The system does not tell how much is free: try it.
         assert_eq!(run(&store, &found[..1], None, 0, &AtomicBool::new(false), &mut |_| {}).imported.len(), 1);

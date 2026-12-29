@@ -137,6 +137,10 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
 - Export: Zip mit `instance.json` und dem Spielordner unter `.minecraft/` (ohne Natives). Vorher wird alles Persönliche
   oder Ausführbare entfernt: verknüpfter Ordner, eigener Java-Pfad, Konto, Umgebungsvariablen, **alle** JVM-Argumente,
   Pre-/Post-Launch, Quick Play, Herkunft. Nicht in den eigenen Instanz-/Spielordner speicherbar.
+- Aus dem Spielordner bleiben Logs, Absturzberichte und Dateien mit Anmeldungen draußen (`private()` in `dbl-instances`):
+  die des Minecraft Launchers in einem verknüpften `.minecraft` und die von Mods wie Essential oder In-Game Account
+  Switcher. Wer so eine Datei bekommt, kann das Konto benutzen. Erkannt wird am Namen; ein unbekannter Mod kann
+  trotzdem etwas unter `config/` ablegen.
 - Import: dieselbe Bereinigung noch einmal (eine fremde Datei kann alles enthalten). JVM-Argumente werden komplett
   verworfen, weil Argumentdateien (`@datei`) oder `-XX:VMOptionsFile` jede Sperrliste umgehen. Grenzen: 200 000 Dateien,
   8 GB, je Datei höchstens 200-fach gepackt; Pfade nach außen und Verknüpfungen werden abgelehnt bzw. übersprungen;

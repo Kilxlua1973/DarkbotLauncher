@@ -355,7 +355,7 @@ export const de = {
   'import.noSpace': 'Zu wenig Speicherplatz: {needed} nötig, {free} frei. Es wurde nichts kopiert.',
   'import.cancelled': 'Abgebrochen. Was schon fertig kopiert war, ist da.',
   'launchError.INSTANCE_SOURCE_MISSING': 'Der Ordner mit den Spieldateien ist nicht da.',
-  'launchError.INSTANCE_NO_SPACE': 'Es ist kein Speicherplatz mehr frei.',
+  'launchError.INSTANCE_NO_SPACE': 'Es ist zu wenig Speicherplatz frei.',
   'launchError.INSTANCE_IN_USE': 'Eine Datei ist noch geöffnet. Schließ das Spiel und den anderen Launcher.',
   'launchError.INSTANCE_COPY': 'Eine Datei konnte nicht kopiert werden.',
   'launchError.IMPORT_RUNNING': 'Gerade läuft ein Import. Warte, bis er fertig ist, oder brich ihn ab.',

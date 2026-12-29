@@ -357,7 +357,7 @@ export const en: Record<MessageKey, string> = {
   'import.noSpace': 'Not enough space: {needed} needed, {free} free. Nothing was copied.',
   'import.cancelled': 'Cancelled. What was already copied completely is here.',
   'launchError.INSTANCE_SOURCE_MISSING': 'The folder with the game files is not there.',
-  'launchError.INSTANCE_NO_SPACE': 'There is no space left.',
+  'launchError.INSTANCE_NO_SPACE': 'There is not enough free disk space.',
   'launchError.INSTANCE_IN_USE': 'A file is still open. Close the game and the other launcher.',
   'launchError.INSTANCE_COPY': 'A file could not be copied.',
   'launchError.IMPORT_RUNNING': 'An import is running. Wait until it is done, or cancel it.',

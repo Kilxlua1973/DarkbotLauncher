@@ -43,7 +43,7 @@ pub enum InstanceError {
     Cancelled,
     #[error("Der Ordner mit den Spieldateien ist nicht da.")]
     SourceMissing,
-    #[error("Es ist kein Speicherplatz mehr frei.")]
+    #[error("Es ist zu wenig Speicherplatz frei.")]
     NoSpace,
     #[error("„{}“ ist gerade in einem anderen Programm geöffnet.", .0.display())]
     InUse(PathBuf),
@@ -86,6 +86,9 @@ pub struct BrokenInstance {
     pub dir: PathBuf,
     pub reason: String,
 }
+
+/// Stays free after a copy: a full disk would trouble every other program and the system.
+pub const KEEP_FREE: u64 = 500 * 1024 * 1024;
 
 /// Import limits (protection against "zip bombs" and broken archives).
 pub const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024 * 1024;
@@ -133,6 +136,43 @@ pub fn strip_for_sharing(inst: &mut Instance) {
     inst.source = None;
     inst.background = None;
     inst.icon = inst.icon.take().filter(|i| i.starts_with("builtin:"));
+}
+
+/// Files in a game folder that are not for others, left out when an instance is shared: logs
+/// and caches (names, addresses, paths), what the official launcher keeps in a linked
+/// `.minecraft`, and the accounts some mods store there. Whoever gets such a file can use the
+/// account. Folders with content of the pack or the worlds are not searched for such names.
+fn private(rel: &Path) -> bool {
+    let parts: Vec<String> = rel.iter().map(|p| p.to_string_lossy().to_ascii_lowercase()).collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let account = |name: &str| {
+        ["account", "password", "credential", "do_not_send"].iter().any(|w| name.contains(w))
+            || ["alts", "ias.", "reauth", ".reauth"].iter().any(|w| name.starts_with(w))
+    };
+    match parts.as_slice() {
+        [name] => {
+            matches!(
+                *name,
+                "logs"
+                    | "crash-reports"
+                    | "usercache.json"
+                    | "usernamecache.json"
+                    | "essential"
+                    | ".ias"
+                    | "assets"
+                    | "libraries"
+                    | "versions"
+                    | "runtime"
+                    | "webcache"
+                    | "webcache2"
+            ) || name.starts_with("launcher_")
+                || account(name)
+        }
+        ["saves" | "mods" | "resourcepacks" | "shaderpacks" | "datapacks" | "kubejs" | "scripts", ..] => false,
+        ["config", "ias"] => true,
+        [_, name] | ["config", _, name] => account(name),
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -280,6 +320,10 @@ impl InstanceStore {
         copy.last_played_at = None;
         let from = self.dir(&old.id);
         let skip = |rel: &Path| [FILE, UNFINISHED, "natives"].iter().any(|own| rel == Path::new(own));
+        let size = copy::measure(&from, &skip, &mut |_| true)?;
+        if self.free_space().is_some_and(|free| free < size.on_disk().saturating_add(KEEP_FREE)) {
+            return Err(InstanceError::NoSpace);
+        }
         self.build(&copy, |to| copy::copy(&from, to, &skip, &mut |_| true))?;
         Ok(copy)
     }
@@ -375,9 +419,9 @@ impl InstanceStore {
         Ok(())
     }
 
-    /// Zip with `instance.json` (without anything personal, see [`strip_for_sharing`]) and
-    /// the game folder under `.minecraft/` (without natives). The zip may not be saved inside
-    /// the instance or game folder (it would pack itself).
+    /// Zip with `instance.json` and the game folder under `.minecraft/`, both without anything
+    /// personal (see [`strip_for_sharing`] and [`private`]), without natives. The zip may not be
+    /// saved inside the instance or game folder (it would pack itself).
     pub fn export(&self, id: &Uuid, dest: &Path) -> InstanceResult<()> {
         use std::io::Write as _;
         let mut inst = self.load(id)?;
@@ -404,7 +448,7 @@ impl InstanceStore {
         let run = (|| -> InstanceResult<()> {
             zip.start_file(FILE, opts).map_err(z)?;
             zip.write_all(inst.to_json()?.as_bytes()).map_err(|e| io(&e))?;
-            copy::walk(&game, &|_| false, &mut |rel, item| {
+            copy::walk(&game, &private, &mut |rel, item| {
                 let name = format!(".minecraft/{}", rel.to_string_lossy().replace('\\', "/"));
                 match item {
                     Item::Folder => zip.add_directory(format!("{name}/"), opts).map_err(z)?,
@@ -633,6 +677,60 @@ mod tests {
         assert_eq!(imported.java, dbl_core::instance::JavaChoice::Auto);
         assert_eq!(imported.account, None);
         assert_eq!(s.list().0.len(), 3);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn export_leaves_out_accounts_and_logs() {
+        let (s, home) = store("private");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let game = s.game_dir(&a);
+        let stay = [
+            "options.txt",
+            "servers.dat",
+            "saves/Welt/accounts.json",
+            "mods/account-switcher.jar",
+            "config/mod.toml",
+            "config/ftbquests/quests/chapters/accounts.snbt",
+            "kubejs/passwords.js",
+            "screenshots/2026.png",
+        ];
+        let leave = [
+            "logs/latest.log",
+            "crash-reports/crash.txt",
+            "usercache.json",
+            "essential/microsoft_accounts.json",
+            ".ias/accounts_v1.do_not_send_to_anyone",
+            "config/ias.json",
+            "config/IAS/x.json",
+            "config/ReAuth.toml",
+            "config/client/Accounts.json",
+            "meteor-client/accounts.nbt",
+            "wurst/alts.encrypted_json",
+            ".sl_password",
+            "launcher_msa_credentials.bin",
+            "webcache2/Cookies",
+        ];
+        for f in stay.iter().chain(&leave) {
+            std::fs::create_dir_all(game.join(f).parent().unwrap()).unwrap();
+            std::fs::write(game.join(f), "x").unwrap();
+        }
+        let zip = home.join("a.zip");
+        s.export(&a.id, &zip).unwrap();
+        let archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        let mut got: Vec<String> = archive
+            .file_names()
+            .map(|n| n.unwrap().into_owned())
+            .filter(|n| !n.ends_with('/'))
+            .filter_map(|n| n.strip_prefix(".minecraft/").map(String::from))
+            .collect();
+        got.sort_unstable();
+        let mut want = stay;
+        want.sort_unstable();
+        assert_eq!(got, want);
+        // A copy on the same computer keeps everything.
+        let copy = s.duplicate(&a.id, 1).unwrap();
+        assert!(leave.iter().all(|f| s.game_dir(&copy).join(f).is_file()));
         std::fs::remove_dir_all(&home).unwrap();
     }
 

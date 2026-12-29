@@ -46,7 +46,8 @@ Tray-Menü.
 
 ## Ablauf beim Kopieren
 
-1. Zählen: Größe aller ausgewählten Instanzen, dann Vergleich mit dem freien Platz. Reicht er nicht, wird nichts kopiert.
+1. Zählen: Größe aller ausgewählten Instanzen, dann Vergleich mit dem freien Platz. 500 MB bleiben immer frei, eine volle
+   Platte stört auch andere Programme. Reicht es nicht, wird nichts kopiert.
 2. Kopieren, eine nach der anderen. Klappt eine nicht (Datei geöffnet, kein Zugriff), geht es mit der nächsten weiter.
 3. `instance.json` kommt zuletzt. So steht nie eine halbe Instanz in der Liste.
 

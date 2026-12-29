@@ -80,6 +80,11 @@ pub(crate) fn copy(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool, step: S
 }
 
 impl Copied {
+    /// Space it takes on the disk: every file fills whole blocks, usually of 4 KB.
+    pub fn on_disk(&self) -> u64 {
+        self.bytes.saturating_add(self.files.saturating_mul(4096))
+    }
+
     fn count(&mut self, rel: &Path, item: &Item, step: Step) -> InstanceResult<()> {
         let bytes = match item {
             Item::File(meta) => meta.len(),
