@@ -1,5 +1,5 @@
 // Instances from other launchers over the Rust backend (dbl-import finds them, dbl-instances
-// copies them).
+// copies or links them).
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
@@ -49,8 +49,8 @@ export interface ImportProgress {
 }
 
 export interface ImportResult {
-  /** `links`: linked folders that were not copied. */
-  imported: { name: string; links: string[] }[];
+  /** `links`: linked folders in there that were not copied. */
+  imported: { id: string; name: string; loader: string; links: string[] }[];
   failed: { name: string; code: string; path: string | null }[];
   cancelled: boolean;
   /** Bytes; then nothing was copied. */
@@ -59,8 +59,12 @@ export interface ImportResult {
 
 /** Without a folder: the usual places of all launchers. */
 export const scanImports = (folder: string | null) => invoke<ScanResult>('import_scan', { folder });
-export const runImport = (ids: string[]) => invoke<void>('import_run', { ids });
+/** `link`: use the folders of the other launcher instead of copying them. */
+export const runImport = (ids: string[], link: boolean) => invoke<void>('import_run', { ids, link });
 export const cancelImport = () => invoke<void>('import_cancel');
+
+/** Links that were left out, for a message; the first ones are enough to understand it. */
+export const nameLinks = (links: string[]) => links.slice(0, 10).join(', ') + (links.length > 10 ? ' …' : '');
 
 export async function listenImportEvents(h: {
   progress: (p: ImportProgress) => void;

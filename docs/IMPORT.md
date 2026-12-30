@@ -1,9 +1,10 @@
 # Import aus anderen Launchern
 
 Unter „Instanzen“ → „Aus anderem Launcher“. Der Launcher sucht in den üblichen Ordnern, zeigt, was er findet, und kopiert
-das Ausgewählte. Der andere Launcher wird **nie verändert**: Alles dort wird nur gelesen.
+oder verknüpft das Ausgewählte. Beim Suchen und Kopieren wird der andere Launcher **nie verändert**: Alles dort wird nur
+gelesen.
 
-Bausteine: `crates/dbl-import` (finden und lesen), `crates/dbl-instances` (kopieren),
+Bausteine: `crates/dbl-import` (finden und lesen), `crates/dbl-instances` (kopieren und verknüpfen),
 `apps/launcher/src-tauri/src/import.rs` (Ablauf), `apps/launcher/src/components/ImportLaunchers.tsx` (Oberfläche).
 
 ## Welche Launcher
@@ -22,6 +23,16 @@ Die üblichen Ordner stehen in `places.rs` (Windows, macOS, Linux, dort auch Fla
 der Launcher über die Einstellungen des anderen Launchers. Alles andere geht über „Ordner auswählen …“: eine einzelne
 Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Launchers.
 
+## Kopieren oder verknüpfen
+
+- **Kopieren** (vorgewählt): eine eigene Kopie. Beide Launcher sind danach unabhängig.
+- **Verknüpfen**: Die Instanz benutzt den Spielordner des anderen Launchers. Das braucht keinen Platz und geht sofort.
+  Welten, Mods und Einstellungen sind dann in beiden Launchern dieselben, jede Änderung auch. Löschen hier lässt den Ordner
+  in Ruhe. Löscht ihn der andere Launcher, sind die Welten auch hier weg. Der Ordner steht in den Einstellungen der Instanz
+  als „Externer .minecraft-Ordner“ und lässt sich dort wieder lösen.
+
+Verknüpfen geht nicht mit einem Ordner, in dem die Daten dieses Launchers liegen (zum Beispiel dem Home-Ordner).
+
 ## Was mitkommt
 
 - Alles im Spielordner: Welten, Mods, Ressourcenpakete, Einstellungen, Screenshots.
@@ -34,9 +45,11 @@ Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Lau
 - Java-Pfad, JVM-Argumente, Umgebungsvariablen, Befehle vor und nach dem Spiel, Konto: Sie gehören zum anderen Launcher
   oder könnten etwas ausführen.
 - Dateien des anderen Launchers selbst, beim Minecraft Launcher auch `assets`, `libraries`, `versions` und seine
-  Konto-Dateien. Spieldateien lädt der Launcher neu und geprüft.
-- Verknüpfte Ordner im Spielordner: Ihnen wird nicht gefolgt, das Ergebnis nennt sie.
+  Konto-Dateien. (Verknüpft liegen sie weiter im Ordner. Beim Teilen als Zip bleiben die mit persönlichen Angaben
+  draußen.)
+- Verknüpfte Ordner im Spielordner: Beim Kopieren wird ihnen nicht gefolgt, das Ergebnis nennt sie.
 - Jar-Mods und selbst geänderte Bestandteile (Prism, MultiMC). Die Liste weist darauf hin.
+- Von zwei Modloadern zugleich (zum Beispiel Forge mit OptiFine) der weniger wichtige. Auch das steht in der Liste.
 - Symbole und die Herkunft eines Modpacks (kommt mit den Modpacks).
 
 Ein Modloader, den der Launcher nicht kennt, wird zu Vanilla mit Hinweis: Die Welten zählen mehr. Lässt sich eine
@@ -45,6 +58,10 @@ Instanz gar nicht lesen, steht sie mit dem Grund in der Liste, statt zu verschwi
 Fabric und Quilt starten schon (`docs/LOADER.md`). Instanzen mit Forge, NeoForge und anderen kommen mit, starten aber erst
 nach einem späteren Update. Sie stehen auf der Startseite deshalb hinten und nicht im Tray-Menü.
 
+Minecraft selbst (und Fabric oder Quilt) kommt nicht aus dem anderen Launcher, sondern wird neu und geprüft geladen. Nach
+dem Import bietet das Ergebnis dafür „Spieldateien jetzt laden“ an. Von selbst startet das nicht: Viele Versionen zusammen
+brauchen mehrere GB. Sonst lädt „Installieren / Reparieren“ sie beim ersten Start.
+
 ## Ablauf beim Kopieren
 
 1. Zählen: Größe aller ausgewählten Instanzen, dann Vergleich mit dem freien Platz. 500 MB bleiben immer frei, eine volle
@@ -52,10 +69,14 @@ nach einem späteren Update. Sie stehen auf der Startseite deshalb hinten und ni
 2. Kopieren, eine nach der anderen. Klappt eine nicht (Datei geöffnet, kein Zugriff), geht es mit der nächsten weiter.
 3. `instance.json` kommt zuletzt. So steht nie eine halbe Instanz in der Liste.
 
-Abbrechen geht jederzeit; fertige Instanzen bleiben, die angefangene wird entfernt. Wird der Launcher mittendrin beendet,
-räumt er beim nächsten Start auf. Er erkennt seine angefangenen Kopien an der Datei `.unfinished`; einen Ordner ohne diese
-Datei löscht er nie, auch wenn die `instance.json` fehlt. Solange eine Kopie läuft, ist die Datei gesperrt: So räumt auch
-ein zweiter Launcher sie nicht weg.
+Abbrechen geht jederzeit, auch mitten in einer großen Datei (über 16 MB wird in Stücken kopiert, außer auf dem Mac: Dort
+teilt sich die Kopie die Daten mit dem Original und ist sofort fertig). Fertige Instanzen bleiben, die angefangene wird
+entfernt. Der Import läuft weiter, wenn man die Seite wechselt; Fortschritt und Ergebnis sind danach wieder da.
+
+Wird der Launcher mittendrin beendet, räumt er beim nächsten Start auf. Er erkennt seine angefangenen Kopien an der Datei
+`.unfinished`; einen Ordner ohne diese Datei löscht er nie, auch wenn die `instance.json` fehlt. Beim Aufräumen kommt sie
+als Letztes weg: Wird auch das unterbrochen, geht es beim nächsten Mal weiter. Solange eine Kopie läuft, ist die Datei
+gesperrt: So räumt auch ein zweiter Launcher sie nicht weg.
 
 ## Modrinth App
 

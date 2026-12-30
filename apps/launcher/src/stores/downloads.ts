@@ -14,6 +14,9 @@ interface DownloadState {
   start: (version: string) => Promise<void>;
   /** Installs what an instance needs (with its mod loader); `label` is shown meanwhile. */
   startInstance: (id: string, label: string) => Promise<void>;
+  /** Several one after the other. One that fails does not stop the rest, its error is shown at the
+   * end. Tells whether all of them are ready. */
+  startInstances: (list: { id: string; name: string }[]) => Promise<boolean>;
   cancel: () => void;
   /** One install run at a time; `version` is the label shown meanwhile. */
   run: (version: string, install: () => Promise<InstallResult>) => Promise<void>;
@@ -31,6 +34,20 @@ export const useDownloads = create<DownloadState>()((set, get) => ({
   cancelled: false,
   start: (version) => get().run(version, () => installVersion(version)),
   startInstance: (id, label) => get().run(label, () => installInstance(id)),
+  startInstances: async (list) => {
+    if (get().running) return false;
+    let failed: Pick<DownloadState, 'version' | 'error'> | null = null;
+    for (const { id, name } of list) {
+      await get().startInstance(id, name);
+      const { cancelled, version, error } = get();
+      if (cancelled) return false;
+      if (error == null) continue;
+      failed ??= { version, error };
+      if (isCommandError(error) && error.code === 'network') break;
+    }
+    if (failed) set({ ...failed, result: null });
+    return failed === null;
+  },
   run: async (version, install) => {
     if (get().running) return;
     set({ running: true, version, progress: null, result: null, error: null, cancelled: false });

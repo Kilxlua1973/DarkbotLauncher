@@ -6,12 +6,15 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import type { InstanceView } from '../lib/game';
 import { HINTS, LAUNCHER_NAMES, REASONS, type FoundInstance, type ImportResult } from '../lib/importer';
+import { useDownloads } from '../stores/downloads';
 import { useImporter } from '../stores/importer';
 import { readRepoFile } from '../test/repo';
 import { ImportLaunchers } from './ImportLaunchers';
 
 const api = vi.hoisted(() => ({ scanImports: vi.fn(), runImport: vi.fn(), cancelImport: vi.fn() }));
 vi.mock('../lib/importer', async (orig) => ({ ...(await orig<typeof import('../lib/importer')>()), ...api }));
+const versions = vi.hoisted(() => ({ installInstance: vi.fn(), cancelInstall: vi.fn() }));
+vi.mock('../lib/versions', async (orig) => ({ ...(await orig<typeof import('../lib/versions')>()), ...versions }));
 const dialog = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => dialog);
 
@@ -29,6 +32,7 @@ const found = (name: string, extra: Partial<FoundInstance> = {}): FoundInstance 
 });
 const here = (name: string): InstanceView => ({ id: name, name, minecraft: '1.21', loader: 'vanilla', favorite: false, group: null, lastPlayedAt: null, playtimeSecs: 0, running: false });
 const result = (r: Partial<ImportResult>): ImportResult => ({ imported: [], failed: [], cancelled: false, noSpace: null, ...r });
+const taken = (name: string, loader = 'vanilla', links: string[] = []) => ({ id: `neu-${name}`, name, loader, links });
 
 function renderIt(instances: InstanceView[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -41,7 +45,8 @@ function renderIt(instances: InstanceView[] = []) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useImporter.setState({ running: false, progress: null, result: null, error: null });
+  useImporter.setState({ running: false, cancelling: false, progress: null, result: null, error: null });
+  useDownloads.setState({ running: false, version: null, progress: null, result: null, error: null, cancelled: false });
   api.runImport.mockResolvedValue(undefined);
   api.cancelImport.mockResolvedValue(undefined);
   api.scanImports.mockResolvedValue({
@@ -71,8 +76,12 @@ describe('ImportLaunchers', () => {
     expect(screen.getByRole('checkbox', { name: /Schon da/ })).not.toBeChecked();
     await userEvent.click(screen.getByRole('checkbox', { name: /Technik/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /Schon da/ }));
+    expect(screen.getByRole('radio', { name: /^Kopieren/ })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Importieren (2)' }));
-    expect(api.runImport).toHaveBeenCalledWith(['Survival-id', 'Schon da-id']);
+    expect(api.runImport).toHaveBeenCalledWith(['Survival-id', 'Schon da-id'], false);
+    // The button is gone; the keyboard goes on right here, not at the top of the page.
+    const panel = screen.getByRole('region', { name: 'Aus einem anderen Launcher holen' });
+    expect(panel).toHaveFocus();
 
     // The command is answered; it is only over with the event.
     const s = useImporter.getState();
@@ -85,10 +94,13 @@ describe('ImportLaunchers', () => {
     expect(screen.getByText('3 GB von 4 GB kopiert')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(api.cancelImport).toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Wird abgebrochen …');
+    expect(screen.queryByRole('button', { name: 'Abbrechen' })).toBeNull();
+    expect(panel).toHaveFocus();
     act(() =>
       s.onFinished(
         result({
-          imported: [{ name: 'Survival', links: ['saves'] }],
+          imported: [taken('Survival', 'vanilla', ['saves'])],
           failed: [{ name: 'Schon da', code: 'INSTANCE_IN_USE', path: 'saves/Welt/session.lock' }],
           cancelled: true,
         }),
@@ -96,11 +108,72 @@ describe('ImportLaunchers', () => {
     );
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('1 importiert: Survival');
-    expect(status).toHaveTextContent('Verknüpfungen wurden nicht mitkopiert: saves');
+    expect(status).toHaveTextContent('„Survival“: Nur verknüpft und darum nicht mitkopiert: saves');
     expect(status).toHaveTextContent(/„Schon da“ hat nicht geklappt: Eine Datei ist noch geöffnet.*\(saves\/Welt\/session\.lock\)/);
     expect(status).toHaveTextContent('Abgebrochen');
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.getByRole('button', { name: 'Importieren (0)' })).toBeDisabled();
+  });
+
+  it('links instead of copying if the player wants that', async () => {
+    renderIt();
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Survival/ }));
+    await userEvent.click(screen.getByRole('radio', { name: /^Verknüpfen\s*Beide Launcher benutzen denselben Ordner/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Importieren (1)' }));
+    expect(api.runImport).toHaveBeenCalledWith(['Survival-id'], true);
+  });
+
+  it('loads the game files afterwards, one instance after the other', async () => {
+    const ends: ((ok: boolean) => void)[] = [];
+    versions.installInstance.mockImplementation(
+      () => new Promise((yes, no) => ends.push((ok) => (ok ? yes({}) : no({ code: 'LOADER_NOT_AVAILABLE', message: 'x' })))),
+    );
+    const load = () => screen.queryByRole('button', { name: 'Spieldateien jetzt laden' });
+    useImporter.setState({ result: result({ imported: [taken('Technik', 'forge')] }) });
+    renderIt();
+    expect(load()).toBeNull(); // Forge does not start yet, so nothing is missing for it.
+    act(() => useImporter.setState({ result: result({ imported: [taken('A', 'fabric'), taken('Technik', 'forge'), taken('B')] }) }));
+
+    await userEvent.click(load()!);
+    expect(versions.installInstance.mock.calls).toEqual([['neu-A']]);
+    expect(screen.getByText(/^Spieldateien werden geladen: A\./)).toBeInTheDocument();
+    // One that fails does not stop the rest, but it is told at the end.
+    await act(async () => ends[0]!(false));
+    expect(versions.installInstance.mock.calls).toEqual([['neu-A'], ['neu-B']]);
+    await act(async () => ends[1]!(true));
+    expect(useDownloads.getState()).toMatchObject({ running: false, version: 'A', error: { code: 'LOADER_NOT_AVAILABLE' }, result: null });
+
+    // Again; what is there already takes no time. Then there is nothing left to do.
+    await userEvent.click(load()!);
+    await act(async () => ends[2]!(true));
+    await act(async () => ends[3]!(true));
+    expect(load()).toBeNull();
+  });
+
+  it('stops loading when it is cancelled or there is no network', async () => {
+    const { startInstances } = useDownloads.getState();
+    const list = [taken('A'), taken('B')];
+    for (const code of ['cancelled', 'network']) {
+      versions.installInstance.mockReset().mockRejectedValue({ code, message: code });
+      expect(await startInstances(list)).toBe(false);
+      expect(versions.installInstance).toHaveBeenCalledTimes(1);
+    }
+    expect(useDownloads.getState()).toMatchObject({ version: 'A', error: { code: 'network' } });
+  });
+
+  it('does not count or offer what is no longer in the list', async () => {
+    let answer: (r: unknown) => void = () => {};
+    renderIt([here('Survival')]);
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Technik/ }));
+    api.scanImports.mockReturnValue(new Promise((r) => (answer = r)));
+    await userEvent.click(screen.getByRole('button', { name: 'Überall suchen' }));
+    expect(screen.getByText('Suche nach anderen Launchern …')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await act(async () => answer({ found: [found('Survival')], problems: [] }));
+    expect(await screen.findByRole('checkbox', { name: /Survival/ })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Importieren (0)' })).toBeDisabled();
+    // Only something that is here already is left.
+    expect(screen.getByRole('button', { name: 'Alle auswählen' })).toBeDisabled();
   });
 
   it('searches in a folder the user picks, and everywhere again', async () => {

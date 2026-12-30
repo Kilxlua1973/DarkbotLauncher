@@ -8,6 +8,7 @@ import { CRASH_CODES, LAUNCH_ERROR_CODES, type InstanceView } from '../lib/game'
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { MAX_LINES, useGame } from '../stores/game';
+import { useImporter } from '../stores/importer';
 import { readRepoFile } from '../test/repo';
 import { GameLog, levelOf } from './GameLog';
 import { InstanceList } from './InstanceList';
@@ -37,6 +38,14 @@ const versions = vi.hoisted(() => ({
   cancelInstall: vi.fn(),
 }));
 vi.mock('../lib/versions', async (orig) => ({ ...(await orig<typeof import('../lib/versions')>()), ...versions }));
+
+vi.mock('../lib/importer', async (orig) => ({
+  ...(await orig<typeof import('../lib/importer')>()),
+  scanImports: async () => ({ found: [], problems: [] }),
+}));
+const zip = vi.hoisted(() => ({ importInstance: vi.fn() }));
+vi.mock('../lib/instance', async (orig) => ({ ...(await orig<typeof import('../lib/instance')>()), ...zip }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: async () => '/x/a.zip' }));
 
 const inst = (name: string, extra: Partial<InstanceView> = {}): InstanceView => ({
   id: `${name}-id`,
@@ -83,6 +92,34 @@ describe('InstanceList', () => {
     expect(game.createInstance).toHaveBeenCalledWith('Neu', '1.12.2', undefined);
     await waitFor(() => expect(versions.installInstance).toHaveBeenCalledWith('Neu-id'));
     expect(versions.listLoaderVersions).not.toHaveBeenCalled();
+  });
+
+  it('loads the game for an imported zip as well, if it can start', async () => {
+    zip.importInstance.mockResolvedValueOnce(inst('Technik', { loader: 'forge' })).mockResolvedValueOnce(inst('Welt'));
+    renderIt(<InstanceList />);
+    const button = await screen.findByRole('button', { name: 'Instanz importieren' });
+    await userEvent.click(button);
+    expect(await screen.findByText('„Technik“ importiert.')).toBeInTheDocument();
+    expect(versions.installInstance).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    await waitFor(() => expect(versions.installInstance.mock.calls).toEqual([['Welt-id']]));
+  });
+
+  it('shows an import again after a change of the page', async () => {
+    useImporter.setState({ running: true, progress: { phase: 'copying', index: 1, count: 1, name: 'Alt', doneBytes: 1, totalBytes: 4 } });
+    renderIt(<InstanceList />);
+    const button = screen.getByRole('button', { name: 'Aus anderem Launcher' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('progressbar', { name: 'Import-Fortschritt' })).toHaveAttribute('aria-valuenow', '25');
+    act(() => useImporter.getState().onFinished({ imported: [{ id: 'x', name: 'Alt', loader: 'vanilla', links: [] }], failed: [], cancelled: false, noSpace: null }));
+    expect(screen.getByText('1 importiert: Alt')).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    // Opened again: a new search, not the old result.
+    await userEvent.click(button);
+    expect(await screen.findByText(/Nichts gefunden/)).toBeInTheDocument();
+    expect(screen.queryByText('1 importiert: Alt')).toBeNull();
   });
 
   it('creates a Fabric instance with the newest stable loader by default', async () => {

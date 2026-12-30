@@ -4,12 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useT } from '../i18n';
 import { activeAccount, isCommandError, listAccounts } from '../lib/accounts';
-import { createInstance, deleteInstance, INSTANCES_KEY, listInstances, LOADER_NAMES, type InstanceView, type LoaderKind } from '../lib/game';
+import { canStart, createInstance, deleteInstance, INSTANCES_KEY, listInstances, LOADER_NAMES, type InstanceView, type LoaderKind } from '../lib/game';
 import { isTauri } from '../lib/tauri';
 import { defaultLoaderVersion, listLoaderVersions, listVersions } from '../lib/versions';
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
+import { useImporter } from '../stores/importer';
 import { ACCOUNTS_KEY } from './AccountMenu';
 import { useGameErrorText } from './gameText';
 import { ImportLaunchers } from './ImportLaunchers';
@@ -262,13 +263,18 @@ export function groupInstances(list: InstanceView[]): { group: string | null; it
 function ImportButton() {
   const t = useT();
   const qc = useQueryClient();
+  const dl = useDownloads();
   const errText = useGameErrorText();
   const m = useMutation({
     mutationFn: async () => {
       const p = await open({ multiple: false, directory: false, filters: [{ name: 'Zip', extensions: ['zip'] }] });
       return typeof p === 'string' ? importInstance(p) : null;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
+    onSuccess: async (inst) => {
+      await qc.invalidateQueries({ queryKey: INSTANCES_KEY });
+      // The zip only has the player's files; the game itself is loaded like for a new instance.
+      if (inst && canStart(inst)) void dl.startInstance(inst.id, inst.name);
+    },
   });
   return (
     <>
@@ -289,6 +295,9 @@ export function InstanceList() {
   const t = useT();
   const list = useQuery({ queryKey: INSTANCES_KEY, queryFn: listInstances, enabled: isTauri() });
   const [importing, setImporting] = useState(false);
+  const imp = useImporter();
+  // An import goes on while another page is open: its progress and result are here again afterwards.
+  const importShown = importing || imp.running || imp.result != null || imp.error != null;
   if (!isTauri()) return <p className="text-text-muted">{t('instances.desktopOnly')}</p>;
   const instances = list.data?.instances ?? [];
 
@@ -297,11 +306,20 @@ export function InstanceList() {
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-pixel flex-1 text-lg text-text">{t('instances.title')}</h2>
         <ImportButton />
-        <button type="button" aria-expanded={importing} onClick={() => setImporting(!importing)} className="text-sm text-text-muted underline">
+        <button
+          type="button"
+          aria-expanded={importShown}
+          disabled={imp.running}
+          onClick={() => {
+            setImporting(!importShown);
+            useImporter.setState({ result: null, error: null });
+          }}
+          className="text-sm text-text-muted underline"
+        >
           {t('import.open')}
         </button>
       </div>
-      {importing && <ImportLaunchers instances={instances} />}
+      {importShown && <ImportLaunchers instances={instances} />}
       <CreateForm />
       {list.data && instances.length === 0 && <p className="text-sm text-text-muted">{t('instances.empty')}</p>}
       {(list.data?.broken ?? 0) > 0 && <p className="text-sm text-text-muted">{t('instances.broken', { count: list.data?.broken ?? 0 })}</p>}

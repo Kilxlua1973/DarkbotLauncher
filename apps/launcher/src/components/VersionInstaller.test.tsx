@@ -88,7 +88,7 @@ describe('VersionInstaller', () => {
     await screen.findByRole('option', { name: '26.4.1' });
     const fail = Promise.reject({ code: 'LOADER_NOT_AVAILABLE', message: 'deutscher Rust-Text' });
     await act(async () => useDownloads.getState().run('Mods', () => fail));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This loader version does not exist for this Minecraft version');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mods: This loader version does not exist for this Minecraft version');
     expect(screen.getByRole('alert')).not.toHaveTextContent('deutscher Rust-Text');
   });
 

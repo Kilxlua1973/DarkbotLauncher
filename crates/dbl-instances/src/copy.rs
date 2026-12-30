@@ -1,8 +1,8 @@
 //! Copies whole game folders. The original is only read. Links inside are not followed, and
 //! whatever cannot be read is an error: a copy that silently lacks a world would be worse.
 
-use std::fs::Metadata;
-use std::io::ErrorKind;
+use std::fs::{File, Metadata};
+use std::io::{BufWriter, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use crate::{InstanceError, InstanceResult};
@@ -17,8 +17,12 @@ pub struct Copied {
     pub links: Vec<PathBuf>,
 }
 
-/// Called after every file with its size; `false` stops the copy.
+/// Called after every file (large ones: after every piece) with the bytes; `false` stops it.
 pub type Step<'a> = &'a mut dyn FnMut(u64) -> bool;
+
+/// A larger file is copied in pieces of this size, so that the progress goes on and "cancel" does
+/// not have to wait for a file of several GB.
+pub(crate) const PIECE: u64 = 16 * 1024 * 1024;
 
 pub(crate) enum Item {
     Folder,
@@ -61,7 +65,13 @@ pub(crate) fn walk(
 
 pub(crate) fn measure(from: &Path, skip: &dyn Fn(&Path) -> bool, step: Step) -> InstanceResult<Copied> {
     let mut out = Copied::default();
-    walk(from, skip, &mut |rel, item| out.count(rel, &item, step))?;
+    walk(from, skip, &mut |rel, item| {
+        out.count(rel, &item);
+        match item {
+            Item::File(meta) if !step(meta.len()) => Err(InstanceError::Cancelled),
+            _ => Ok(()),
+        }
+    })?;
     Ok(out)
 }
 
@@ -71,10 +81,15 @@ pub(crate) fn copy(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool, step: S
     walk(from, skip, &mut |rel, item| {
         match &item {
             Item::Folder => std::fs::create_dir(to.join(rel)).map_err(|e| at(rel, &e))?,
-            Item::File(meta) => copy_file(&from.join(rel), &to.join(rel), meta).map_err(|e| at(rel, &e))?,
+            Item::File(meta) => {
+                if !copy_file(&from.join(rel), &to.join(rel), meta, step).map_err(|e| at(rel, &e))? {
+                    return Err(InstanceError::Cancelled);
+                }
+            }
             Item::Link => {}
         }
-        out.count(rel, &item, step)
+        out.count(rel, &item);
+        Ok(())
     })?;
     Ok(out)
 }
@@ -85,35 +100,50 @@ impl Copied {
         self.bytes.saturating_add(self.files.saturating_mul(4096))
     }
 
-    fn count(&mut self, rel: &Path, item: &Item, step: Step) -> InstanceResult<()> {
-        let bytes = match item {
-            Item::File(meta) => meta.len(),
-            Item::Link => {
-                self.links.push(rel.to_path_buf());
-                return Ok(());
+    fn count(&mut self, rel: &Path, item: &Item) {
+        match item {
+            Item::File(meta) => {
+                self.files += 1;
+                self.bytes += meta.len();
             }
-            Item::Folder => return Ok(()),
-        };
-        self.files += 1;
-        self.bytes += bytes;
-        if step(bytes) {
-            Ok(())
-        } else {
-            Err(InstanceError::Cancelled)
+            Item::Link => self.links.push(rel.to_path_buf()),
+            Item::Folder => {}
         }
     }
 }
 
-fn copy_file(from: &Path, to: &Path, meta: &Metadata) -> std::io::Result<()> {
-    std::fs::copy(from, to)?;
-    // Screenshots and logs are sorted by date. Windows keeps it by itself; a file system
-    // without dates is no reason to stop.
-    if cfg!(unix) {
-        if let Ok(time) = meta.modified() {
-            let _ = std::fs::File::open(to).and_then(|f| f.set_modified(time));
+/// `false`: stopped by `step`.
+fn copy_file(from: &Path, to: &Path, meta: &Metadata, step: Step) -> std::io::Result<bool> {
+    // macOS does not really copy on its usual file system (both share the data), so even large
+    // files take no time.
+    if meta.len() <= PIECE || cfg!(target_os = "macos") {
+        std::fs::copy(from, to)?;
+        // Windows keeps the date by itself.
+        if cfg!(unix) {
+            let _ = File::open(to).map(|f| keep_date(&f, meta));
+        }
+        return Ok(step(meta.len()));
+    }
+    let mut input = File::open(from)?;
+    let mut output = BufWriter::with_capacity(1024 * 1024, File::create(to)?);
+    loop {
+        match std::io::copy(&mut input.by_ref().take(PIECE), &mut output)? {
+            0 => break,
+            n if step(n) => {}
+            _ => return Ok(false),
         }
     }
-    Ok(())
+    let output = output.into_inner().map_err(std::io::IntoInnerError::into_error)?;
+    keep_date(&output, meta);
+    let _ = output.set_permissions(meta.permissions());
+    Ok(true)
+}
+
+/// Screenshots and logs are sorted by date. A file system without dates is no reason to stop.
+fn keep_date(copy: &File, meta: &Metadata) {
+    if let Ok(time) = meta.modified() {
+        let _ = copy.set_modified(time);
+    }
 }
 
 /// The error with the file it happened at.

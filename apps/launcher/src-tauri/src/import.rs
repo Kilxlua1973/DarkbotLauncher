@@ -1,14 +1,14 @@
-//! Import from other launchers. Finding instances is the job of `dbl-import`, copying them the
-//! job of `dbl-instances`; here is the run over all chosen ones: count, check the free space,
-//! copy, report.
+//! Import from other launchers. Finding instances is the job of `dbl-import`, copying or linking
+//! them the job of `dbl-instances`; here is the run over all chosen ones: count, check the free
+//! space, copy, report.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dbl_core::instance::{Loader, Memory};
+use dbl_core::instance::{Instance, Loader, Memory};
 use dbl_import::{Found, Hint, Launcher, Places, Why};
 use dbl_instances::{InstanceError, InstanceStore, KEEP_FREE};
 use serde::Serialize;
@@ -161,9 +161,18 @@ pub struct ImportResult {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Imported {
+    id: Uuid,
     name: String,
+    loader: &'static str,
     /// Links in the game folder that were not followed.
     links: Vec<String>,
+}
+
+impl Imported {
+    fn new(inst: Instance, links: &[PathBuf]) -> Self {
+        let loader = game::loader_name(&inst.game.loader);
+        Self { id: inst.id, name: inst.name, loader, links: links.iter().map(|l| display(l)).collect() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -189,14 +198,15 @@ struct Space {
     free: u64,
 }
 
-/// Copies the chosen instances (ids from [`import_scan`]) one after the other. The result comes
-/// as event [`FINISHED_EVENT`].
+/// Takes over the chosen instances (ids from [`import_scan`]) one after the other: copied, or with
+/// `link` used where they are. The result comes as event [`FINISHED_EVENT`].
 #[tauri::command]
 pub async fn import_run(
     app: AppHandle,
     state: State<'_, ImportState>,
     game: State<'_, GameState>,
     ids: Vec<Uuid>,
+    link: bool,
 ) -> Result<(), CommandError> {
     let busy = state.busy.try_lock().map_err(|_| busy_error())?;
     let chosen: Vec<Found> = state
@@ -207,10 +217,14 @@ pub async fn import_run(
     state.cancel.store(false, Ordering::SeqCst);
     let (store, cancel, emitter) = (game.store().clone(), state.cancel.clone(), app.clone());
     let result = tokio::task::spawn_blocking(move || {
+        let system_mb = game::total_memory_mb();
+        if link {
+            return link_all(&store, &chosen, system_mb);
+        }
         let report = &mut |p| {
             let _ = emitter.emit(PROGRESS_EVENT, p);
         };
-        run(&store, &chosen, store.free_space(), game::total_memory_mb(), &cancel, report)
+        copy_all(&store, &chosen, store.free_space(), system_mb, &cancel, report)
     })
     .await
     .map_err(game::blocking_err)?;
@@ -230,8 +244,21 @@ pub async fn import_cancel(state: State<'_, ImportState>) -> Result<(), CommandE
     Ok(())
 }
 
+/// Takes no time and no space.
+fn link_all(store: &InstanceStore, chosen: &[Found], system_mb: u64) -> ImportResult {
+    let mut out = ImportResult::default();
+    for f in chosen {
+        let inst = f.instance(game::now(), recommended(f, system_mb));
+        match store.link_in(&inst, &f.game_dir) {
+            Ok(()) => out.imported.push(Imported::new(inst, &[])),
+            Err(e) => out.failed.push(Failed::new(f, &e)),
+        }
+    }
+    out
+}
+
 /// One instance that fails does not stop the others.
-fn run(
+fn copy_all(
     store: &InstanceStore,
     chosen: &[Found],
     free: Option<u64>,
@@ -288,9 +315,7 @@ fn run(
             go_on()
         });
         match copied {
-            Ok(c) => {
-                out.imported.push(Imported { name: inst.name, links: c.links.iter().map(|l| display(l)).collect() })
-            }
+            Ok(c) => out.imported.push(Imported::new(inst, &c.links)),
             Err(InstanceError::Cancelled) => {
                 out.cancelled = true;
                 break;
@@ -302,7 +327,7 @@ fn run(
     out
 }
 
-fn display(p: &Path) -> String {
+pub(crate) fn display(p: &Path) -> String {
     p.display().to_string()
 }
 
@@ -318,7 +343,6 @@ fn recommended(f: &Found, system_mb: u64) -> Memory {
 mod tests {
     use super::*;
     use dbl_core::paths::DataDirs;
-    use std::path::PathBuf;
 
     /// Three instances of Prism, the last one with a mod loader.
     fn setup(name: &str) -> (InstanceStore, Vec<Found>, PathBuf) {
@@ -347,8 +371,10 @@ mod tests {
     fn counts_then_copies_and_reports() {
         let (store, found, home) = setup("ok");
         let mut steps = Vec::new();
-        let r = run(&store, &found, Some(u64::MAX), 16 * 1024, &AtomicBool::new(false), &mut |p| steps.push(p));
-        assert_eq!(r.imported.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Eins", "Zwei", "Drei"]);
+        let r = copy_all(&store, &found, Some(u64::MAX), 16 * 1024, &AtomicBool::new(false), &mut |p| steps.push(p));
+        let got: Vec<_> = r.imported.iter().map(|i| (i.name.as_str(), i.loader)).collect();
+        assert_eq!(got, [("Eins", "vanilla"), ("Zwei", "vanilla"), ("Drei", "fabric")]);
+        assert!(r.imported.iter().all(|i| store.load(&i.id).unwrap().name == i.name));
         assert!(r.failed.is_empty() && !r.cancelled && r.no_space.is_none());
         assert_eq!(names(&store), ["Eins", "Zwei", "Drei"], "last played first");
         let seen: Vec<_> = steps.iter().map(|p| (p.phase, p.index, p.done_bytes, p.total_bytes)).collect();
@@ -367,11 +393,11 @@ mod tests {
     #[test]
     fn too_little_space_copies_nothing() {
         let (store, found, home) = setup("space");
-        let r = run(&store, &found, Some(1000), 0, &AtomicBool::new(false), &mut |_| {});
+        let r = copy_all(&store, &found, Some(1000), 0, &AtomicBool::new(false), &mut |_| {});
         assert_eq!(r.no_space, Some(Space { needed: KEEP_FREE + 60 + 3 * 4096, free: 1000 }));
         assert!(r.imported.is_empty() && names(&store).is_empty());
         // The system does not tell how much is free: try it.
-        assert_eq!(run(&store, &found[..1], None, 0, &AtomicBool::new(false), &mut |_| {}).imported.len(), 1);
+        assert_eq!(copy_all(&store, &found[..1], None, 0, &AtomicBool::new(false), &mut |_| {}).imported.len(), 1);
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -379,9 +405,20 @@ mod tests {
     fn a_missing_one_does_not_stop_the_others() {
         let (store, found, home) = setup("missing");
         std::fs::remove_dir_all(&found[1].game_dir).unwrap();
-        let r = run(&store, &found, None, 0, &AtomicBool::new(false), &mut |_| {});
-        assert_eq!(r.failed, [Failed { name: "Zwei".into(), code: "INSTANCE_SOURCE_MISSING", path: None }]);
+        let r = copy_all(&store, &found, None, 0, &AtomicBool::new(false), &mut |_| {});
+        let failed = [Failed { name: "Zwei".into(), code: "INSTANCE_SOURCE_MISSING", path: None }];
+        assert_eq!(r.failed, failed);
         assert_eq!(names(&store), ["Eins", "Drei"]);
+
+        // Linked: the same, but the game folders stay where they are.
+        let r = link_all(&store, &found, 16 * 1024);
+        assert_eq!(r.failed, failed);
+        assert_eq!(r.imported.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Eins", "Drei"]);
+        let last = store.load(&r.imported[1].id).unwrap();
+        assert_eq!(
+            (store.game_dir(&last), last.memory),
+            (found[2].game_dir.clone(), Memory::recommended(16 * 1024, 1))
+        );
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -389,7 +426,7 @@ mod tests {
     fn cancel_keeps_what_is_finished() {
         let (store, found, home) = setup("cancel");
         let cancel = AtomicBool::new(false);
-        let r = run(&store, &found, None, 0, &cancel, &mut |p| {
+        let r = copy_all(&store, &found, None, 0, &cancel, &mut |p| {
             if p.phase == Phase::Copying && p.index == 2 {
                 cancel.store(true, Ordering::SeqCst);
             }
@@ -398,7 +435,7 @@ mod tests {
         assert_eq!(names(&store), ["Eins"]);
         assert_eq!(std::fs::read_dir(home.join(".darkbot-launcher/instances")).unwrap().count(), 1);
         // Already while counting.
-        let r = run(&store, &found, None, 0, &cancel, &mut |_| {});
+        let r = copy_all(&store, &found, None, 0, &cancel, &mut |_| {});
         assert!(r.cancelled && r.imported.is_empty());
         std::fs::remove_dir_all(&home).unwrap();
     }

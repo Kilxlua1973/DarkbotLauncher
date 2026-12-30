@@ -142,6 +142,7 @@ export function VersionInstaller() {
       )}
       {dl.error != null && !dl.running && (
         <p role="alert" className="text-sm text-danger">
+          {dl.version && `${dl.version}: `}
           {errText(dl.error)}
         </p>
       )}

@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from 'react';
 import { useT } from '../i18n';
 import { listAccounts } from '../lib/accounts';
 import { INSTANCES_KEY, LOADER_NAMES, STARTABLE_LOADERS, type LoaderKind } from '../lib/game';
+import { nameLinks } from '../lib/importer';
 import {
   createShortcut,
   duplicateInstance,
@@ -204,9 +205,10 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       }
       if (kind === 'shortcut') return t('instanceSettings.shortcutDone', { path: await createShortcut(id) });
       if (kind === 'duplicate') {
-        const copy = await duplicateInstance(id);
+        const { name, links } = await duplicateInstance(id);
         void qc.invalidateQueries({ queryKey: INSTANCES_KEY });
-        return t('instanceSettings.duplicated', { name: copy.name });
+        const done = t('instanceSettings.duplicated', { name });
+        return links.length > 0 ? `${done} ${t('import.links', { name, links: nameLinks(links) })}` : done;
       }
       const fileName = (form?.name ?? 'instanz').replace(/[^\p{L}\p{N} _-]/gu, '_').trim() || 'instanz';
       const path = await save({ defaultPath: `${fileName}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] });

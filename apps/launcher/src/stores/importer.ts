@@ -5,10 +5,12 @@ import { cancelImport, runImport, type ImportProgress, type ImportResult } from 
 
 interface ImporterState {
   running: boolean;
+  /** Asked to stop; what was begun is still being removed. */
+  cancelling: boolean;
   progress: ImportProgress | null;
   result: ImportResult | null;
   error: unknown;
-  start: (ids: string[]) => Promise<void>;
+  start: (ids: string[], link: boolean) => Promise<void>;
   cancel: () => void;
   onProgress: (p: ImportProgress) => void;
   onFinished: (r: ImportResult) => void;
@@ -16,19 +18,23 @@ interface ImporterState {
 
 export const useImporter = create<ImporterState>()((set, get) => ({
   running: false,
+  cancelling: false,
   progress: null,
   result: null,
   error: null,
-  start: async (ids) => {
+  start: async (ids, link) => {
     if (get().running) return;
-    set({ running: true, progress: null, result: null, error: null });
+    set({ running: true, cancelling: false, progress: null, result: null, error: null });
     try {
-      await runImport(ids);
+      await runImport(ids, link);
     } catch (error) {
       set({ running: false, progress: null, error });
     }
   },
-  cancel: () => void cancelImport().catch(() => undefined),
+  cancel: () => {
+    set({ cancelling: true });
+    cancelImport().catch(() => set({ cancelling: false }));
+  },
   onProgress: (progress) => set({ running: true, progress, result: null, error: null }),
-  onFinished: (result) => set({ running: false, progress: null, result }),
+  onFinished: (result) => set({ running: false, cancelling: false, progress: null, result }),
 }));

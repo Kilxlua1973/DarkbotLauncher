@@ -139,9 +139,9 @@ pub fn strip_for_sharing(inst: &mut Instance) {
 }
 
 /// Files in a game folder that are not for others, left out when an instance is shared: logs
-/// and caches (names, addresses, paths), what the official launcher keeps in a linked
-/// `.minecraft`, and the accounts some mods store there. Whoever gets such a file can use the
-/// account. Folders with content of the pack or the worlds are not searched for such names.
+/// and caches (names, addresses, paths), what other launchers keep in a linked folder, and the
+/// accounts some mods store there. Whoever gets such a file can use the account. Folders with
+/// content of the pack or the worlds are not searched for such names.
 fn private(rel: &Path) -> bool {
     let parts: Vec<String> = rel.iter().map(|p| p.to_string_lossy().to_ascii_lowercase()).collect();
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -163,13 +163,23 @@ fn private(rel: &Path) -> bool {
                     | "libraries"
                     | "versions"
                     | "runtime"
+                    | "bin"
+                    | "natives"
+                    | "launcher"
+                    | "cachedimages"
                     | "webcache"
                     | "webcache2"
                     | "clientid.txt"
                     | "treatment_tags.json"
+                    // Private keys that sign the player's chat messages.
+                    | "profilekeys"
                     // The last commands, also `/login <password>`.
                     | "command_history.txt"
-            ) || name.starts_with("launcher_")
+                    // Settings of other launchers in a linked folder: paths, account, commands.
+                    | "minecraftinstance.json"
+                    | "profile.json"
+                    | "config.json"
+            ) || ["launcher_", "instance.json"].iter().any(|w| name.starts_with(w))
                 // Java's crash files and dumps hold the whole command line with the access token.
                 || ["hs_err_pid", "replay_pid", "java_pid"].iter().any(|w| name.starts_with(w))
                 || name.ends_with(".log")
@@ -329,8 +339,9 @@ impl InstanceStore {
     }
 
     /// Copy with a new id and "(Kopie)" in the name; worlds and settings are copied,
-    /// natives are not. A linked external folder stays linked (it is not copied).
-    pub fn duplicate(&self, id: &Uuid, now: i64) -> InstanceResult<Instance> {
+    /// natives are not. A linked external folder stays linked (it is not copied). Also returns
+    /// what else was copied, or left out because it is a link.
+    pub fn duplicate(&self, id: &Uuid, now: i64) -> InstanceResult<(Instance, Copied)> {
         let old = self.load(id)?;
         let mut copy = old.clone();
         copy.id = Uuid::new_v4();
@@ -345,8 +356,8 @@ impl InstanceStore {
         if self.free_space().is_some_and(|free| free < size.on_disk().saturating_add(KEEP_FREE)) {
             return Err(InstanceError::NoSpace);
         }
-        self.build(&copy, |to| copy::copy(&from, to, &skip, &mut |_| true))?;
-        Ok(copy)
+        let copied = self.build(&copy, |to| copy::copy(&from, to, &skip, &mut |_| true))?;
+        Ok((copy, copied))
     }
 
     /// New instance with a copy of a game folder from elsewhere (another launcher). `leave`:
@@ -362,6 +373,17 @@ impl InstanceStore {
         self.build(inst, |dir| {
             copy::copy(from, &dir.join(".minecraft"), &|rel| Some(rel) == own.as_deref() || leave(rel), step)
         })
+    }
+
+    /// New instance that uses the game folder of another launcher where it is, without a copy.
+    /// Both launchers then work with the same files; deleting the instance here leaves them.
+    pub fn link_in(&self, inst: &Instance, dir: &Path) -> InstanceResult<()> {
+        if !dir.is_dir() {
+            return Err(InstanceError::SourceMissing);
+        }
+        self.check_linked_dir(dir)?;
+        let inst = Instance { linked_game_dir: Some(dir.to_path_buf()), ..inst.clone() };
+        self.build(&inst, |_| Ok(()))
     }
 
     /// What [`take_in`](Self::take_in) would copy.
@@ -387,9 +409,10 @@ impl InstanceStore {
         }
     }
 
-    /// Free space for instances in bytes, if the system tells.
+    /// Free space for instances in bytes, if the system tells. Their folder can lie on another
+    /// drive than the rest; it does not exist before the first instance.
     pub fn free_space(&self) -> Option<u64> {
-        fs4::available_space(&self.dirs.root).ok()
+        [&self.dirs.instances(), &self.dirs.root].into_iter().find_map(|d| fs4::available_space(d).ok())
     }
 
     /// Creates the folder of a new instance; `fill` writes what belongs into it. Only then comes
@@ -411,13 +434,13 @@ impl InstanceStore {
             Ok(out)
         })();
         if result.is_err() {
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = discard(&dir);
         }
         result
     }
 
     /// Folders of instances that were never finished because the launcher was ended in the
-    /// middle; the caller may delete them. A copy that is still running is not one of them.
+    /// middle; for [`discard`]. A copy that is still running is not one of them.
     pub fn unfinished(&self) -> Vec<PathBuf> {
         let Ok(rd) = std::fs::read_dir(self.dirs.instances()) else { return Vec::new() };
         let abandoned = |marker: PathBuf| {
@@ -579,6 +602,23 @@ impl InstanceStore {
     }
 }
 
+/// Removes the folder of an instance that was never finished. The marker goes last: should this
+/// be interrupted as well, the next start still finds the rest.
+pub fn discard(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == UNFINISHED {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    std::fs::remove_dir_all(dir)
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> InstanceResult<()> {
     let tmp = path.with_extension("json.tmp");
     let mut f = std::fs::File::create(&tmp).map_err(|e| io(&e))?;
@@ -693,8 +733,8 @@ mod tests {
         std::fs::create_dir_all(s.natives_dir(&a.id)).unwrap();
         std::fs::write(s.natives_dir(&a.id).join("x.so"), "n").unwrap();
 
-        let copy = s.duplicate(&a.id, 5).unwrap();
-        assert_eq!(copy.name, "Survival (Kopie)");
+        let (copy, copied) = s.duplicate(&a.id, 5).unwrap();
+        assert_eq!((copy.name.as_str(), copied.files), ("Survival (Kopie)", 1));
         assert_eq!(std::fs::read_to_string(s.game_dir(&copy).join("saves/Welt/level.dat")).unwrap(), "welt");
         assert!(!s.natives_dir(&copy.id).exists());
 
@@ -737,6 +777,8 @@ mod tests {
             "screenshots/altstadt.png",
             "schematics/3x3_password_door.litematic",
             "backups/Welt.zip",
+            "saves/Welt/instance.json",
+            "config/config.json",
         ];
         let leave = [
             "logs/latest.log",
@@ -759,6 +801,14 @@ mod tests {
             ".sl_password",
             "launcher_msa_credentials.bin",
             "webcache2/Cookies",
+            "profilekeys/11111111-2222-3333-4444-555555555555.json",
+            "bin/ab12/lwjgl.dll",
+            // Other launchers
+            "minecraftinstance.json",
+            "instance.json",
+            "instance.json.bak",
+            "profile.json",
+            "config.json",
         ];
         for f in stay.iter().chain(&leave) {
             std::fs::create_dir_all(game.join(f).parent().unwrap()).unwrap();
@@ -778,7 +828,7 @@ mod tests {
         want.sort_unstable();
         assert_eq!(got, want);
         // A copy on the same computer keeps everything.
-        let copy = s.duplicate(&a.id, 1).unwrap();
+        let (copy, _) = s.duplicate(&a.id, 1).unwrap();
         assert!(leave.iter().all(|f| s.game_dir(&copy).join(f).is_file()));
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -796,6 +846,20 @@ mod tests {
         d
     }
 
+    /// Everything below a folder with content and date.
+    fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+        let mut out = Vec::new();
+        copy::walk(dir, &|_| false, &mut |rel, item| {
+            let path = dir.join(rel);
+            let body = if matches!(item, Item::File(_)) { std::fs::read(&path).unwrap() } else { Vec::new() };
+            out.push((rel.to_path_buf(), body, std::fs::symlink_metadata(&path).unwrap().modified().unwrap()));
+            Ok(())
+        })
+        .unwrap();
+        out.sort();
+        out
+    }
+
     fn entries(dir: &Path) -> usize {
         std::fs::read_dir(dir).map(|rd| rd.count()).unwrap_or(0)
     }
@@ -810,6 +874,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&home, from.join("saves/verknuepft")).unwrap();
         let leave = |rel: &Path| rel == Path::new("launcher.json");
+        let before = snapshot(&from);
 
         let want = s.measure(&from, &leave, &mut |_| true).unwrap();
         assert_eq!((want.files, want.bytes), (3, 6));
@@ -832,7 +897,83 @@ mod tests {
         assert_eq!(entries(&game.join("saves")), 1);
         assert_eq!(std::fs::metadata(game.join("options.txt")).unwrap().modified().unwrap(), old);
         assert!(!s.dir(&inst.id).join(UNFINISHED).exists());
-        assert!(from.join("launcher.json").is_file() && from.join("saves/Welt/level.dat").is_file());
+        assert_eq!(snapshot(&from), before);
+
+        // Duplicating here tells about links as well.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&from, game.join("verknuepft")).unwrap();
+            let (copy, copied) = s.duplicate(&inst.id, 6).unwrap();
+            assert_eq!(copied.links, [Path::new(".minecraft/verknuepft")]);
+            assert!(!s.game_dir(&copy).join("verknuepft").exists());
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn large_files_are_copied_in_pieces() {
+        use std::io::Seek;
+        let (s, home) = store("takein-large");
+        let from = foreign(&home).join("resourcepacks");
+        let size = 2 * copy::PIECE + 5;
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        let mut f = std::fs::File::create(from.join("welt.sqlite")).unwrap();
+        f.write_all(b"anfang").unwrap();
+        f.set_len(size).unwrap();
+        f.seek(std::io::SeekFrom::End(-4)).unwrap();
+        f.write_all(b"ende").unwrap();
+        #[cfg(unix)]
+        f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o640)).unwrap();
+        f.set_modified(old).unwrap();
+        drop(f);
+
+        let inst = Instance::new("Groß", "1.21", 5);
+        let mut steps = Vec::new();
+        let step = &mut |bytes| {
+            steps.push(bytes);
+            true
+        };
+        s.take_in(&inst, &from, &|_| false, step).unwrap();
+        let want: &[u64] = if cfg!(target_os = "macos") { &[size] } else { &[copy::PIECE, copy::PIECE, 5] };
+        assert_eq!(steps, want);
+        let copy = s.game_dir(&inst).join("welt.sqlite");
+        assert!(std::fs::read(from.join("welt.sqlite")).unwrap() == std::fs::read(&copy).unwrap(), "same content");
+        let meta = std::fs::metadata(&copy).unwrap();
+        assert_eq!(meta.modified().unwrap(), old);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777, 0o640);
+
+        // Stopped in the middle of the file: nothing stays.
+        let other = Instance::new("Gestoppt", "1.21", 5);
+        let mut n = 0;
+        let step = &mut |_| {
+            n += 1;
+            false
+        };
+        assert!(matches!(s.take_in(&other, &from, &|_| false, step), Err(InstanceError::Cancelled)));
+        assert!(n == 1 && !s.dir(&other.id).exists());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_link_uses_the_other_folder_and_copies_nothing() {
+        let (s, home) = store("linkin");
+        let from = foreign(&home);
+        let before = snapshot(&from);
+        let inst = Instance::new("Neu", "1.21", 5);
+        s.link_in(&inst, &from).unwrap();
+        let there = s.load(&inst.id).unwrap();
+        assert_eq!((s.game_dir(&there), there.name.as_str()), (from.clone(), "Neu"));
+        assert_eq!(entries(&s.dir(&inst.id).join(".minecraft")), 0);
+        s.delete(&inst.id, 6).unwrap();
+        assert_eq!(snapshot(&from), before);
+
+        let missing = s.link_in(&Instance::new("Weg", "1.21", 5), &home.join("weg"));
+        assert!(matches!(missing, Err(InstanceError::SourceMissing)));
+        // A folder above the launcher's own data would contain itself.
+        let above = s.link_in(&Instance::new("Oben", "1.21", 5), &home);
+        assert!(matches!(above, Err(InstanceError::Invalid(_))));
+        assert_eq!(entries(&home.join(".darkbot-launcher/instances")), 0);
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -840,6 +981,7 @@ mod tests {
     fn a_stopped_or_failed_copy_leaves_nothing() {
         let (s, home) = store("takein-fail");
         let from = foreign(&home);
+        let before = snapshot(&from);
         let inst = Instance::new("Neu", "1.21", 5);
         let mut n = 0;
         let stop = s.take_in(&inst, &from, &|_| false, &mut |_| {
@@ -847,6 +989,7 @@ mod tests {
             n < 3
         });
         assert!(matches!(stop, Err(InstanceError::Cancelled)) && n == 3);
+        assert_eq!(snapshot(&from), before);
         assert!(matches!(s.measure(&from, &|_| false, &mut |_| false), Err(InstanceError::Cancelled)));
 
         let missing = s.take_in(&inst, &home.join("weg"), &|_| false, &mut |_| true);
@@ -927,8 +1070,27 @@ mod tests {
         .unwrap();
         assert_eq!(steps, 4);
         // The marker does not wander into a copy.
-        let copy = s.duplicate(&done.id, 1).unwrap();
+        let (copy, _) = s.duplicate(&done.id, 1).unwrap();
         assert!(!s.dir(&copy.id).join(UNFINISHED).exists());
+
+        // Something cannot be deleted right now: the marker stays, so the next start tries again.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let saves = half.join(".minecraft/saves");
+            let mode = |m| std::fs::set_permissions(&saves, std::fs::Permissions::from_mode(m)).unwrap();
+            std::fs::write(saves.join("level.dat"), "x").unwrap();
+            mode(0o500);
+            // As root nothing is locked.
+            if discard(&half).is_err() {
+                assert_eq!(s.unfinished(), std::slice::from_ref(&half));
+                mode(0o700);
+                discard(&half).unwrap();
+            }
+        }
+        #[cfg(not(unix))]
+        discard(&half).unwrap();
+        assert!(!half.exists() && s.unfinished().is_empty());
         std::fs::remove_dir_all(&home).unwrap();
     }
 

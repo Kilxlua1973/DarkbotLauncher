@@ -110,7 +110,7 @@ pub fn run() {
                 log::info!("{} unfertige Kopien werden entfernt", leftovers.len());
                 tauri::async_runtime::spawn_blocking(move || {
                     for dir in leftovers {
-                        if let Err(e) = std::fs::remove_dir_all(&dir) {
+                        if let Err(e) = dbl_instances::discard(&dir) {
                             log::warn!("{}: {e}", dir.display());
                         }
                     }

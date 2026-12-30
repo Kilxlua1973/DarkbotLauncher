@@ -14,7 +14,7 @@ Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst 
 - Instanzen mit eigenem Ordner, Arbeitsspeicher, Konto, Java und Fenstergröße. Duplizieren, als Zip teilen, Verknüpfung
   auf dem Desktop, direkt in eine Welt oder auf einen Server starten.
 - Instanzen aus anderen Launchern übernehmen: offizieller Minecraft Launcher, Prism, PolyMC, MultiMC, CurseForge,
-  Modrinth App, ATLauncher, GDLauncher und FTB App. Dort bleibt alles, wie es ist.
+  Modrinth App, ATLauncher, GDLauncher und FTB App. Als eigene Kopie oder verknüpft, dann ohne zusätzlichen Platz.
 - Modloader Fabric und Quilt: beim Anlegen oder später in den Einstellungen der Instanz wählen, der Launcher lädt alles
   Nötige. Jede Datei kommt vom offiziellen Server und wird geprüft.
 - Mit einem schon geprüften Konto startet das Spiel auch ohne Internet.

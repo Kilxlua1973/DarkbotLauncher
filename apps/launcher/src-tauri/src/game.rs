@@ -623,21 +623,29 @@ pub async fn instance_update(
     Ok(inst)
 }
 
+#[derive(Serialize)]
+pub struct Duplicated {
+    name: String,
+    /// Links that were not copied (paths in the instance's folder).
+    links: Vec<String>,
+}
+
 #[tauri::command]
 pub async fn instance_duplicate(
     app: AppHandle,
     state: State<'_, GameState>,
     id: String,
-) -> Result<InstanceView, CommandError> {
+) -> Result<Duplicated, CommandError> {
     let id = parse_id(&id)?;
     if state.is_running(&id) {
         return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
     }
     let store = state.store.clone();
-    let inst = tokio::task::spawn_blocking(move || store.duplicate(&id, now())).await.map_err(blocking_err)??;
+    let (inst, copied) =
+        tokio::task::spawn_blocking(move || store.duplicate(&id, now())).await.map_err(blocking_err)??;
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
-    Ok(InstanceView::new(&inst, false))
+    Ok(Duplicated { name: inst.name, links: copied.links.iter().map(|l| crate::import::display(l)).collect() })
 }
 
 /// Exports to the path the user picked in the save dialog (always `.zip`).

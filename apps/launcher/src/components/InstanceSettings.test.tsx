@@ -196,6 +196,18 @@ describe('InstanceSettings', () => {
     expect(await screen.findByText('Exportiert nach /home/u/survival.zip')).toBeInTheDocument();
   });
 
+  it('duplicating tells about links that are missing in the copy', async () => {
+    api.duplicateInstance.mockResolvedValueOnce({ name: 'Survival (Kopie)', links: [] });
+    renderIt();
+    const button = await screen.findByRole('button', { name: 'Duplizieren' });
+    await userEvent.click(button);
+    expect(await screen.findByText('„Survival (Kopie)“ angelegt.')).toBeInTheDocument();
+    const links = Array.from({ length: 12 }, (_, i) => `.minecraft/saves/W${i}`);
+    api.duplicateInstance.mockResolvedValueOnce({ name: 'Zweite', links });
+    await userEvent.click(button);
+    expect(await screen.findByText(/^„Zweite“ angelegt\. „Zweite“: Nur verknüpft .*W0, .*W9 …$/)).not.toHaveTextContent('W10');
+  });
+
   it('cancelled save dialog does nothing', async () => {
     dialog.save.mockResolvedValue(null);
     renderIt();

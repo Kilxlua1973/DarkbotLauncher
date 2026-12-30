@@ -1,17 +1,19 @@
-// Instances from other launchers: search, choose, copy. The originals stay as they are.
+// Instances from other launchers: search, choose, copy or link. The other launcher's settings and
+// files stay as they are.
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { canStart, LOADER_NAMES, type InstanceView } from '../lib/game';
-import { LAUNCHER_NAMES, scanImports, type FoundInstance, type ImportProgress, type ImportResult, type LauncherId } from '../lib/importer';
+import { LAUNCHER_NAMES, nameLinks, scanImports, type FoundInstance, type ImportProgress, type ImportResult, type LauncherId } from '../lib/importer';
 import { formatBytes } from '../lib/storage';
+import { useDownloads } from '../stores/downloads';
 import { useImporter } from '../stores/importer';
 import { useGameErrorText } from './gameText';
 
 function Progress({ progress }: { progress: ImportProgress | null }) {
   const t = useT();
-  const cancel = useImporter((s) => s.cancel);
+  const { cancel, cancelling } = useImporter();
   const copying = progress?.phase === 'copying' ? progress : null;
   const percent = copying && copying.totalBytes > 0 ? Math.min(100, Math.floor((copying.doneBytes / copying.totalBytes) * 100)) : 0;
   return (
@@ -28,21 +30,25 @@ function Progress({ progress }: { progress: ImportProgress | null }) {
       </div>
       {/* Read aloud only when the next instance begins, not with every number. */}
       <p role="status" className="text-xs text-text-muted">
-        {copying
-          ? t('import.copying', { index: copying.index, count: copying.count, name: copying.name })
-          : t('import.counting', { name: progress?.name ?? '' })}
+        {cancelling
+          ? t('import.cancelling')
+          : copying
+            ? t('import.copying', { index: copying.index, count: copying.count, name: copying.name })
+            : t('import.counting', { name: progress?.name ?? '' })}
       </p>
       {copying && (
         <p className="text-xs text-text-muted">
           {t('import.copied', { done: formatBytes(copying.doneBytes), total: formatBytes(copying.totalBytes) })}
         </p>
       )}
-      <p className="text-xs text-text-muted">
-        {t('import.keepOpen')}{' '}
-        <button type="button" onClick={cancel} className="underline">
-          {t('versions.cancel')}
-        </button>
-      </p>
+      {!cancelling && (
+        <p className="text-xs text-text-muted">
+          {t('import.keepOpen')}{' '}
+          <button type="button" onClick={cancel} className="underline">
+            {t('versions.cancel')}
+          </button>
+        </p>
+      )}
     </div>
   );
 }
@@ -58,7 +64,7 @@ function Result({ result }: { result: ImportResult }) {
       )}
       {linked.map((i, n) => (
         <p key={n} className="text-text">
-          {t('import.links', { name: i.name, links: i.links.join(', ') })}
+          {t('import.links', { name: i.name, links: nameLinks(i.links) })}
         </p>
       ))}
       {result.failed.map((f, n) => (
@@ -77,6 +83,30 @@ function Result({ result }: { result: ImportResult }) {
   );
 }
 
+/** Worlds and mods are here now; Minecraft itself still has to be loaded. Not without asking: many
+ * versions together need several GB. */
+function LoadFiles({ imported }: { imported: ImportResult['imported'] }) {
+  const t = useT();
+  const dl = useDownloads();
+  const [ready, setReady] = useState(false);
+  const startable = imported.filter(canStart);
+  if (ready || startable.length === 0) return null;
+  return (
+    <p className="text-sm text-text">
+      {dl.running ? (
+        t('import.loadingFiles', { name: dl.version ?? '' })
+      ) : (
+        <>
+          {t('import.filesMissing')}{' '}
+          <button type="button" onClick={() => void dl.startInstances(startable).then(setReady)} className="underline">
+            {t('import.loadFiles')}
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
 function byLauncher(found: FoundInstance[]): [LauncherId, FoundInstance[]][] {
   const groups = new Map<LauncherId, FoundInstance[]>();
   for (const f of found) groups.set(f.launcher, [...(groups.get(f.launcher) ?? []), f]);
@@ -89,9 +119,19 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
   const errText = useGameErrorText();
   const [folder, setFolder] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [link, setLink] = useState(false);
+  const linkName = useId();
+  // The button just used disappears when a run begins, is cancelled or ends. Without this, keyboard
+  // and screen reader would start again at the top of the page.
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
+  }, [imp.running, imp.cancelling]);
   // Searched anew every time this opens; the other launchers change in between.
   const scan = useQuery({ queryKey: ['import-scan', folder], queryFn: () => scanImports(folder), gcTime: 0, staleTime: Infinity, retry: false });
-  const { found, problems } = scan.data ?? { found: [], problems: [] };
+  // While searching again, the old list would only invite clicks on what is about to be replaced.
+  const { found, problems } = (!scan.isFetching && scan.data) || { found: [], problems: [] };
+  const picked = found.filter((f) => chosen.has(f.id));
   const there = (f: FoundInstance) => instances.some((i) => i.name === f.name && i.minecraft === f.minecraft && i.loader === f.loader);
 
   const search = (dir: string | null) => {
@@ -103,6 +143,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
     const dir = await open({ directory: true, multiple: false });
     if (typeof dir === 'string') search(dir);
   };
+  const all = found.filter((f) => !there(f));
   const toggle = (id: string) => {
     const next = new Set(chosen);
     if (!next.delete(id)) next.add(id);
@@ -110,7 +151,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-dbl border border-border bg-bg p-4" aria-label={t('import.title')}>
+    <section ref={panel} tabIndex={-1} className="flex flex-col gap-3 rounded-dbl border border-border bg-bg p-4" aria-label={t('import.title')}>
       <h3 className="font-semibold text-text">{t('import.title')}</h3>
       <p className="text-sm text-text-muted">{t('import.intro')}</p>
       {imp.running ? (
@@ -118,6 +159,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
       ) : (
         <>
           {imp.result && <Result result={imp.result} />}
+          {imp.result && <LoadFiles imported={imp.result.imported} />}
           {(imp.error ?? scan.error) != null && (
             <p role="alert" className="text-sm text-danger">
               {errText(imp.error ?? scan.error)}
@@ -162,26 +204,41 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
               </ul>
             </div>
           )}
+          {found.length > 0 && (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-1 text-sm font-semibold text-text-muted">{t('import.how')}</legend>
+              {[false, true].map((l) => (
+                <label key={String(l)} className="flex items-start gap-2 text-sm text-text">
+                  <input type="radio" name={linkName} checked={link === l} onChange={() => setLink(l)} className="mt-1" />
+                  <span>
+                    {t(l ? 'import.link' : 'import.copy')}
+                    <span className="block text-xs text-text-muted">{t(l ? 'import.linkNote' : 'import.copyNote')}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             {found.length > 0 && (
               <>
                 <button
                   type="button"
-                  disabled={chosen.size === 0}
+                  disabled={picked.length === 0}
                   onClick={() => {
-                    void imp.start(found.filter((f) => chosen.has(f.id)).map((f) => f.id));
+                    void imp.start(picked.map((f) => f.id), link);
                     setChosen(new Set());
                   }}
                   className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {t('import.start', { count: chosen.size })}
+                  {t('import.start', { count: picked.length })}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChosen(new Set(chosen.size > 0 ? [] : found.filter((f) => !there(f)).map((f) => f.id)))}
-                  className="text-sm text-text-muted underline"
+                  disabled={picked.length === 0 && all.length === 0}
+                  onClick={() => setChosen(new Set(picked.length > 0 ? [] : all.map((f) => f.id)))}
+                  className="text-sm text-text-muted underline disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {t(chosen.size > 0 ? 'import.none' : 'import.all')}
+                  {t(picked.length > 0 ? 'import.none' : 'import.all')}
                 </button>
               </>
             )}
