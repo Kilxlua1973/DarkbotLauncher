@@ -27,7 +27,8 @@ Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 ## Einrichtung
 
 Voraussetzungen: Rust (über rustup), Node.js 22, pnpm 9 (`corepack pnpm@9.15.4`).
-Für die Desktop-App unter Linux zusätzlich: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev pkg-config`.
+Für die Desktop-App unter Linux (Debian, Ubuntu) zusätzlich:
+`build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`.
 
 ```bash
 pnpm install                 # Pakete (bei gesetztem NODE_ENV=production: NODE_ENV=development pnpm install)

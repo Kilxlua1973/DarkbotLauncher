@@ -87,6 +87,8 @@ describe('in the desktop app', () => {
     // First take the page away: it still signs off from the events.
     cleanup();
     clearMocks();
+    // clearMocks leaves the empty object behind, and `isTauri` only asks if it is there.
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
   });
 
   it('tells why a start by shortcut failed, also if that was before the window had loaded', async () => {

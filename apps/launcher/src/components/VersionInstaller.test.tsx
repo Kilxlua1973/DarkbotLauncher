@@ -160,6 +160,7 @@ describe('Fortschritt rechnen', () => {
 
 describe('busy-Hinweis', () => {
   it('verschwindet nach Abbrechen oder wenn der verwaiste Lauf fertig ist', () => {
+    api.cancelInstall.mockResolvedValue(undefined);
     const busy = { code: 'busy', message: 'Es läuft schon ein Download.' };
     useDownloads.setState({ running: false, error: busy });
     useDownloads.getState().cancel();

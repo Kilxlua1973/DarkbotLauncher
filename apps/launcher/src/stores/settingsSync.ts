@@ -6,6 +6,7 @@ import { isTauri } from '../lib/tauri';
 import { useSettings } from './settings';
 
 let started = false;
+let unsubscribe: (() => void) | undefined;
 
 export async function startSettingsSync(): Promise<void> {
   if (started || !isTauri()) return;
@@ -32,7 +33,7 @@ export async function startSettingsSync(): Promise<void> {
   } catch {
     // Not reachable: the browser values stay.
   }
-  useSettings.subscribe((now, before) => {
+  unsubscribe = useSettings.subscribe((now, before) => {
     if (
       now.language === before.language &&
       now.themeId === before.themeId &&
@@ -48,4 +49,5 @@ export async function startSettingsSync(): Promise<void> {
 /** Tests only. */
 export function resetSettingsSync() {
   started = false;
+  unsubscribe?.();
 }
