@@ -1,10 +1,12 @@
 // Login dialog: choose browser or code, show the real step, cancel, open again, copy link,
 // device code with countdown, translated errors. Uses the existing design tokens.
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { MESSAGES, useT, type MessageKey } from '../i18n';
 import { useSettings } from '../stores/settings';
 import { useAuth } from '../stores/auth';
+import { CopyButton } from './CopyButton';
+import { mmss, useCountdown } from './useCountdown';
 
 /** Error code → translated text (falls back to the generic text for unknown codes). */
 export function useAuthErrorText() {
@@ -23,34 +25,12 @@ const HELP_PAGE: Record<string, { page: string; label: MessageKey }> = {
   PROFILE_MISSING: { page: 'minecraft_launcher', label: 'login.minecraftSite' },
 };
 
-function useCountdown(expiresAt: number | undefined): number {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => {
-    if (!expiresAt) return;
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(t);
-  }, [expiresAt]);
-  return expiresAt ? Math.max(0, expiresAt - now) : 0;
-}
-
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-
-async function copy(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function LoginDialog() {
   const t = useT();
   const errText = useAuthErrorText();
   const titleId = useId();
   const a = useAuth();
   const lang = useSettings((s) => s.language);
-  const [copied, setCopied] = useState<'link' | 'code' | null>(null);
   const firstButton = useRef<HTMLButtonElement>(null);
   const left = useCountdown(a.attempt?.expiresAt);
 
@@ -63,11 +43,6 @@ export function LoginDialog() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [a]);
-
-  const flash = (what: 'link' | 'code') => {
-    setCopied(what);
-    setTimeout(() => setCopied(null), 1500);
-  };
 
   const attempt = a.attempt;
   return (
@@ -124,13 +99,7 @@ export function LoginDialog() {
                   <button type="button" onClick={a.openAgain} className="rounded-dbl border border-border px-3 py-2 text-sm hover:bg-surface-hover">
                     {t('login.openAgain')}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void copy(attempt.url ?? '').then((ok) => ok && flash('link'))}
-                    className="rounded-dbl border border-border px-3 py-2 text-sm hover:bg-surface-hover"
-                  >
-                    {copied === 'link' ? t('login.copied') : t('login.copyLink')}
-                  </button>
+                  <CopyButton text={attempt.url} label={t('login.copyLink')} />
                 </>
               )}
             </div>
@@ -160,13 +129,7 @@ export function LoginDialog() {
               <button ref={firstButton} type="button" onClick={a.openAgain} className="rounded-dbl bg-primary px-3 py-2 text-sm text-primary-text hover:bg-primary-hover">
                 {t('login.openPage')}
               </button>
-              <button
-                type="button"
-                onClick={() => void copy(attempt.userCode ?? '').then((ok) => ok && flash('code'))}
-                className="rounded-dbl border border-border px-3 py-2 text-sm hover:bg-surface-hover"
-              >
-                {copied === 'code' ? t('login.copied') : t('login.copyCode')}
-              </button>
+              <CopyButton text={attempt.userCode ?? ''} label={t('login.copyCode')} />
               <button type="button" onClick={a.cancel} className="rounded-dbl border border-border px-3 py-2 text-sm hover:bg-surface-hover">
                 {t('login.cancel')}
               </button>
