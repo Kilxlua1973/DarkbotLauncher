@@ -17,6 +17,7 @@ Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 |---|---|
 | [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau, Bausteine, Datenordner |
 | [docs/auth.md](docs/auth.md) | Microsoft-Login, Tokens, Keychain |
+| [docs/KONTO.md](docs/KONTO.md) | DarkBot-Konto: Anmeldung, was gespeichert und gesendet wird |
 | [docs/DOWNLOADS.md](docs/DOWNLOADS.md) | Versionen und Download-Motor |
 | [docs/JAVA.md](docs/JAVA.md) | Java-Laufzeiten |
 | [docs/START.md](docs/START.md) | Instanzen, Spielstart, Log, Crash-Analyse, Tray, Export/Import |
@@ -49,6 +50,7 @@ Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung ei
 | `apps/launcher` | Tauri-App (Oberfläche in `src/`, Rust-Hülle in `src-tauri/`) |
 | `crates/dbl-core` | gemeinsame Typen und Regeln (Instanzen, Accounts, Einstellungen, Themes, Rollen) |
 | `crates/dbl-auth` | Microsoft-/Minecraft-Login, Konten, Tokens |
+| `crates/dbl-darkbot` | DarkBot-Konto: Anmeldung, Sitzung, Geräte, Bots, Meldungen |
 | `crates/dbl-download` | Versionen, Download-Motor |
 | `crates/dbl-java` | Java-Laufzeiten (Mojang, Adoptium) |
 | `crates/dbl-instances` | Instanzen auf der Platte, Export/Import |

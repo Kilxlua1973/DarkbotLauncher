@@ -43,6 +43,7 @@ system browser → authorization code (PKCE S256, random state) → Microsoft to
 | `crates/dbl-auth/src/service.rs` | Accounts, session function, offline, instance account |
 | `crates/dbl-auth/src/launch.rs` | Launch placeholders, token masking, installation ID |
 | `apps/launcher/src-tauri/src/accounts.rs` | Tauri commands and events |
+| `apps/launcher/src-tauri/src/keychain.rs` | The keychain, probed once and shared with the DarkBot account |
 | `apps/launcher/src/stores/auth.ts`, `components/LoginDialog.tsx`, `components/AccountMenu.tsx` | UI |
 
 ## Commands and events (Tauri)
@@ -82,7 +83,7 @@ cd apps/launcher && pnpm test                                  # UI, including t
   - Display name fixed.
 - **Mojang approval** (`aka.ms/mce-reviewappid`): requested on 29.12.2026, waiting. Until approved, `login_with_xbox` answers 403 → `APP_NOT_APPROVED`.
 - **Keychain persistence across a real app restart** is not proven yet; the VM has no Secret Service. Test on Windows, macOS and Linux desktops.
-- **No Darkbot backend yet.** The Minecraft token never goes to a Darkbot server; a later backend would verify players via Mojang `join`/`hasJoined`.
+- **DarkBot account:** separate from the Minecraft accounts, see [KONTO.md](KONTO.md). It shares the keychain and the HTTP rules of this crate. The Minecraft token never goes to a DarkBot server.
 
 ## Extensions
 
