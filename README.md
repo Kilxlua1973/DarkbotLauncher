@@ -10,7 +10,8 @@ Tauri 2 (Rust) + React + TypeScript + Tailwind.
 
 Phase 1: Login mit Microsoft, Versionen und Downloads, Java automatisch, Instanzen mit Einstellungen,
 Spielstart mit Live-Log und Crash-Analyse, Import aus anderen Launchern, Tray und Schnellstart, Auto-Updater, Installer
-über GitHub Actions. Phase 2 hat begonnen: Fabric und Quilt gehen, Forge und NeoForge folgen.
+über GitHub Actions. Phase 2 hat begonnen: Fabric und Quilt gehen, Forge und NeoForge folgen. Mit dem DarkBot-Konto
+anmelden geht auch: Status, Bots, Meldungen und Geräte auf einer eigenen Seite.
 Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 
 | Doku | Inhalt |

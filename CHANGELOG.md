@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+- Neue Seite „DarkBot“: Melde dich mit deinem DarkBot-Konto an, im Browser oder mit dem Code aus `\login`. Dann siehst du,
+  ob DarkBot online ist, wie es deinen Bots geht, deine Meldungen und alle angemeldeten Geräte. Jedes Gerät lässt sich
+  dort abmelden. Zum Spielen brauchst du das Konto nicht.
+
 ## 0.1.0 – erste Version
 
 Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst ein.

@@ -39,12 +39,22 @@ und Passwörter werden nur weitergereicht, nie gespeichert.
 |---|---|
 | Beim Anmelden | Gerätename „DarkBot Launcher (Windows)“ (oder macOS, Linux), Version des Launchers, Gerätekennung, eingetippter Code oder Passwort, Zustimmung |
 | Angemeldet, beim Start | Eine Abfrage des eigenen Kontos (Name, Rolle) |
-| Angemeldet, auf Wunsch | Abfragen von Status, Bots, Meldungen und Geräten; „gelesen“ markieren, ein Gerät abmelden |
+| Angemeldet, solange die Seite „DarkBot“ offen und das Fenster zu sehen ist | Alle 30 Sekunden Konto, Status und Bots, alle 60 Sekunden die Meldungen, beim Öffnen und Zurückkommen die Geräte |
+| Auf Klick | „Gelesen“ markieren, ein Gerät abmelden |
 | Etwa alle 15 Minuten, nur bei Benutzung | Tausch des Erneuerungstokens gegen ein neues |
 
 Dazu wie bei jeder Verbindung die IP-Adresse und der User-Agent `DarkbotLauncher/<version>`. Ohne Anmeldung sendet der
 Launcher beim Start nichts an DarkBot. Nie gesendet werden Minecraft- und Microsoft-Zugangsdaten, Instanzen, Mods und
 Logs.
+
+## Die Seite „DarkBot“
+
+Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Meldungen und alle angemeldeten Geräte.
+
+- Alles kommt frisch von DarkBot. Was DarkBot nicht meldet, heißt „Unbekannt“, nie „Offline“.
+- Fällt ein Teil aus, bleiben die anderen stehen. Ist schon das Konto nicht zu lesen (kein Netz, Wartung, Bremse),
+  steht dort der Grund statt alter Werte. Bei der Bremse fragt der Launcher erst wieder, wenn die Wartezeit um ist.
+- Minimiert, im Tray oder auf einer anderen Seite fragt der Launcher nicht nach.
 
 ## Regeln der Sitzung
 
@@ -68,6 +78,10 @@ Logs.
 | `crates/dbl-darkbot/src/service.rs` | Sitzung, Erneuern, Abmelden, Lesen |
 | `crates/dbl-darkbot/src/view.rs`, `error.rs` | Was die Oberfläche bekommt; alle Fehlercodes in `ALL_CODES` |
 | `apps/launcher/src-tauri/src/darkbot.rs` | Tauri-Befehle und Ereignisse |
+| `apps/launcher/src/lib/darkbot.ts` | Dieselben Befehle mit Typen für die Oberfläche |
+| `apps/launcher/src/stores/darkbotLogin.ts` | Die laufende Anmeldung |
+| `apps/launcher/src/pages/DarkBot.tsx`, `src/components/Darkbot*.tsx` | Die Seite „DarkBot“ |
+| `apps/launcher/src/App.tsx` (`useDarkbot`) | Ereignisse empfangen, Rolle setzen und wieder nehmen |
 
 - **Anmelden:** `darkbot_login_browser()`, `darkbot_login_code(code, consent)`, `darkbot_login_second(attemptId, input)`
   liefern `{ attemptId, step }` mit `step.kind` = `browser`, `second` oder `confirm`. Dazu
