@@ -139,11 +139,15 @@ pub async fn exchange(
         let sent = ctx.cancel.guard(async { Ok(make().send().await) }).await?;
         let (answer, repeat) = match sent {
             Err(e) => (Err(network(service, &e)), retry == Retry::Safe || never_sent(&e)),
-            Ok(r) => {
-                let resp = read(ctx, service, r).await?;
-                let repeat = resp.status.is_server_error() && retry == Retry::Safe && !settled(&resp);
-                (Ok(resp), repeat)
-            }
+            Ok(r) => match read(ctx, service, r).await {
+                Ok(resp) => {
+                    let repeat = resp.status.is_server_error() && retry == Retry::Safe && !settled(&resp);
+                    (Ok(resp), repeat)
+                }
+                // Mitten in der Antwort abgerissen: wie ein Verbindungsfehler.
+                Err(e @ AuthError::NetworkOffline { .. }) => (Err(e), retry == Retry::Safe),
+                Err(e) => return Err(e),
+            },
         };
         if !repeat || attempt >= MAX_RETRIES {
             return answer;
