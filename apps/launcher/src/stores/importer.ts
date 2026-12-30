@@ -9,6 +9,8 @@ interface ImporterState {
   cancelling: boolean;
   progress: ImportProgress | null;
   result: ImportResult | null;
+  /** The game files for everything in `result` were loaded. */
+  filesReady: boolean;
   error: unknown;
   start: (ids: string[], link: boolean) => Promise<void>;
   cancel: () => void;
@@ -21,6 +23,7 @@ export const useImporter = create<ImporterState>()((set, get) => ({
   cancelling: false,
   progress: null,
   result: null,
+  filesReady: false,
   error: null,
   start: async (ids, link) => {
     if (get().running) return;
@@ -36,5 +39,5 @@ export const useImporter = create<ImporterState>()((set, get) => ({
     cancelImport().catch(() => set({ cancelling: false }));
   },
   onProgress: (progress) => set({ running: true, progress, result: null, error: null }),
-  onFinished: (result) => set({ running: false, cancelling: false, progress: null, result }),
+  onFinished: (result) => set({ running: false, cancelling: false, progress: null, result, filesReady: false }),
 }));

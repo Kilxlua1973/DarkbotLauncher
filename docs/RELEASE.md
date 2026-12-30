@@ -23,10 +23,9 @@ So richtest du einen neuen Rechner ein:
    ```
 2. Auf GitHub: Repo → **Settings → Deploy keys → Add deploy key**. Bei Key die angezeigte Zeile (`ssh-ed25519 …`)
    einfügen, **Allow write access** ankreuzen, **Add key**.
-3. Im Projektordner eintragen, dass git genau diesen Schlüssel nimmt:
+3. Projekt holen. git merkt sich dabei, dass es für dieses Repo genau diesen Schlüssel nimmt:
    ```bash
-   git config core.sshCommand "ssh -F none -i ~/.ssh/darkbotlauncher -o IdentitiesOnly=yes"
-   git remote add origin git@github.com:Kilxlua1973/DarkbotLauncher.git
+   git clone -c core.sshCommand="ssh -F none -i ~/.ssh/darkbotlauncher -o IdentitiesOnly=yes" git@github.com:Kilxlua1973/DarkbotLauncher.git ~/DarkbotLauncher
    ```
 
 Bei der ersten Verbindung fragt ssh, ob der Server stimmt. Steht dort
@@ -43,7 +42,9 @@ git merge --ff-only auftrag/NAME
 git push
 ```
 
-Danach läuft unter **Actions** automatisch „CI“ (alle Tests). Grün = alles gut.
+Danach läuft unter **Actions** automatisch „CI“: alle Tests unter Linux, dazu ein Probebau für Windows und macOS. Grün
+heißt, dass man darauf aufbauen kann. Scheitert ein Test nur unter Windows oder macOS, bleibt es trotzdem grün: Das steht
+als Warnung („Annotations“) auf der Übersichtsseite des Laufs. Dort nachsehen, vor jeder neuen Version auf jeden Fall.
 
 ### 3. Update-Schlüssel erzeugen (damit sich der Launcher selbst aktualisiert)
 
@@ -120,10 +121,12 @@ macOS: Ohne Apple-Entwicklerkonto (99 $/Jahr) blockt der Mac die App beim ersten
 Version und CHANGELOG sind schon eingetragen, `bump` ist dafür nicht nötig.
 
 1. Update-Schlüssel anlegen (Abschnitt 3 oben). Ohne ihn kann sich genau diese Version nie selbst aktualisieren.
-2. Unter **Actions** muss „CI“ grün sein. Dann den Tag setzen und hochladen:
+2. Unter **Actions** muss „CI“ grün sein. Dann den Tag setzen und hochladen. `origin/main` ist genau der Stand, den GitHub
+   geprüft hat, egal welcher Zweig gerade offen ist:
    ```bash
    cd ~/DarkbotLauncher
-   git tag v0.1.0
+   git fetch origin
+   git tag v0.1.0 origin/main
    git push origin v0.1.0
    ```
 3. Weiter bei „Jede neue Version“ ab Schritt 3. Windows warnt beim Testen: **Weitere Informationen → Trotzdem ausführen**.
@@ -195,7 +198,7 @@ Besuchers. Das gehört in die Datenschutzerklärung deiner Webseite.
   Hochladen auf. Gebaut wird dabei nichts Lauffähiges.
 - Ein echtes Linux-Paket ohne GitHub:
   ```bash
-  PKG_CONFIG=$PWD/scripts/dev/pkg-config PATH=$PWD/scripts/dev:$PATH corepack pnpm@9.15.4 --filter launcher tauri build --bundles deb
+  PKG_CONFIG=$PWD/scripts/dev/pkg-config PATH=$PWD/scripts/dev:$HOME/.cargo/bin:$PATH corepack pnpm@9.15.4 --filter launcher tauri build --bundles deb
   ```
   `scripts/dev` ersetzt `pkg-config` und `pnpm`, falls sie auf dem Rechner fehlen.
 - GitHub baut mit genau einer Rust-Version (`toolchain: 1.101.0` in beiden Workflows), weil neue Versionen oft neue

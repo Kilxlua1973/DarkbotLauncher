@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instance } from '../lib/instance';
+import { useGame } from '../stores/game';
 import { useSettings } from '../stores/settings';
 import { InstanceSettings } from './InstanceSettings';
 import { groupInstances } from './InstanceList';
@@ -187,13 +188,50 @@ describe('InstanceSettings', () => {
     expect(api.updateInstance).toHaveBeenCalledWith('i1', { name: 'Survival!' });
   });
 
-  it('export asks for a file, then reports where it went', async () => {
-    dialog.save.mockResolvedValue('/home/u/survival.zip');
-    api.exportInstance.mockResolvedValue('/home/u/survival.zip');
+  it('export asks for a file, then reports where it went and what is not in there', async () => {
+    dialog.save.mockResolvedValue('/home/u/survival');
+    let done: (zip: { path: string; links: string[] }) => void = () => {};
+    api.exportInstance.mockReturnValue(new Promise((r) => (done = r)));
     renderIt();
-    await userEvent.click(await screen.findByRole('button', { name: 'Exportieren' }));
-    expect(api.exportInstance).toHaveBeenCalledWith('i1', '/home/u/survival.zip');
-    expect(await screen.findByText('Exportiert nach /home/u/survival.zip')).toBeInTheDocument();
+    const button = await screen.findByRole('button', { name: 'Exportieren' });
+    await userEvent.click(button);
+    expect(api.exportInstance).toHaveBeenCalledWith('i1', '/home/u/survival');
+    // It can take minutes: told, and not begun a second time.
+    expect(screen.getByRole('status')).toHaveTextContent('Dateien werden kopiert … Lass den Launcher offen.');
+    const locked = () => ['Exportieren', 'Duplizieren'].map((name) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled);
+    expect(locked()).toEqual([true, true]);
+    // Saving meanwhile is fine and changes nothing about that.
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
+    expect(screen.getByText(/^Dateien werden kopiert/)).toBeInTheDocument();
+    expect(locked()).toEqual([true, true]);
+    await act(async () => done({ path: '/home/u/survival.zip', links: ['saves'] }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /^Exportiert nach \/home\/u\/survival\.zip „Survival“: Nur verknüpft und darum nicht mitkopiert: saves$/,
+    );
+    expect(button).toBeEnabled();
+  });
+
+  it('a failed copy ends the note and shows the reason', async () => {
+    api.duplicateInstance.mockRejectedValue({ code: 'INSTANCE_BUSY', message: 'x' });
+    renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplizieren' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Von dieser Instanz wird gerade eine Kopie gemacht');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Duplizieren' })).toBeEnabled();
+  });
+
+  it('after saving, errors about the old settings are gone', async () => {
+    const error = { code: 'INSTANCE_LINK_MISSING', message: 'x' };
+    useGame.getState().onStartFailed('i1', error);
+    api.openInstanceFolder.mockRejectedValue(error);
+    renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ordner öffnen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Der verknüpfte Ordner ist nicht da.');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(useGame.getState().slots.i1?.error).toBeNull();
   });
 
   it('duplicating tells about links that are missing in the copy', async () => {
@@ -221,6 +259,7 @@ describe('InstanceSettings', () => {
     renderIt();
     await userEvent.click(await screen.findByRole('button', { name: 'Exportieren' }));
     expect(api.exportInstance).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });
 

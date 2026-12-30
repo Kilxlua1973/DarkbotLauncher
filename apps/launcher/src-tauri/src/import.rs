@@ -37,13 +37,15 @@ impl ImportState {
     }
 }
 
-/// Is an import running? (Then no update is installed and the launcher does not quit by itself.)
+/// Is an import or another copy running? (Then no update is installed and the launcher does not
+/// quit by itself.)
 pub fn is_running(app: &AppHandle) -> bool {
     app.try_state::<ImportState>().is_some_and(|s| s.is_busy())
+        || app.try_state::<GameState>().is_some_and(|g| g.any_copying())
 }
 
 pub fn busy_error() -> CommandError {
-    CommandError { code: "IMPORT_RUNNING", message: "Gerade läuft ein Import.".into() }
+    CommandError { code: "IMPORT_RUNNING", message: "Gerade läuft ein Import oder eine Kopie.".into() }
 }
 
 #[derive(Serialize)]
@@ -248,6 +250,12 @@ pub async fn import_cancel(state: State<'_, ImportState>) -> Result<(), CommandE
 fn link_all(store: &InstanceStore, chosen: &[Found], system_mb: u64) -> ImportResult {
     let mut out = ImportResult::default();
     for f in chosen {
+        // It would come as plain Minecraft, although something is missing. In a copy that shows; in
+        // the original it would remove everything it does not know from the worlds, for good.
+        if f.hints.iter().any(|h| matches!(h, Hint::LoaderUnknown | Hint::GameModified)) {
+            out.failed.push(Failed { name: f.name.clone(), code: "IMPORT_COPY_ONLY", path: None });
+            continue;
+        }
         let inst = f.instance(game::now(), recommended(f, system_mb));
         match store.link_in(&inst, &f.game_dir) {
             Ok(()) => out.imported.push(Imported::new(inst, &[])),
@@ -419,6 +427,21 @@ mod tests {
             (store.game_dir(&last), last.memory),
             (found[2].game_dir.clone(), Memory::recommended(16 * 1024, 1))
         );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn what_comes_incomplete_is_only_copied() {
+        let (store, mut found, home) = setup("copyonly");
+        found[0].hints = vec![Hint::SharedFolder];
+        found[1].hints = vec![Hint::LoaderUnknown];
+        found[2].hints = vec![Hint::GameModified];
+        let r = link_all(&store, &found, 0);
+        let failed: Vec<_> = r.failed.iter().map(|f| (f.name.as_str(), f.code)).collect();
+        assert_eq!(failed, [("Zwei", "IMPORT_COPY_ONLY"), ("Drei", "IMPORT_COPY_ONLY")]);
+        assert_eq!(names(&store), ["Eins"]);
+        let r = copy_all(&store, &found, None, 0, &AtomicBool::new(false), &mut |_| {});
+        assert!(r.failed.is_empty() && r.imported.len() == 3);
         std::fs::remove_dir_all(&home).unwrap();
     }
 

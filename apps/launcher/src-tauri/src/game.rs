@@ -1,9 +1,9 @@
 //! Tauri commands for instances and the game start. Logic lives in `dbl-instances` and
 //! `dbl-launch`; here is only wiring: state, events, no token ever leaves Rust.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,13 +32,33 @@ pub const LOG_EVENT: &str = "game-log";
 pub const STATUS_EVENT: &str = "game-status";
 pub const EXITED_EVENT: &str = "game-exited";
 pub const INSTANCES_EVENT: &str = "instances-changed";
+/// There is something for [`game_failed_start`].
+pub const START_FAILED_EVENT: &str = "game-start-failed";
 
 pub struct GameState {
     dirs: DataDirs,
     store: InstanceStore,
     /// Running (or starting) games: instance → stop switch.
     running: Mutex<HashMap<Uuid, Cancel>>,
+    /// Instances that are being duplicated or exported. Whoever needs both locks `running` first.
+    copying: Mutex<HashSet<Uuid>>,
+    /// The last start from the tray or a shortcut that failed, until the window has asked for it.
+    failed_start: Mutex<Option<FailedStart>>,
     mclogs: Result<Arc<McLogs>, String>,
+}
+
+/// As long as this lives, the instance is being copied: the game would change the files meanwhile.
+struct Copying<'a> {
+    state: &'a GameState,
+    id: Uuid,
+}
+
+impl Drop for Copying<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.state.copying.lock() {
+            c.remove(&self.id);
+        }
+    }
 }
 
 impl GameState {
@@ -47,6 +67,8 @@ impl GameState {
             store: InstanceStore::new(dirs.clone()),
             dirs,
             running: Mutex::new(HashMap::new()),
+            copying: Mutex::new(HashSet::new()),
+            failed_start: Mutex::new(None),
             mclogs: McLogs::new().map(Arc::new).map_err(|e| e.to_string()),
         }
     }
@@ -75,6 +97,48 @@ impl GameState {
 
     fn is_running(&self, id: &Uuid) -> bool {
         self.running.lock().map(|r| r.contains_key(id)).unwrap_or(false)
+    }
+
+    pub fn any_copying(&self) -> bool {
+        self.copying.lock().map(|c| !c.is_empty()).unwrap_or(false)
+    }
+
+    /// Is the instance neither played nor copied right now?
+    fn check_free(&self, id: &Uuid) -> Result<(), CommandError> {
+        if self.is_running(id) {
+            return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
+        }
+        if self.copying.lock().is_ok_and(|c| c.contains(id)) {
+            return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
+        }
+        Ok(())
+    }
+
+    /// Marks the instance as played, unless it is busy already.
+    fn begin(&self, id: Uuid, cancel: Cancel) -> Result<(), CommandError> {
+        let mut running = self.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
+        if running.contains_key(&id) {
+            return Err(err("GAME_RUNNING", "Diese Instanz läuft schon."));
+        }
+        if self.copying.lock().is_ok_and(|c| c.contains(&id)) {
+            return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
+        }
+        running.insert(id, cancel);
+        Ok(())
+    }
+
+    /// Marks the instance as being copied until the result is dropped.
+    fn begin_copy(&self, id: Uuid) -> Result<Copying<'_>, CommandError> {
+        let running = self.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
+        if running.contains_key(&id) {
+            return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
+        }
+        let new = self.copying.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?.insert(id);
+        if new {
+            Ok(Copying { state: self, id })
+        } else {
+            Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."))
+        }
     }
 
     fn finish(&self, id: &Uuid) {
@@ -127,6 +191,8 @@ pub struct InstanceView {
     group: Option<String>,
     last_played_at: Option<i64>,
     playtime_secs: u64,
+    /// Uses the game folder of another launcher.
+    linked: bool,
     running: bool,
 }
 
@@ -155,6 +221,7 @@ impl InstanceView {
             group: i.group.clone(),
             last_played_at: i.last_played_at,
             playtime_secs: i.playtime_secs,
+            linked: i.linked_game_dir.is_some(),
             running,
         }
     }
@@ -208,13 +275,11 @@ pub async fn instance_create(
     Ok(InstanceView::new(&inst, false))
 }
 
-/// Moves the instance to `backups/deleted/` (not while it is running).
+/// Moves the instance to `backups/deleted/` (not while it is running or being copied).
 #[tauri::command]
 pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
     let id = parse_id(&id)?;
-    if state.is_running(&id) {
-        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
-    }
+    state.check_free(&id)?;
     let store = state.store.clone();
     tokio::task::spawn_blocking(move || store.delete(&id, now()))
         .await
@@ -270,13 +335,7 @@ pub async fn start(app: AppHandle, id: Uuid) -> Result<(), CommandError> {
     let downloads = app.try_state::<DownloadsState>().ok_or_else(not_ready)?;
     let cancel = Cancel::default();
     log::info!("Start der Instanz {id}");
-    {
-        let mut running = state.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
-        if running.contains_key(&id) {
-            return Err(err("GAME_RUNNING", "Diese Instanz läuft schon."));
-        }
-        running.insert(id, cancel.clone());
-    }
+    state.begin(id, cancel.clone())?;
     match prepare_launch(&app, &state, &accounts, &downloads, id, &cancel).await {
         Ok(run) => {
             crate::shell::on_game_started(&app, run.behavior);
@@ -306,6 +365,35 @@ pub async fn start(app: AppHandle, id: Uuid) -> Result<(), CommandError> {
     }
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedStart {
+    instance_id: String,
+    error: CommandError,
+}
+
+/// Keeps the error of a start from the tray or a shortcut for the window. With a shortcut the
+/// start can fail before the window has even loaded; an event alone would get lost.
+pub fn tell_failed_start(app: &AppHandle, id: Uuid, error: CommandError) {
+    // Stopped by the player, or the game is there already: opening the window is enough.
+    if matches!(error.code, "cancelled" | "GAME_RUNNING") {
+        return;
+    }
+    if let Some(state) = app.try_state::<GameState>() {
+        if let Ok(mut slot) = state.failed_start.lock() {
+            *slot = Some(FailedStart { instance_id: id.to_string(), error });
+        }
+    }
+    let _ = app.emit(START_FAILED_EVENT, ());
+}
+
+/// The start from the tray or a shortcut that failed, given out once. The window asks when it has
+/// loaded and at every [`START_FAILED_EVENT`].
+#[tauri::command]
+pub async fn game_failed_start(state: State<'_, GameState>) -> Result<Option<FailedStart>, CommandError> {
+    Ok(state.failed_start.lock().ok().and_then(|mut slot| slot.take()))
+}
+
 fn emit_status(app: &AppHandle, id: &Uuid, status: &'static str, offline: bool) {
     let _ = app.emit(STATUS_EVENT, StatusEvent { instance_id: id.to_string(), status, offline });
 }
@@ -321,8 +409,13 @@ async fn prepare_launch(
     emit_status(app, &id, "preparing", false);
     // No install at the same time (same version or Java folder); held until the game starts.
     let store = state.store.clone();
-    let inst =
-        tokio::task::spawn_blocking(move || store.load(&id)).await.map_err(|e| err("INSTANCE_IO", e.to_string()))??;
+    let (inst, game_dir) = tokio::task::spawn_blocking(move || -> Result<_, InstanceError> {
+        let inst = store.load(&id)?;
+        let dir = store.open_game_dir(&inst)?;
+        Ok((inst, dir))
+    })
+    .await
+    .map_err(blocking_err)??;
     // Vanilla: the Minecraft version; Fabric/Quilt: their profile merged with it.
     let version_id = Target::of(&inst)?.version_id();
     let dirs = state.dirs.clone();
@@ -398,11 +491,9 @@ async fn prepare_launch(
     let auth = dbl_auth::launch::LaunchAuth::from_session(&session, &client_id);
     let masker = auth.masker();
 
-    let game_dir = state.store.game_dir(&inst);
     let natives_dir = state.store.natives_dir(&inst.id);
     let (v, d, o, g, n) = (version.clone(), dirs.clone(), os.clone(), game_dir.clone(), natives_dir.clone());
     let game_assets = tokio::task::spawn_blocking(move || -> Result<PathBuf, LaunchError> {
-        std::fs::create_dir_all(&g).map_err(|e| LaunchError::Io(e.to_string()))?;
         natives::unpack_all(&args::native_jars(&v, &d, &o)?, &n)?;
         prepare::game_assets(&v, &d, &g)
     })
@@ -637,9 +728,7 @@ pub async fn instance_duplicate(
     id: String,
 ) -> Result<Duplicated, CommandError> {
     let id = parse_id(&id)?;
-    if state.is_running(&id) {
-        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
-    }
+    let _copying = state.begin_copy(id)?;
     let store = state.store.clone();
     let (inst, copied) =
         tokio::task::spawn_blocking(move || store.duplicate(&id, now())).await.map_err(blocking_err)??;
@@ -648,21 +737,47 @@ pub async fn instance_duplicate(
     Ok(Duplicated { name: inst.name, links: copied.links.iter().map(|l| crate::import::display(l)).collect() })
 }
 
+/// The dialog does not add `.zip` on every system. With it the file has another name than the one
+/// the dialog asked about, so nothing that is there already may be replaced.
+fn zip_path(picked: &Path) -> PathBuf {
+    if picked.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        return picked.to_path_buf();
+    }
+    let mut n = 1;
+    loop {
+        let mut name = picked.file_name().unwrap_or_default().to_os_string();
+        name.push(if n == 1 { ".zip".to_string() } else { format!(" ({n}).zip") });
+        let path = picked.with_file_name(name);
+        if !path.exists() {
+            return path;
+        }
+        n += 1;
+    }
+}
+
+#[derive(Serialize)]
+pub struct Exported {
+    path: String,
+    /// Links in the game folder; what is behind them is not in the zip.
+    links: Vec<String>,
+}
+
 /// Exports to the path the user picked in the save dialog (always `.zip`).
 #[tauri::command]
-pub async fn instance_export(state: State<'_, GameState>, id: String, path: String) -> Result<String, CommandError> {
+pub async fn instance_export(state: State<'_, GameState>, id: String, path: String) -> Result<Exported, CommandError> {
     let id = parse_id(&id)?;
-    if state.is_running(&id) {
-        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
-    }
-    let mut dest = PathBuf::from(path);
-    if dest.extension().is_none_or(|e| !e.eq_ignore_ascii_case("zip")) {
-        dest.set_extension("zip");
-    }
+    let _copying = state.begin_copy(id)?;
     let store = state.store.clone();
-    let d = dest.clone();
-    tokio::task::spawn_blocking(move || store.export(&id, &d)).await.map_err(blocking_err)??;
-    Ok(dest.display().to_string())
+    let (dest, links) = tokio::task::spawn_blocking(move || {
+        let dest = zip_path(Path::new(&path));
+        store.export(&id, &dest).map(|links| (dest, links))
+    })
+    .await
+    .map_err(blocking_err)??;
+    Ok(Exported {
+        path: crate::import::display(&dest),
+        links: links.iter().map(|l| crate::import::display(l)).collect(),
+    })
 }
 
 /// Imports a zip the user picked as a new instance.
@@ -686,8 +801,7 @@ pub async fn instance_import(
 pub async fn instance_open_folder(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
     let id = parse_id(&id)?;
     let inst = state.store.load(&id)?;
-    let dir = state.store.game_dir(&inst);
-    std::fs::create_dir_all(&dir).map_err(|e| err("INSTANCE_IO", e.to_string()))?;
+    let dir = state.store.open_game_dir(&inst)?;
     app.opener()
         .open_path(dir.display().to_string(), None::<&str>)
         .map_err(|e| err("BROWSER_OPEN_FAILED", e.to_string()))
@@ -717,4 +831,52 @@ pub fn total_memory_mb() -> u64 {
 pub async fn system_memory() -> Result<SystemMemory, CommandError> {
     let total_mb = tokio::task::spawn_blocking(total_memory_mb).await.map_err(blocking_err)?;
     Ok(SystemMemory { total_mb, recommended: (total_mb > 0).then(|| Memory::recommended(total_mb, 0)) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn played_or_copied_but_never_both() {
+        let home = std::env::temp_dir().join(format!("dbl-app-game-{}", std::process::id()));
+        let state = GameState::new(DataDirs::in_home(&home));
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let code = |r: Result<(), CommandError>| r.err().map(|e| e.code);
+
+        let copy = state.begin_copy(a).unwrap();
+        assert_eq!(code(state.begin(a, Cancel::default())), Some("INSTANCE_BUSY"));
+        assert_eq!(code(state.begin_copy(a).map(|_| ())), Some("INSTANCE_BUSY"), "one copy at a time");
+        assert_eq!(code(state.check_free(&a)), Some("INSTANCE_BUSY"));
+        assert!(state.any_copying() && !state.any_running());
+        // Another instance is not affected.
+        assert_eq!(code(state.begin(b, Cancel::default())), None);
+        assert_eq!(code(state.begin_copy(b).map(|_| ())), Some("GAME_RUNNING"));
+        assert_eq!(code(state.begin(b, Cancel::default())), Some("GAME_RUNNING"));
+        assert_eq!(code(state.check_free(&b)), Some("GAME_RUNNING"));
+
+        drop(copy);
+        assert!(!state.any_copying());
+        assert_eq!(code(state.begin(a, Cancel::default())), None);
+        state.finish(&a);
+        assert_eq!(code(state.check_free(&a)), None);
+    }
+
+    #[test]
+    fn a_zip_never_replaces_another_one_unasked() {
+        let dir = std::env::temp_dir().join(format!("dbl-app-zip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The dialog asked about exactly this name.
+        std::fs::write(dir.join("a.ZIP"), "").unwrap();
+        assert_eq!(zip_path(&dir.join("a.ZIP")), dir.join("a.ZIP"));
+        // "1.20" is not an ending: "Backup 1.20" and "Backup 1.21" are two files.
+        let picked = dir.join("Backup 1.20");
+        for want in ["Backup 1.20.zip", "Backup 1.20 (2).zip", "Backup 1.20 (3).zip"] {
+            assert_eq!(zip_path(&picked), dir.join(want));
+            std::fs::write(dir.join(want), "").unwrap();
+        }
+        assert_eq!(zip_path(&dir.join("Backup 1.21")), dir.join("Backup 1.21.zip"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

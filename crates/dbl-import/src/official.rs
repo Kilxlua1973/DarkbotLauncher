@@ -82,7 +82,7 @@ fn launcher_file(name: &str) -> bool {
             | "webcache2"
             | "clientid.txt"
             | "treatment_tags.json"
-    ) || name.starts_with("launcher_")
+    ) || ["launcher_", "tlauncher"].iter().any(|w| name.starts_with(w))
 }
 
 /// `-Xmx4G` → 4096 (MB)

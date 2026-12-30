@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { de } from '../i18n/de';
@@ -45,7 +45,7 @@ function renderIt(instances: InstanceView[] = []) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useImporter.setState({ running: false, cancelling: false, progress: null, result: null, error: null });
+  useImporter.setState({ running: false, cancelling: false, progress: null, result: null, filesReady: false, error: null });
   useDownloads.setState({ running: false, version: null, progress: null, result: null, error: null, cancelled: false });
   api.runImport.mockResolvedValue(undefined);
   api.cancelImport.mockResolvedValue(undefined);
@@ -148,6 +148,18 @@ describe('ImportLaunchers', () => {
     await act(async () => ends[2]!(true));
     await act(async () => ends[3]!(true));
     expect(load()).toBeNull();
+    // Also after a change of the page; the next import asks again.
+    cleanup();
+    renderIt();
+    expect(screen.getByText('3 importiert: A, Technik, B')).toBeInTheDocument();
+    expect(load()).toBeNull();
+    act(() => useImporter.getState().onFinished(result({ imported: [taken('C')] })));
+    expect(load()).toBeInTheDocument();
+    // One more import is done before the files of this one: its files are still missing.
+    await userEvent.click(load()!);
+    act(() => useImporter.getState().onFinished(result({ imported: [taken('D')] })));
+    await act(async () => ends[4]!(true));
+    expect(load()).toBeInTheDocument();
   });
 
   it('stops loading when it is cancelled or there is no network', async () => {
@@ -159,6 +171,23 @@ describe('ImportLaunchers', () => {
       expect(versions.installInstance).toHaveBeenCalledTimes(1);
     }
     expect(useDownloads.getState()).toMatchObject({ version: 'A', error: { code: 'network' } });
+
+    // "Cancel" just when the first one was finished: the next one does not begin.
+    versions.cancelInstall.mockResolvedValue(undefined);
+    versions.installInstance.mockReset().mockImplementation(async () => {
+      useDownloads.getState().cancel();
+      return {};
+    });
+    expect(await startInstances(list)).toBe(false);
+    expect(versions.installInstance).toHaveBeenCalledTimes(1);
+    expect(useDownloads.getState()).toMatchObject({ running: false, cancelled: true, result: null, error: null });
+  });
+
+  it('an instance that was deleted meanwhile needs no files', async () => {
+    versions.installInstance.mockRejectedValueOnce({ code: 'INSTANCE_NOT_FOUND', message: 'x' }).mockResolvedValue({});
+    expect(await useDownloads.getState().startInstances([taken('A'), taken('B')])).toBe(true);
+    expect(versions.installInstance.mock.calls).toEqual([['neu-A'], ['neu-B']]);
+    expect(useDownloads.getState().error).toBeNull();
   });
 
   it('does not count or offer what is no longer in the list', async () => {

@@ -11,7 +11,7 @@ import { Settings } from './pages/Settings';
 import { listenAuthEvents } from './lib/accounts';
 import { listenImportEvents } from './lib/importer';
 import { onFinished, onProgress } from './lib/versions';
-import { INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
+import { failedStart, INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
 import { useGame } from './stores/game';
 import { startSettingsSync } from './stores/settingsSync';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -69,6 +69,17 @@ function useDownloadEvents() {
   }, [setProgress, finished, qc]);
 }
 
+/** A start from the tray or a shortcut failed: open the page that tells why and can help. */
+function showFailedStart() {
+  failedStart()
+    .then((f) => {
+      if (!f) return;
+      useGame.getState().onStartFailed(f.instanceId, f.error);
+      useNav.getState().go('instances');
+    })
+    .catch(() => undefined);
+}
+
 /** Game events from Rust (log, status, end), once for the whole app. */
 function useGameEvents() {
   const qc = useQueryClient();
@@ -81,6 +92,7 @@ function useGameEvents() {
       log: (e) => alive && g().onLog(e.instanceId, e.lines),
       status: (e) => alive && g().onStatus(e.instanceId, e.status, e.offline),
       exited: (e) => alive && g().onExited(e),
+      startFailed: showFailedStart,
       instancesChanged: () => void qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
     }).then((fn) => {
       if (alive) stop = fn;
@@ -90,6 +102,8 @@ function useGameEvents() {
       runningGames()
         .then((ids) => alive && g().markRunning(ids))
         .catch(() => undefined);
+      // Started by a shortcut, that can have failed before this page was there.
+      showFailedStart();
     });
     return () => {
       alive = false;

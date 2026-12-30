@@ -561,6 +561,7 @@ fn official_launcher() {
     for (path, out) in [
         ("launcher_accounts.json", true),
         ("launcher_msa_credentials.bin", true),
+        ("TlauncherProfiles.json", true),
         ("assets/objects/aa/x", true),
         ("versions/1.20.1/1.20.1.jar", true),
         ("saves/Welt/level.dat", false),

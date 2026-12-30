@@ -29,7 +29,13 @@ Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Lau
 - **Verknüpfen**: Die Instanz benutzt den Spielordner des anderen Launchers. Das braucht keinen Platz und geht sofort.
   Welten, Mods und Einstellungen sind dann in beiden Launchern dieselben, jede Änderung auch. Löschen hier lässt den Ordner
   in Ruhe. Löscht ihn der andere Launcher, sind die Welten auch hier weg. Der Ordner steht in den Einstellungen der Instanz
-  als „Externer .minecraft-Ordner“ und lässt sich dort wieder lösen.
+  unter „Erweitert“ als „Externer .minecraft-Ordner“ und lässt sich dort wieder lösen. In der Liste steht „verknüpft“.
+
+Ist der verknüpfte Ordner nicht da (umbenannt, verschoben, Laufwerk nicht angeschlossen), startet die Instanz nicht und
+sagt das. Neu angelegt wird er nie: In einem leeren Ordner sähe es aus, als wären alle Welten weg.
+
+Nur kopieren lässt sich, was ohne einen Teil von sich ankommt: Modloader nicht erkannt oder Jar-Mods. Das normale Minecraft
+wirft beim Speichern alles aus der Welt, was es nicht kennt. Bei einer Kopie bleibt das Original heil.
 
 Beides geht nicht mit einem Ordner, in dem auch die Daten dieses Launchers liegen (zum Beispiel dem Benutzerordner):
 Kopiert käme alles mit, was man hat. Abhilfe: dem Profil im anderen Launcher einen eigenen Spielordner geben und `saves`
@@ -73,12 +79,14 @@ brauchen mehrere GB. Sonst lädt „Installieren / Reparieren“ sie beim ersten
 2. Kopieren, eine nach der anderen. Klappt eine nicht (Datei geöffnet, kein Zugriff), geht es mit der nächsten weiter.
 3. `instance.json` kommt zuletzt. So steht nie eine halbe Instanz in der Liste.
 
-Abbrechen geht jederzeit, auch mitten in einer großen Datei (über 16 MB wird in Stücken kopiert, außer auf dem Mac: Dort
-teilt sich die Kopie die Daten mit dem Original und ist sofort fertig). Fertige Instanzen bleiben, die angefangene wird
+Abbrechen geht jederzeit, auch mitten in einer großen Datei (über 16 MB wird in Stücken kopiert). Auf dem Mac wird jede
+Datei am Stück kopiert: Auf demselben Laufwerk teilt sich die Kopie die Daten mit dem Original und ist sofort fertig, von
+einem anderen Laufwerk endet das Abbrechen erst mit der laufenden Datei. Fertige Instanzen bleiben, die angefangene wird
 entfernt. Der Import läuft weiter, wenn man die Seite wechselt; Fortschritt und Ergebnis sind danach wieder da.
 
 Wird der Launcher mittendrin beendet, räumt er beim nächsten Start auf. Er erkennt seine angefangenen Kopien an der Datei
-`.unfinished`; einen Ordner ohne diese Datei löscht er nie, auch wenn die `instance.json` fehlt. Beim Aufräumen kommt sie
+`.unfinished`; einen Ordner ohne diese Datei löscht er nie, auch wenn die `instance.json` fehlt. Ist die Instanz fertig und
+nur diese Datei übrig geblieben, entfernt er sie, damit das auch später für ihre Welten gilt. Beim Aufräumen kommt sie
 als Letztes weg: Wird auch das unterbrochen, geht es beim nächsten Mal weiter. Solange eine Kopie läuft, ist die Datei
 gesperrt: So räumt auch ein zweiter Launcher sie nicht weg.
 

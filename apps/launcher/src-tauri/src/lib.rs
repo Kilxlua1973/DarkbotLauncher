@@ -155,6 +155,7 @@ pub fn run() {
             game::game_launch,
             game::game_stop,
             game::game_running,
+            game::game_failed_start,
             game::game_log_upload,
             game::game_log_open,
             settings::settings_get,

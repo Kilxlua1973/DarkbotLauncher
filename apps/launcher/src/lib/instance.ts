@@ -35,7 +35,8 @@ export const getInstance = (id: string) => invoke<Instance>('instance_get', { id
 export const updateInstance = (id: string, patch: Partial<Instance>) => invoke<Instance>('instance_update', { id, patch });
 /** `links`: linked folders in the instance that were not copied. */
 export const duplicateInstance = (id: string) => invoke<{ name: string; links: string[] }>('instance_duplicate', { id });
-export const exportInstance = (id: string, path: string) => invoke<string>('instance_export', { id, path });
+/** `path`: where it really is (with `.zip`). `links`: linked folders that are not in the zip. */
+export const exportInstance = (id: string, path: string) => invoke<{ path: string; links: string[] }>('instance_export', { id, path });
 export const importInstance = (path: string) => invoke<InstanceView>('instance_import', { path });
 export const openInstanceFolder = (id: string) => invoke<void>('instance_open_folder', { id });
 export const createShortcut = (id: string) => invoke<string>('instance_shortcut', { id });

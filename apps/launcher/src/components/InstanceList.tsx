@@ -1,10 +1,20 @@
 // Instances: create (version and mod loader are installed right away), play/stop, delete (to the trash).
 // Detailed settings (RAM, JVM arguments, account …) come with the instance module.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { activeAccount, isCommandError, listAccounts } from '../lib/accounts';
-import { canStart, createInstance, deleteInstance, INSTANCES_KEY, listInstances, LOADER_NAMES, type InstanceView, type LoaderKind } from '../lib/game';
+import {
+  canStart,
+  createInstance,
+  deleteInstance,
+  INSTANCES_KEY,
+  listInstances,
+  LOADER_NAMES,
+  REPAIRABLE,
+  type InstanceView,
+  type LoaderKind,
+} from '../lib/game';
 import { isTauri } from '../lib/tauri';
 import { defaultLoaderVersion, listLoaderVersions, listVersions } from '../lib/versions';
 import { useAuth } from '../stores/auth';
@@ -164,13 +174,18 @@ function Row({ inst }: { inst: InstanceView }) {
     mutationFn: () => deleteInstance(inst.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
   });
-  // Missing files, or a version file that is broken or does not belong there: installing the
-  // instance again (version, loader profile, Java) repairs all of them.
-  const notInstalled =
-    isCommandError(slot?.error) && ['LAUNCH_NOT_INSTALLED', 'LAUNCH_BAD_VERSION', 'LAUNCH_UNSAFE'].includes(slot.error.code);
+  const notInstalled = isCommandError(slot?.error) && REPAIRABLE.includes(slot.error.code);
+  // A start from the tray failed: its reason is in this row, maybe far down the page.
+  const box = useRef<HTMLLIElement>(null);
+  const reveal = game.reveal === inst.id;
+  useEffect(() => {
+    if (!reveal) return;
+    box.current?.scrollIntoView({ block: 'nearest' });
+    useGame.setState({ reveal: null });
+  }, [reveal]);
 
   return (
-    <li className="flex flex-col gap-2 rounded-dbl border border-border bg-bg p-4">
+    <li ref={box} className="flex flex-col gap-2 rounded-dbl border border-border bg-bg p-4">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => game.select(inst.id)} className="flex-1 text-left">
           <span className="block font-semibold text-text">
@@ -181,6 +196,7 @@ function Row({ inst }: { inst: InstanceView }) {
             {inst.minecraft}
             {inst.loader !== 'vanilla' && ` · ${LOADER_NAMES[inst.loader] ?? inst.loader} ${inst.loaderVersion ?? ''}`.trimEnd()}
             {inst.playtimeSecs > 0 && ` · ${t('instances.playtime', { hours: (inst.playtimeSecs / 3600).toFixed(1) })}`}
+            {inst.linked && ` · ${t('instances.linked')}`}
           </span>
         </button>
         {status === 'running' ? (
@@ -218,7 +234,10 @@ function Row({ inst }: { inst: InstanceView }) {
       {editing && status === 'idle' && <InstanceSettings id={inst.id} onClose={() => setEditing(false)} />}
       {confirmDelete && (
         <div className="flex flex-wrap items-center gap-3 text-sm" role="alertdialog" aria-label={t('instances.delete')}>
-          <span className="text-text">{t('instances.deleteConfirm', { name: inst.name })}</span>
+          <span className="text-text">
+            {t('instances.deleteConfirm', { name: inst.name })}
+            {inst.linked && ` ${t('instances.deleteLinked')}`}
+          </span>
           <button type="button" onClick={() => remove.mutate()} className="rounded-dbl bg-danger px-3 py-1 text-primary-text">
             {t('instances.deleteYes')}
           </button>
@@ -265,27 +284,43 @@ function ImportButton() {
   const qc = useQueryClient();
   const dl = useDownloads();
   const errText = useGameErrorText();
+  // A file is chosen: a large one takes a while.
+  const [reading, setReading] = useState(false);
   const m = useMutation({
     mutationFn: async () => {
       const p = await open({ multiple: false, directory: false, filters: [{ name: 'Zip', extensions: ['zip'] }] });
-      return typeof p === 'string' ? importInstance(p) : null;
+      if (typeof p !== 'string') return null;
+      setReading(true);
+      return importInstance(p);
     },
     onSuccess: async (inst) => {
       await qc.invalidateQueries({ queryKey: INSTANCES_KEY });
       // The zip only has the player's files; the game itself is loaded like for a new instance.
       if (inst && canStart(inst)) void dl.startInstance(inst.id, inst.name);
     },
+    onSettled: () => setReading(false),
   });
+  // Under the title and both buttons, whichever of them comes first here.
+  const line = 'order-last basis-full text-sm';
   return (
     <>
       <button type="button" disabled={m.isPending} onClick={() => m.mutate()} className="text-sm text-text-muted underline">
         {t('instances.import')}
       </button>
-      {m.data && <span className="text-sm text-success">{t('instances.imported', { name: m.data.name })}</span>}
+      {reading && (
+        <p role="status" className={`${line} text-text-muted`}>
+          {t('instanceSettings.copying')}
+        </p>
+      )}
+      {m.data && (
+        <p role="status" className={`${line} text-success`}>
+          {t('instances.imported', { name: m.data.name })}
+        </p>
+      )}
       {m.error != null && (
-        <span role="alert" className="text-sm text-danger">
+        <p role="alert" className={`${line} text-danger`}>
           {errText(m.error)}
-        </span>
+        </p>
       )}
     </>
   );

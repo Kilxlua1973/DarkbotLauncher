@@ -97,9 +97,12 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
 ## Tauri-Befehle und Ereignisse
 
 - Befehle: `instances_list`, `instance_create`, `instance_delete`, `game_launch`, `game_stop`, `game_running`,
-  `game_log_upload`, `game_log_open`.
+  `game_failed_start`, `game_log_upload`, `game_log_open`.
 - Ereignisse: `game-status` (`preparing`, `java`, `running`, mit `offline`), `game-log` (Zeilen-Bündel),
-  `game-exited` (Code, Dauer, beendet vom Nutzer, Befunde, Fehler), `instances-changed`.
+  `game-exited` (Code, Dauer, beendet vom Nutzer, Befunde, Fehler), `game-start-failed`, `instances-changed`.
+- Klappt ein Start aus dem Tray oder über eine Verknüpfung nicht, öffnet sich das Fenster bei dieser Instanz und nennt
+  den Grund. Bei einer Verknüpfung kann das passieren, bevor die Oberfläche geladen ist. Deshalb hebt Rust den Fehler auf,
+  bis sie danach fragt (`game_failed_start`).
 - Spielzeit und „zuletzt gespielt“ werden nach jedem Spiel gespeichert; die Liste ist danach sortiert.
 - Log-Dateien heißen `<zeit, 12 Stellen>-<nr>.log` (sortieren nach Zeit, zwei Starts in derselben Sekunde getrennt);
   hochgeladen werden höchstens die letzten 10 MB.
@@ -137,15 +140,17 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
 
 - Export: Zip mit `instance.json` und dem Spielordner unter `.minecraft/` (ohne Natives). Vorher wird alles Persönliche
   oder Ausführbare entfernt: verknüpfter Ordner, eigener Java-Pfad, Konto, Umgebungsvariablen, **alle** JVM-Argumente,
-  Pre-/Post-Launch, Quick Play, Herkunft. Nicht in den eigenen Instanz-/Spielordner speicherbar.
+  Pre-/Post-Launch, Quick Play, Herkunft. Nicht in den eigenen Instanz-/Spielordner speicherbar. Fehlt dem gewählten Namen
+  das `.zip`, wird es angehängt; eine Datei, die schon so heißt, bleibt (dann „… (2).zip“).
 - Aus dem Spielordner bleiben Logs, Absturzberichte (auch die von Java: dort steht das Zugangs-Token), die letzten
   Chat-Befehle, der Schlüssel zum Unterschreiben von Chat-Nachrichten und Dateien mit Anmeldungen draußen (`private()` in
   `dbl-instances`). Dazu gehören die Dateien anderer Launcher in einem verknüpften Ordner und die von Mods wie Essential
   oder In-Game Account Switcher. Wer so eine Datei bekommt, kann das Konto benutzen. Erkannt wird am Namen; ein
   unbekannter Mod kann trotzdem etwas unter `config/` ablegen.
-- Duplizieren kopiert alles, auch diese Dateien: Die Kopie bleibt ja auf demselben Computer. Verknüpfte Ordner in der
-  Instanz kommen nicht mit, die Meldung nennt sie. Ist der Spielordner selbst verknüpft, benutzen ihn danach beide; auch
-  das sagt die Meldung.
+- Duplizieren kopiert alles, auch diese Dateien: Die Kopie bleibt ja auf demselben Computer. Ist der Spielordner selbst
+  verknüpft, benutzen ihn danach beide; das sagt die Meldung.
+- Verknüpfte Ordner in der Instanz kommen beim Duplizieren und beim Export nicht mit, die Meldung nennt sie.
+- Solange eine Instanz dupliziert oder exportiert wird, startet sie nicht: Das Spiel würde die Dateien dabei ändern.
 - Import: dieselbe Bereinigung noch einmal (eine fremde Datei kann alles enthalten). JVM-Argumente werden komplett
   verworfen, weil Argumentdateien (`@datei`) oder `-XX:VMOptionsFile` jede Sperrliste umgehen. Grenzen: 200 000 Dateien,
   8 GB, je Datei höchstens 200-fach gepackt; Pfade nach außen und Verknüpfungen werden abgelehnt bzw. übersprungen;

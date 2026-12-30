@@ -43,6 +43,8 @@ pub enum InstanceError {
     Cancelled,
     #[error("Der Ordner mit den Spieldateien ist nicht da.")]
     SourceMissing,
+    #[error("Der verknüpfte Ordner „{}“ ist nicht da.", .0.display())]
+    LinkMissing(PathBuf),
     #[error("„{}“ geht nicht: {why}.", .path.display())]
     BadFolder { path: PathBuf, why: &'static str },
     #[error("Diese Zip-Datei geht nicht: {0}.")]
@@ -65,6 +67,7 @@ impl InstanceError {
             Self::Io(_) => "INSTANCE_IO",
             Self::Cancelled => "cancelled",
             Self::SourceMissing => "INSTANCE_SOURCE_MISSING",
+            Self::LinkMissing(_) => "INSTANCE_LINK_MISSING",
             Self::BadFolder { .. } => "INSTANCE_BAD_FOLDER",
             Self::BadZip(_) => "INSTANCE_BAD_ZIP",
             Self::ExportInside => "INSTANCE_EXPORT_INSIDE",
@@ -77,7 +80,9 @@ impl InstanceError {
     /// The file or folder it happened at.
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::InUse(path) | Self::Copy { path, .. } | Self::BadFolder { path, .. } => Some(path),
+            Self::LinkMissing(path) | Self::InUse(path) | Self::Copy { path, .. } | Self::BadFolder { path, .. } => {
+                Some(path)
+            }
             _ => None,
         }
     }
@@ -188,7 +193,7 @@ fn private(rel: &Path) -> bool {
                     | "minecraftinstance.json"
                     | "profile.json"
                     | "config.json"
-            ) || ["launcher_", "instance.json"].iter().any(|w| name.starts_with(w))
+            ) || ["launcher_", "tlauncher", "instance.json"].iter().any(|w| name.starts_with(w))
                 // Java's crash files and dumps hold the whole command line with the access token.
                 || ["hs_err_pid", "replay_pid", "java_pid"].iter().any(|w| name.starts_with(w))
                 || name.ends_with(".log")
@@ -220,6 +225,19 @@ impl InstanceStore {
     /// The game folder: a linked external `.minecraft` or the instance's own.
     pub fn game_dir(&self, inst: &Instance) -> PathBuf {
         inst.linked_game_dir.clone().unwrap_or_else(|| self.dir(&inst.id).join(".minecraft"))
+    }
+
+    /// The game folder, ready to use: the instance's own one is created if it is missing. A linked
+    /// one never is: it was moved or deleted, or its drive is not connected. An empty folder in
+    /// its place would look as if all worlds were gone.
+    pub fn open_game_dir(&self, inst: &Instance) -> InstanceResult<PathBuf> {
+        let dir = self.game_dir(inst);
+        if inst.linked_game_dir.is_none() {
+            std::fs::create_dir_all(&dir).map_err(|e| io(&e))?;
+        } else if !dir.is_dir() {
+            return Err(InstanceError::LinkMissing(dir));
+        }
+        Ok(dir)
     }
 
     pub fn natives_dir(&self, id: &Uuid) -> PathBuf {
@@ -449,11 +467,26 @@ impl InstanceStore {
     /// middle; for [`discard`]. A copy that is still running is not one of them.
     pub fn unfinished(&self) -> Vec<PathBuf> {
         let Ok(rd) = std::fs::read_dir(self.dirs.instances()) else { return Vec::new() };
-        let abandoned = |marker: PathBuf| {
-            std::fs::File::open(marker)
-                .is_ok_and(|f| !matches!(fs4::FileExt::try_lock(&f), Err(fs4::TryLockError::WouldBlock)))
-        };
-        rd.flatten().map(|e| e.path()).filter(|d| !d.join(FILE).exists() && abandoned(d.join(UNFINISHED))).collect()
+        let mut found = Vec::new();
+        for dir in rd.flatten().map(|e| e.path()) {
+            // The lock first: whoever still copies writes `instance.json` before letting go of it.
+            let Ok(marker) = std::fs::File::open(dir.join(UNFINISHED)) else { continue };
+            if matches!(fs4::FileExt::try_lock(&marker), Err(fs4::TryLockError::WouldBlock)) {
+                continue;
+            }
+            match dir.join(FILE).try_exists() {
+                Ok(false) => found.push(dir),
+                // Complete, only the marker was left over. It must not stay: should the
+                // `instance.json` ever get lost, all worlds would be taken for leftovers.
+                Ok(true) => {
+                    drop(marker);
+                    let _ = std::fs::remove_file(dir.join(UNFINISHED));
+                }
+                // Not readable right now says nothing about what is in there.
+                Err(_) => {}
+            }
+        }
+        found
     }
 
     /// A linked game folder must be a real folder of its own: not the root of a drive, not
@@ -476,11 +509,12 @@ impl InstanceStore {
 
     /// Zip with `instance.json` and the game folder under `.minecraft/`, both without anything
     /// personal (see [`strip_for_sharing`] and [`private`]), without natives. The zip may not be
-    /// saved inside the instance or game folder (it would pack itself).
-    pub fn export(&self, id: &Uuid, dest: &Path) -> InstanceResult<()> {
+    /// saved inside the instance or game folder (it would pack itself). Returns the links in the
+    /// game folder: they are not followed, so what is behind them is missing in the zip.
+    pub fn export(&self, id: &Uuid, dest: &Path) -> InstanceResult<Vec<PathBuf>> {
         use std::io::Write as _;
         let mut inst = self.load(id)?;
-        let game = self.game_dir(&inst);
+        let game = self.open_game_dir(&inst)?;
         strip_for_sharing(&mut inst);
         let dest_dir = dest.parent().and_then(|p| std::fs::canonicalize(p).ok());
         let inside = |d: &Path| {
@@ -497,6 +531,7 @@ impl InstanceStore {
         let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
         let opts = zip::write::SimpleFileOptions::default().large_file(true);
         let z = |e: zip::result::ZipError| InstanceError::Io(e.to_string());
+        let mut links = Vec::new();
         let run = (|| -> InstanceResult<()> {
             zip.start_file(FILE, opts).map_err(z)?;
             zip.write_all(inst.to_json()?.as_bytes()).map_err(|e| io(&e))?;
@@ -509,14 +544,14 @@ impl InstanceStore {
                         let mut f = std::fs::File::open(game.join(rel)).map_err(|e| io(&e))?;
                         std::io::copy(&mut f, &mut zip).map_err(|e| io(&e))?;
                     }
-                    Item::Link => {}
+                    Item::Link => links.push(rel.to_path_buf()),
                 }
                 Ok(())
             })?;
             zip.finish().map_err(z)?.flush().map_err(|e| io(&e))
         })();
         match run {
-            Ok(()) => std::fs::rename(&tmp, dest).map_err(|e| io(&e)),
+            Ok(()) => std::fs::rename(&tmp, dest).map(|()| links).map_err(|e| io(&e)),
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
                 Err(e)
@@ -644,7 +679,9 @@ mod tests {
         let a = s.create("Survival", "1.21.4", 100).unwrap();
         let mut b = s.create("  Creative ", "26.4.1", 200).unwrap();
         assert_eq!(b.name, "Creative");
-        assert!(s.game_dir(&a).is_dir());
+        // Its own game folder is made again if somebody removed it.
+        std::fs::remove_dir_all(s.game_dir(&a)).unwrap();
+        assert!(s.open_game_dir(&a).unwrap().is_dir());
 
         b.favorite = true;
         s.save(&b).unwrap();
@@ -800,6 +837,7 @@ mod tests {
             "LiquidBounce/backups/auto.zip",
             ".sl_password",
             "launcher_msa_credentials.bin",
+            "TlauncherProfiles.json",
             "webcache2/Cookies",
             "profilekeys/11111111-2222-3333-4444-555555555555.json",
             "bin/ab12/lwjgl.dll",
@@ -899,13 +937,14 @@ mod tests {
         assert!(!s.dir(&inst.id).join(UNFINISHED).exists());
         assert_eq!(snapshot(&from), before);
 
-        // Duplicating here tells about links as well.
+        // Duplicating and sharing tell about links as well.
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&from, game.join("verknuepft")).unwrap();
             let (copy, copied) = s.duplicate(&inst.id, 6).unwrap();
             assert_eq!(copied.links, [Path::new(".minecraft/verknuepft")]);
             assert!(!s.game_dir(&copy).join("verknuepft").exists());
+            assert_eq!(s.export(&inst.id, &home.join("a.zip")).unwrap(), [Path::new("verknuepft")]);
         }
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -969,6 +1008,17 @@ mod tests {
         let (copy, copied) = s.duplicate(&inst.id, 6).unwrap();
         assert_eq!((s.game_dir(&copy), copied.files), (from.clone(), 0));
         s.delete(&copy.id, 7).unwrap();
+        assert_eq!(s.open_game_dir(&there).unwrap(), from);
+
+        // Renamed in the other launcher: told, instead of starting in a new empty folder.
+        let renamed = home.join("umbenannt");
+        std::fs::rename(&from, &renamed).unwrap();
+        let e = s.open_game_dir(&there).unwrap_err();
+        assert_eq!((e.code(), e.path()), ("INSTANCE_LINK_MISSING", Some(from.as_path())));
+        let zip = home.join("weg.zip");
+        assert_eq!(s.export(&inst.id, &zip).unwrap_err().code(), "INSTANCE_LINK_MISSING");
+        assert!(!from.exists() && !zip.exists());
+        std::fs::rename(&renamed, &from).unwrap();
         s.delete(&inst.id, 8).unwrap();
         assert_eq!(snapshot(&from), before);
 
@@ -1066,10 +1116,20 @@ mod tests {
         let half = folder(true);
         // Lost its instance.json in another way: may hold worlds, stays.
         let lost = folder(false);
-        // Ended right between the last two steps: complete.
-        std::fs::write(s.dir(&done.id).join(UNFINISHED), "").unwrap();
+        // Ended right between the last two steps: complete. The marker goes, so that these worlds
+        // are safe even if the `instance.json` gets lost one day.
+        let left = s.dir(&done.id).join(UNFINISHED);
+        std::fs::write(&left, "").unwrap();
         assert_eq!(s.unfinished(), std::slice::from_ref(&half));
-        assert!(lost.is_dir());
+        assert!(lost.is_dir() && !left.exists());
+        // Whether there is an `instance.json` cannot be told right now: nothing is concluded.
+        #[cfg(unix)]
+        {
+            let unclear = folder(true);
+            std::os::unix::fs::symlink(FILE, unclear.join(FILE)).unwrap();
+            assert_eq!(s.unfinished(), std::slice::from_ref(&half));
+            std::fs::remove_dir_all(&unclear).unwrap();
+        }
         // A copy that is running (maybe in a second launcher) is not abandoned.
         let running = Instance::new("Läuft", "1.21", 0);
         let mut steps = 0;
@@ -1082,6 +1142,7 @@ mod tests {
         .unwrap();
         assert_eq!(steps, 4);
         // The marker does not wander into a copy.
+        std::fs::write(&left, "").unwrap();
         let (copy, _) = s.duplicate(&done.id, 1).unwrap();
         assert!(!s.dir(&copy.id).join(UNFINISHED).exists());
 

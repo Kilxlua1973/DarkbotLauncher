@@ -83,12 +83,12 @@ function Result({ result }: { result: ImportResult }) {
   );
 }
 
-/** Worlds and mods are here now; Minecraft itself still has to be loaded. Not without asking: many
+/** Worlds and mods are here now; Minecraft itself is loaded separately. Not without asking: many
  * versions together need several GB. */
 function LoadFiles({ imported }: { imported: ImportResult['imported'] }) {
   const t = useT();
   const dl = useDownloads();
-  const [ready, setReady] = useState(false);
+  const ready = useImporter((s) => s.filesReady);
   const startable = imported.filter(canStart);
   if (ready || startable.length === 0) return null;
   return (
@@ -98,12 +98,33 @@ function LoadFiles({ imported }: { imported: ImportResult['imported'] }) {
       ) : (
         <>
           {t('import.filesMissing')}{' '}
-          <button type="button" onClick={() => void dl.startInstances(startable).then(setReady)} className="underline">
+          <button
+            type="button"
+            onClick={() =>
+              // Another import may have finished meanwhile: this says nothing about its files.
+              void dl.startInstances(startable).then((filesReady) => useImporter.setState((s) => (s.result?.imported === imported ? { filesReady } : s)))
+            }
+            className="underline"
+          >
             {t('import.loadFiles')}
           </button>
         </>
       )}
     </p>
+  );
+}
+
+/** Like `fieldset` and `legend`. Those WebKit (Linux, macOS) measures too high inside a flex
+ * column, which leaves an empty area at the end. */
+function Group({ title, role, children }: { title: string; role: 'group' | 'radiogroup'; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div role={role} aria-labelledby={id} className="flex flex-col gap-2">
+      <p id={id} className="text-sm font-semibold text-text-muted">
+        {title}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -171,8 +192,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
             <p className="text-sm text-text">{t(folder ? 'import.nothingInFolder' : 'import.nothing')}</p>
           )}
           {byLauncher(found).map(([launcher, list]) => (
-            <fieldset key={launcher} className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-semibold text-text-muted">{LAUNCHER_NAMES[launcher]}</legend>
+            <Group key={launcher} role="group" title={LAUNCHER_NAMES[launcher]}>
               {list.map((f) => (
                 <label key={f.id} title={f.folder} className="flex items-start gap-2 text-sm text-text">
                   <input type="checkbox" checked={chosen.has(f.id)} onChange={() => toggle(f.id)} className="mt-1" />
@@ -189,7 +209,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
                   </span>
                 </label>
               ))}
-            </fieldset>
+            </Group>
           ))}
           {found.some((f) => !canStart(f)) && <p className="text-xs text-text-muted">{t('import.loaderNote')}</p>}
           {problems.length > 0 && (
@@ -205,8 +225,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
             </div>
           )}
           {found.length > 0 && (
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-semibold text-text-muted">{t('import.how')}</legend>
+            <Group role="radiogroup" title={t('import.how')}>
               {[false, true].map((l) => (
                 <label key={String(l)} className="flex items-start gap-2 text-sm text-text">
                   <input type="radio" name={linkName} checked={link === l} onChange={() => setLink(l)} className="mt-1" />
@@ -216,7 +235,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
                   </span>
                 </label>
               ))}
-            </fieldset>
+            </Group>
           )}
           <div className="flex flex-wrap items-center gap-3">
             {found.length > 0 && (

@@ -29,6 +29,7 @@ import {
 } from '../lib/instance';
 import { probeJava } from '../lib/java';
 import { defaultLoaderVersion, isStableVersion, listLoaderVersions, listVersions } from '../lib/versions';
+import { useGame } from '../stores/game';
 import { ACCOUNTS_KEY } from './AccountMenu';
 import { useGameErrorText } from './gameText';
 
@@ -187,16 +188,26 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       if (!inst.data || !initial) throw new Error('not loaded');
       return updateInstance(id, changedPatch(f, initial, inst.data));
     },
+    onMutate: () => {
+      setNotice(null);
+      // Only an old error: a copy that is still running keeps the buttons locked.
+      if (action.isError) action.reset();
+    },
     onSuccess: (i) => {
       qc.setQueryData(['instance', id], i);
       // The saved state is the new starting point.
       setForm(toForm(i));
       setInitial(toForm(i));
       void qc.invalidateQueries({ queryKey: INSTANCES_KEY });
+      // What failed before (a missing folder, a wrong Java) may work now.
+      useGame.getState().onEdited(id);
       setNotice(t('instanceSettings.saved'));
     },
   });
   const check = useMutation({ mutationFn: (p: string) => probeJava(p) });
+  // Files are being copied: can take minutes, and nothing else would show that it goes on.
+  const [copying, setCopying] = useState(false);
+  const linkNotes = (name: string, links: string[]) => (links.length > 0 ? [t('import.links', { name, links: nameLinks(links) })] : []);
   const action = useMutation({
     mutationFn: async (kind: 'folder' | 'shortcut' | 'duplicate' | 'export') => {
       if (kind === 'folder') {
@@ -205,19 +216,25 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       }
       if (kind === 'shortcut') return t('instanceSettings.shortcutDone', { path: await createShortcut(id) });
       if (kind === 'duplicate') {
+        setCopying(true);
         const { name, links } = await duplicateInstance(id);
         void qc.invalidateQueries({ queryKey: INSTANCES_KEY });
-        const notes = [t('instanceSettings.duplicated', { name })];
-        if (inst.data?.linkedGameDir) notes.push(t('instanceSettings.duplicatedLinked'));
-        if (links.length > 0) notes.push(t('import.links', { name, links: nameLinks(links) }));
-        return notes.join(' ');
+        const shared = inst.data?.linkedGameDir ? [t('instanceSettings.duplicatedLinked')] : [];
+        return [t('instanceSettings.duplicated', { name }), ...shared, ...linkNotes(name, links)].join('\n');
       }
       const fileName = (form?.name ?? 'instanz').replace(/[^\p{L}\p{N} _-]/gu, '_').trim() || 'instanz';
       const path = await save({ defaultPath: `${fileName}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] });
       if (!path) return null;
-      return t('instanceSettings.exported', { path: await exportInstance(id, path) });
+      setCopying(true);
+      const zip = await exportInstance(id, path);
+      return [t('instanceSettings.exported', { path: zip.path }), ...linkNotes(inst.data?.name ?? '', zip.links)].join('\n');
+    },
+    onMutate: () => {
+      setNotice(null);
+      if (saveM.isError) saveM.reset();
     },
     onSuccess: (msg) => setNotice(msg),
+    onSettled: () => setCopying(false),
   });
 
   if (inst.error) {
@@ -497,22 +514,35 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
         <button type="button" onClick={onClose} className="text-text-muted underline">
           {t('instanceSettings.close')}
         </button>
-        <span className="flex-1" />
-        <button type="button" onClick={() => action.mutate('folder')} className="text-sm text-text-muted underline">
-          {t('instanceSettings.openFolder')}
-        </button>
-        <button type="button" onClick={() => action.mutate('shortcut')} className="text-sm text-text-muted underline">
-          {t('instanceSettings.shortcut')}
-        </button>
-        <button type="button" onClick={() => action.mutate('duplicate')} className="text-sm text-text-muted underline">
-          {t('instanceSettings.duplicate')}
-        </button>
-        <button type="button" onClick={() => action.mutate('export')} className="text-sm text-text-muted underline">
-          {t('instanceSettings.export')}
-        </button>
+        {/* Their own row if they do not all fit next to the two above. */}
+        <div className="ml-auto flex flex-wrap gap-3">
+          {(
+            [
+              ['folder', 'instanceSettings.openFolder'],
+              ['shortcut', 'instanceSettings.shortcut'],
+              ['duplicate', 'instanceSettings.duplicate'],
+              ['export', 'instanceSettings.export'],
+            ] as const
+          ).map(([kind, label]) => (
+            <button
+              key={kind}
+              type="button"
+              disabled={action.isPending}
+              onClick={() => action.mutate(kind)}
+              className="text-sm text-text-muted underline disabled:cursor-wait disabled:opacity-50"
+            >
+              {t(label)}
+            </button>
+          ))}
+        </div>
       </div>
+      {copying && (
+        <p role="status" className="text-sm text-text-muted">
+          {t('instanceSettings.copying')}
+        </p>
+      )}
       {notice && (
-        <p role="status" className="text-sm text-success">
+        <p role="status" className="whitespace-pre-line text-sm text-success">
           {notice}
         </p>
       )}

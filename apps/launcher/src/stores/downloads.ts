@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { isCommandError } from '../lib/accounts';
 import { cancelInstall, installInstance, installVersion, type DownloadProgress, type InstallResult } from '../lib/versions';
+import { useGame } from './game';
 
 interface DownloadState {
   running: boolean;
@@ -11,6 +12,8 @@ interface DownloadState {
   result: InstallResult | null;
   error: unknown;
   cancelled: boolean;
+  /** "Cancel" was clicked during {@link startInstances}. */
+  stop: boolean;
   start: (version: string) => Promise<void>;
   /** Installs what an instance needs (with its mod loader); `label` is shown meanwhile. */
   startInstance: (id: string, label: string) => Promise<void>;
@@ -32,16 +35,34 @@ export const useDownloads = create<DownloadState>()((set, get) => ({
   result: null,
   error: null,
   cancelled: false,
+  stop: false,
   start: (version) => get().run(version, () => installVersion(version)),
-  startInstance: (id, label) => get().run(label, () => installInstance(id)),
+  startInstance: async (id, label) => {
+    await get().run(label, async () => {
+      const result = await installInstance(id);
+      useGame.getState().onInstalled(id);
+      return result;
+    });
+  },
   startInstances: async (list) => {
     if (get().running) return false;
+    set({ stop: false });
     let failed: Pick<DownloadState, 'version' | 'error'> | null = null;
     for (const { id, name } of list) {
       await get().startInstance(id, name);
-      const { cancelled, version, error } = get();
+      const { cancelled, stop, version, error } = get();
       if (cancelled) return false;
+      // Clicked just when this one was finished: Rust had nothing to stop any more.
+      if (stop) {
+        set({ cancelled: true, result: null, error: null });
+        return false;
+      }
       if (error == null) continue;
+      // Deleted before it was its turn: nothing to load for it.
+      if (isCommandError(error) && error.code === 'INSTANCE_NOT_FOUND') {
+        set({ error: null });
+        continue;
+      }
       failed ??= { version, error };
       if (isCommandError(error) && error.code === 'network') break;
     }
@@ -63,6 +84,7 @@ export const useDownloads = create<DownloadState>()((set, get) => ({
     set({ running: false });
   },
   cancel: () => {
+    set({ stop: true });
     cancelInstall().catch(() => undefined);
     // Ein „busy“-Hinweis (verwaister Lauf nach Neuladen) ist mit dem Abbrechen erledigt.
     if (!get().running) set({ error: null });

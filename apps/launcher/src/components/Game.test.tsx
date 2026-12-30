@@ -95,11 +95,17 @@ describe('InstanceList', () => {
   });
 
   it('loads the game for an imported zip as well, if it can start', async () => {
-    zip.importInstance.mockResolvedValueOnce(inst('Technik', { loader: 'forge' })).mockResolvedValueOnce(inst('Welt'));
+    let done: (i: ReturnType<typeof inst>) => void = () => {};
+    zip.importInstance.mockReturnValueOnce(new Promise((r) => (done = r))).mockResolvedValueOnce(inst('Welt'));
     renderIt(<InstanceList />);
     const button = await screen.findByRole('button', { name: 'Instanz importieren' });
     await userEvent.click(button);
+    // A large file takes a while.
+    expect(button).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Dateien werden kopiert …');
+    await act(async () => done(inst('Technik', { loader: 'forge' })));
     expect(await screen.findByText('„Technik“ importiert.')).toBeInTheDocument();
+    expect(screen.queryByText(/Dateien werden kopiert/)).toBeNull();
     expect(versions.installInstance).not.toHaveBeenCalled();
     await userEvent.click(button);
     await waitFor(() => expect(versions.installInstance.mock.calls).toEqual([['Welt-id']]));
@@ -158,6 +164,16 @@ describe('InstanceList', () => {
     expect(await screen.findByText(/26\.4\.1 · Quilt 0\.28\.1/)).toBeInTheDocument();
   });
 
+  it('shows which instances use the folder of another launcher', async () => {
+    game.listInstances.mockResolvedValue({ instances: [inst('Prism', { linked: true, playtimeSecs: 3600 }), inst('Eigene')], broken: 0 });
+    renderIt(<InstanceList />);
+    expect(await screen.findByText('26.4.1 · 1.0 h gespielt · verknüpft')).toBeInTheDocument();
+    expect(screen.getAllByText(/verknüpft/)).toHaveLength(1);
+    // Deleting one of them: its worlds belong to the other launcher and stay.
+    for (const button of screen.getAllByRole('button', { name: 'Löschen' })) await userEvent.click(button);
+    expect(screen.getAllByRole('alertdialog').map((d) => /Ordner mit den Welten bleibt/.test(d.textContent ?? ''))).toEqual([true, false]);
+  });
+
   it('plays when signed in, opens the login otherwise', async () => {
     renderIt(<InstanceList />);
     expect(await screen.findByText(/1\.5 h gespielt/)).toBeInTheDocument();
@@ -186,9 +202,16 @@ describe('InstanceList', () => {
     renderIt(<InstanceList />);
     await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('noch nicht vollständig installiert');
+    // Without success the message stays.
+    versions.installInstance.mockRejectedValueOnce({ code: 'network', message: 'x' });
     await userEvent.click(screen.getByRole('button', { name: 'Installieren / Reparieren' }));
     // The whole instance (with its loader), not only the Minecraft version.
     expect(versions.installInstance).toHaveBeenCalledWith('Survival-id');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    versions.installInstance.mockResolvedValueOnce({});
+    await userEvent.click(screen.getByRole('button', { name: 'Installieren / Reparieren' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Spielen' })).toBeEnabled();
   });
 
   it('a broken version file also offers the repair of the whole instance', async () => {
@@ -326,6 +349,27 @@ describe('event order', () => {
     await useGame.getState().launch('z');
     useGame.getState().onStatus('z', 'preparing', false);
     expect(useGame.getState().slots.z).toMatchObject({ status: 'idle', error: { code: 'LOADER_UNSUPPORTED' } });
+    // Later it was started from the tray: the old error must not hide the running game.
+    useGame.getState().onStatus('z', 'running', false);
+    expect(useGame.getState().slots.z).toMatchObject({ status: 'running', error: null });
+  });
+
+  it('a failed start from the tray is shown like one from the window, until the files are there', () => {
+    const { onExited, onStartFailed, onInstalled } = useGame.getState();
+    const error = { code: 'LAUNCH_NOT_INSTALLED', message: 'x' };
+    onExited({ instanceId: 't', code: null, secs: 0, stoppedByUser: false, findings: [], error, log: null });
+    onStartFailed('t', error);
+    expect(useGame.getState()).toMatchObject({ selected: 't', slots: { t: { status: 'idle', error, exit: { error } } } });
+    onInstalled('t');
+    expect(useGame.getState().slots.t).toMatchObject({ error: null, exit: null });
+    // Loading files does not help against other errors, and a crash stays readable.
+    const account = { code: 'INSTANCE_ACCOUNT_MISSING', message: 'x' };
+    onExited({ instanceId: 't', code: 1, secs: 9, stoppedByUser: false, findings: [], error: null, log: 'a.log' });
+    onStartFailed('t', account);
+    onInstalled('t');
+    onInstalled('never-seen');
+    expect(useGame.getState().slots.t).toMatchObject({ error: account, exit: { code: 1 } });
+    expect(useGame.getState().slots).not.toHaveProperty('never-seen');
   });
 });
 

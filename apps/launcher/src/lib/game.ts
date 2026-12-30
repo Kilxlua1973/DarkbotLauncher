@@ -16,6 +16,8 @@ export interface InstanceView {
   group: string | null;
   lastPlayedAt: number | null;
   playtimeSecs: number;
+  /** Uses the game folder of another launcher. */
+  linked?: boolean;
   running: boolean;
 }
 
@@ -86,6 +88,8 @@ export const deleteInstance = (id: string) => invoke<void>('instance_delete', { 
 export const launchGame = (id: string) => invoke<void>('game_launch', { id });
 export const stopGame = (id: string) => invoke<void>('game_stop', { id });
 export const runningGames = () => invoke<string[]>('game_running');
+/** A start from the tray or a shortcut that failed (given out once). */
+export const failedStart = () => invoke<{ instanceId: string; error: CommandError } | null>('game_failed_start');
 export const uploadLog = (id: string, log: string) => invoke<string>('game_log_upload', { id, log });
 export const openLogPage = (url: string) => invoke<void>('game_log_open', { url });
 
@@ -93,6 +97,8 @@ export interface GameEventHandlers {
   log: (e: { instanceId: string; lines: LogLine[] }) => void;
   status: (e: { instanceId: string; status: GameStatus; offline: boolean }) => void;
   exited: (e: GameExit) => void;
+  /** Ask {@link failedStart} what happened. */
+  startFailed: () => void;
   instancesChanged: () => void;
 }
 
@@ -101,6 +107,7 @@ export async function listenGameEvents(h: GameEventHandlers): Promise<UnlistenFn
     listen<{ instanceId: string; lines: LogLine[] }>('game-log', (e) => h.log(e.payload)),
     listen<{ instanceId: string; status: GameStatus; offline: boolean }>('game-status', (e) => h.status(e.payload)),
     listen<GameExit>('game-exited', (e) => h.exited(e.payload)),
+    listen('game-start-failed', () => h.startFailed()),
     listen('instances-changed', () => h.instancesChanged()),
   ]);
   return () => stops.forEach((s) => s());
@@ -118,6 +125,10 @@ export const CRASH_CODES = [
   'JVM_CRASH',
   'UNKNOWN_CRASH',
 ] as const;
+
+/** Missing files, or a version file that is broken or does not belong there: installing the
+ * instance again (version, loader profile, Java) repairs all of them. */
+export const REPAIRABLE = ['LAUNCH_NOT_INSTALLED', 'LAUNCH_BAD_VERSION', 'LAUNCH_UNSAFE'];
 
 /** Error codes of the launch commands that have their own text. */
 export const LAUNCH_ERROR_CODES = [
@@ -146,6 +157,8 @@ export const LAUNCH_ERROR_CODES = [
   'INSTANCE_INVALID',
   'INSTANCE_IO',
   'INSTANCE_SOURCE_MISSING',
+  'INSTANCE_LINK_MISSING',
+  'INSTANCE_BUSY',
   'INSTANCE_BAD_FOLDER',
   'INSTANCE_BAD_ZIP',
   'INSTANCE_EXPORT_INSIDE',
@@ -153,4 +166,5 @@ export const LAUNCH_ERROR_CODES = [
   'INSTANCE_IN_USE',
   'INSTANCE_COPY',
   'IMPORT_RUNNING',
+  'IMPORT_COPY_ONLY',
 ] as const;

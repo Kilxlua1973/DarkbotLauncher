@@ -7,6 +7,7 @@
 # Usage: scripts/dev/cross-check.sh
 set -eu
 cd "$(dirname "$0")/../.."
+PATH="$PATH:$HOME/.cargo/bin" # where rustup puts cargo, if the shell does not know it
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
