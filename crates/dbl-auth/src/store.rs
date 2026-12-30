@@ -11,7 +11,7 @@
 //! There is deliberately no file fallback: without a keychain, tokens live in memory only.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use dbl_core::account::{keychain_entry, TokenKind};
 
@@ -27,6 +27,23 @@ pub trait TokenStore: Send + Sync + 'static {
     /// does NOT mean "signed out" (it may well be in the keychain).
     fn volatile_fallback(&self) -> bool {
         false
+    }
+}
+
+/// Ein Speicher für mehrere Dienste (Minecraft-Konten und DarkBot-Konto): Der Schlüsselbund wird
+/// nur einmal geprüft und fragt höchstens einmal nach der Freigabe.
+impl<S: TokenStore> TokenStore for Arc<S> {
+    fn save(&self, account_id: &str, kind: TokenKind, token: &Secret) -> AuthResult<()> {
+        (**self).save(account_id, kind, token)
+    }
+    fn load(&self, account_id: &str, kind: TokenKind) -> AuthResult<Option<Secret>> {
+        (**self).load(account_id, kind)
+    }
+    fn delete(&self, account_id: &str, kind: TokenKind) -> AuthResult<()> {
+        (**self).delete(account_id, kind)
+    }
+    fn volatile_fallback(&self) -> bool {
+        (**self).volatile_fallback()
     }
 }
 
@@ -345,5 +362,17 @@ mod tests {
     #[test]
     fn memory_mode_is_not_persistent() {
         assert!(!AnyStore::Memory(MemoryStore::default()).persistent());
+    }
+
+    #[test]
+    fn a_shared_store_behaves_like_the_store_itself() {
+        let shared = Arc::new(AnyStore::Memory(MemoryStore::default()));
+        let (a, b) = (shared.clone(), shared);
+        TokenStore::save(&a, "id", TokenKind::DarkbotRefresh, &Secret::new("dbe")).unwrap();
+        assert_eq!(TokenStore::load(&b, "id", TokenKind::DarkbotRefresh).unwrap(), Some(Secret::new("dbe")));
+        // Auch „der Schlüsselbund fehlt gerade“ muss durchkommen, sonst gälte man als abgemeldet.
+        assert!(TokenStore::volatile_fallback(&a));
+        TokenStore::delete(&a, "id", TokenKind::DarkbotRefresh).unwrap();
+        assert_eq!(TokenStore::load(&b, "id", TokenKind::DarkbotRefresh).unwrap(), None);
     }
 }

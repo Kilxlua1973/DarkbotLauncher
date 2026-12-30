@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::cancel::CancelToken;
 use crate::config::{Endpoints, CLIENT_ID};
-use crate::http::Ctx;
+use crate::http::{self, Ctx};
 use crate::microsoft::{self, DeviceCode, MsTokens};
 use crate::minecraft::{self, Ownership, Profile};
 use crate::pkce::Pkce;
@@ -78,16 +78,8 @@ impl AuthClient {
     }
 
     fn build(ep: Endpoints, client_id: &str, timeout: Duration) -> AuthResult<Self> {
-        let http = Client::builder()
-            .user_agent(dbl_core::brand::user_agent_login())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(timeout)
-            // Real addresses only via HTTPS; tests use a local HTTP server.
-            .https_only(ep.all_https())
-            // Never follow redirects on requests that carry tokens.
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| AuthError::NetworkOffline { service: "HTTP-Client", detail: e.to_string() })?;
+        // Real addresses only via HTTPS; tests use a local HTTP server.
+        let http = http::client(timeout, ep.all_https())?;
         Ok(Self {
             http,
             ep,

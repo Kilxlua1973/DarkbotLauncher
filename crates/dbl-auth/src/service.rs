@@ -57,11 +57,14 @@ pub enum LoginEvent {
     BrowserOpenFailed,
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AuthResult<T> + Send + 'static) -> AuthResult<T> {
+/// Datei- und Schlüsselbundzugriffe neben den asynchronen Threads (der Schlüsselbund kann auf
+/// eine Freigabe warten).
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AuthResult<T> + Send + 'static) -> AuthResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| AuthError::Storage(e.to_string()))?
 }
 
-type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+/// Uhr in Unix-Sekunden, in Tests stellbar.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct AccountService<S: TokenStore> {
     client: AuthClient,
