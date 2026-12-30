@@ -146,14 +146,18 @@ fn keep_date(copy: &File, meta: &Metadata) {
     }
 }
 
+pub(crate) fn is_full(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded)
+}
+
 /// The error with the file it happened at.
-fn at(path: &Path, e: &std::io::Error) -> InstanceError {
+pub(crate) fn at(path: &Path, e: &std::io::Error) -> InstanceError {
     // Windows: a program has the file open (32), or a part of it (33, a world that is running).
     if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) {
         return InstanceError::InUse(path.to_path_buf());
     }
-    match e.kind() {
-        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => InstanceError::NoSpace,
-        _ => InstanceError::Copy { path: path.to_path_buf(), cause: e.to_string() },
+    if is_full(e) {
+        return InstanceError::NoSpace;
     }
+    InstanceError::Copy { path: path.to_path_buf(), cause: e.to_string() }
 }

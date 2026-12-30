@@ -30,6 +30,11 @@ export function Home() {
   const crashed = status === 'idle' && slot?.exit != null && !slot.exit.stoppedByUser && slot.exit.code !== 0 && !slot.exit.error;
   const openLogin = useAuth((s) => s.open);
   const signedIn = Boolean(accounts.data && activeAccount(accounts.data.accounts));
+  // Started from the tray, or another log was open: the page would show that one, or none.
+  const showLog = () => {
+    if (current) game.select(current);
+    go('instances');
+  };
 
   return (
     <section className="dbl-home-bg relative flex h-full flex-col gap-8 overflow-auto p-10">
@@ -64,7 +69,7 @@ export function Home() {
       {status !== 'idle' && (
         <p role="status" className="text-sm text-text-muted">
           {status === 'running' ? t('home.running') : status === 'java' ? t('instances.javaLoading') : t('instances.preparing')}{' '}
-          <button type="button" onClick={() => go('instances')} className="underline">
+          <button type="button" onClick={showLog} className="underline">
             {t('home.showLog')}
           </button>
         </p>
@@ -72,7 +77,7 @@ export function Home() {
       {crashed && (
         <p role="alert" className="text-sm text-danger">
           {t('crash.title')}{' '}
-          <button type="button" onClick={() => go('instances')} className="underline">
+          <button type="button" onClick={showLog} className="underline">
             {t('home.showLog')}
           </button>
         </p>
@@ -80,7 +85,7 @@ export function Home() {
       {current && (slot?.error != null || slot?.exit?.error != null) && status === 'idle' && (
         <p role="alert" className="text-sm text-danger">
           {t('home.startFailed')}{' '}
-          <button type="button" onClick={() => go('instances')} className="underline">
+          <button type="button" onClick={showLog} className="underline">
             {t('home.showLog')}
           </button>
         </p>

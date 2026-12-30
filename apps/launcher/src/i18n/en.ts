@@ -219,6 +219,8 @@ export const en: Record<MessageKey, string> = {
   'instances.loaderMissing': '{loader} is not available for Minecraft {version}. Please choose another version.',
   'instances.waitDownload': 'Wait until the download is finished.',
   'launchError.DOWNLOAD_RUNNING': 'A download is running. Start once it is finished.',
+  'launchError.busy': 'A download is already running. Wait until it is done, or cancel it.',
+  'launchError.unknown_version': 'Mojang does not have this Minecraft version.',
   'launchError.network': 'No internet connection. Please try again later.',
   'launchError.error': 'Something went wrong. Please try again.',
   'launchError.ROSETTA_MISSING': 'This version needs Rosetta 2 on your Mac. Install it in the Terminal with “softwareupdate --install-rosetta”, then start again.',

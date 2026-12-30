@@ -24,6 +24,7 @@ import { useImporter } from '../stores/importer';
 import { ACCOUNTS_KEY } from './AccountMenu';
 import { useGameErrorText } from './gameText';
 import { ImportLaunchers } from './ImportLaunchers';
+import { useMounted } from './useMounted';
 import { InstanceSettings } from './InstanceSettings';
 import { importInstance } from '../lib/instance';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -286,6 +287,7 @@ function ImportButton() {
   const errText = useGameErrorText();
   // A file is chosen: a large one takes a while.
   const [reading, setReading] = useState(false);
+  const mounted = useMounted();
   const m = useMutation({
     mutationFn: async () => {
       const p = await open({ multiple: false, directory: false, filters: [{ name: 'Zip', extensions: ['zip'] }] });
@@ -297,6 +299,9 @@ function ImportButton() {
       await qc.invalidateQueries({ queryKey: INSTANCES_KEY });
       // The zip only has the player's files; the game itself is loaded like for a new instance.
       if (inst && canStart(inst)) void dl.startInstance(inst.id, inst.name);
+    },
+    onError: (e) => {
+      if (!mounted.current) useGame.getState().showError(null, e);
     },
     onSettled: () => setReading(false),
   });
@@ -323,6 +328,22 @@ function ImportButton() {
         </p>
       )}
     </>
+  );
+}
+
+/** An error without a row in the list, e.g. from a shortcut to a deleted instance. */
+function Problem() {
+  const t = useT();
+  const errText = useGameErrorText();
+  const problem = useGame((s) => s.problem);
+  if (problem == null) return null;
+  return (
+    <p role="alert" className="text-sm text-danger">
+      {errText(problem)}{' '}
+      <button type="button" onClick={() => useGame.setState({ problem: null })} className="underline">
+        {t('instanceSettings.close')}
+      </button>
+    </p>
   );
 }
 
@@ -354,6 +375,7 @@ export function InstanceList() {
           {t('import.open')}
         </button>
       </div>
+      <Problem />
       {importShown && <ImportLaunchers instances={instances} />}
       <CreateForm />
       {list.data && instances.length === 0 && <p className="text-sm text-text-muted">{t('instances.empty')}</p>}

@@ -1,7 +1,7 @@
 // Running games and their logs, per instance. Global, so a page change keeps the live log.
 import { create } from 'zustand';
 import { isCommandError } from '../lib/accounts';
-import { launchGame, REPAIRABLE, stopGame, type Finding, type GameExit, type GameStatus, type LogLine } from '../lib/game';
+import { endedBadly, launchGame, REPAIRABLE, stopGame, type Finding, type GameExit, type GameStatus, type LogLine } from '../lib/game';
 
 /** Lines kept per instance in the window (the full log is in the log file). */
 export const MAX_LINES = 5000;
@@ -23,14 +23,17 @@ interface GameState {
   selected: string | null;
   /** The instance the list has to scroll to. */
   reveal: string | null;
+  /** An error that belongs to no instance in the list. */
+  problem: unknown;
   select: (id: string) => void;
   launch: (id: string) => Promise<void>;
   stop: (id: string) => void;
   onLog: (id: string, lines: LogLine[]) => void;
   onStatus: (id: string, status: GameStatus, offline: boolean) => void;
   onExited: (e: GameExit) => void;
-  /** A start from the tray or a shortcut failed: shown like one from the window. */
-  onStartFailed: (id: string, error: unknown) => void;
+  /** An error the player cannot have seen yet (a start from the tray or a shortcut, a copy whose
+   * page was closed): the list shows it, with its instance if there is one. */
+  showError: (id: string | null, error: unknown) => void;
   /** Everything the instance needs is there now: an error about missing files is over. */
   onInstalled: (id: string) => void;
   /** The settings were saved: the last start's error is about the old ones. */
@@ -41,10 +44,20 @@ interface GameState {
 const slotOf = (s: GameState, id: string) => s.slots[id] ?? empty();
 const repairable = (e: unknown) => isCommandError(e) && REPAIRABLE.includes(e.code);
 
+/** Takes the error of the last start away if it is `over`. A crash stays readable. */
+const without = (s: GameState, id: string, over: (e: unknown) => boolean) => {
+  const slot = s.slots[id];
+  if (!slot) return s;
+  const error = over(slot.error) ? null : slot.error;
+  const exit = slot.exit?.error && over(slot.exit.error) ? null : slot.exit;
+  return { slots: { ...s.slots, [id]: { ...slot, error, exit } } };
+};
+
 export const useGame = create<GameState>()((set, get) => ({
   slots: {},
   selected: null,
   reveal: null,
+  problem: null,
   select: (id) => set({ selected: id }),
   launch: async (id) => {
     const cur = slotOf(get(), id);
@@ -70,28 +83,31 @@ export const useGame = create<GameState>()((set, get) => ({
     }),
   onStatus: (id, status, offline) =>
     set((s) => {
-      const slot = slotOf(s, id);
-      // A late status after the start already failed must not bring "preparing" back. "running" is
-      // never late: then the error is an old one, and this start came from the tray.
-      if (slot.status === 'idle' && slot.error != null && status !== 'running') return s;
-      return { slots: { ...s.slots, [id]: { ...slot, status, offline, error: null } } };
+      // Every start begins with "preparing", also one from the tray: nothing of the last one stays.
+      // It can come after the answer that this start has failed; then its end follows right away
+      // and brings the error back (events keep their order).
+      const slot = status === 'preparing' ? empty() : slotOf(s, id);
+      return { slots: { ...s.slots, [id]: { ...slot, status, offline } } };
     }),
   onExited: (e) =>
-    set((s) => ({ slots: { ...s.slots, [e.instanceId]: { ...slotOf(s, e.instanceId), status: 'idle', exit: e } } })),
-  onStartFailed: (id, error) => set((s) => ({ selected: id, reveal: id, slots: { ...s.slots, [id]: { ...slotOf(s, id), error } } })),
-  onInstalled: (id) =>
-    set((s) => {
-      const slot = s.slots[id];
-      if (!slot) return s;
-      const error = repairable(slot.error) ? null : slot.error;
-      const exit = repairable(slot.exit?.error) ? null : slot.exit;
-      return { slots: { ...s.slots, [id]: { ...slot, error, exit } } };
-    }),
-  onEdited: (id) => set((s) => (s.slots[id] ? { slots: { ...s.slots, [id]: { ...s.slots[id], error: null } } } : s)),
+    set((s) => ({
+      ...(endedBadly(e) ? { selected: e.instanceId, reveal: e.instanceId } : {}),
+      slots: { ...s.slots, [e.instanceId]: { ...slotOf(s, e.instanceId), status: 'idle', exit: e, error: e.error } },
+    })),
+  showError: (id, error) =>
+    set((s) =>
+      id === null ? { problem: error } : { selected: id, reveal: id, slots: { ...s.slots, [id]: { ...slotOf(s, id), error } } },
+    ),
+  onInstalled: (id) => set((s) => without(s, id, repairable)),
+  onEdited: (id) => set((s) => without(s, id, () => true)),
   markRunning: (ids) =>
     set((s) => {
       const slots = { ...s.slots };
-      for (const id of ids) slots[id] = { ...(slots[id] ?? empty()), status: 'running' };
+      for (const id of ids) {
+        const slot = slots[id] ?? empty();
+        // What the events told is newer than this answer: a start that goes on, or its end.
+        if (slot.status === 'idle' && !slot.exit) slots[id] = { ...slot, status: 'running' };
+      }
       return { slots };
     }),
 }));

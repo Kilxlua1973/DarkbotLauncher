@@ -100,9 +100,10 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
   `game_failed_start`, `game_log_upload`, `game_log_open`.
 - Ereignisse: `game-status` (`preparing`, `java`, `running`, mit `offline`), `game-log` (Zeilen-Bündel),
   `game-exited` (Code, Dauer, beendet vom Nutzer, Befunde, Fehler), `game-start-failed`, `instances-changed`.
-- Klappt ein Start aus dem Tray oder über eine Verknüpfung nicht, öffnet sich das Fenster bei dieser Instanz und nennt
-  den Grund. Bei einer Verknüpfung kann das passieren, bevor die Oberfläche geladen ist. Deshalb hebt Rust den Fehler auf,
-  bis sie danach fragt (`game_failed_start`).
+- Klappt ein Start nicht oder stürzt das Spiel ab, öffnet sich „Instanzen“ bei dieser Instanz mit dem Grund, auch wenn
+  das Spiel aus dem Tray oder über eine Verknüpfung kam. Bei einer Verknüpfung kann das passieren, bevor die Oberfläche
+  geladen ist. Deshalb hebt Rust den Fehler auf, bis sie danach fragt (`game_failed_start`). Gibt es die Instanz einer
+  Verknüpfung nicht mehr, steht das über der Liste.
 - Spielzeit und „zuletzt gespielt“ werden nach jedem Spiel gespeichert; die Liste ist danach sortiert.
 - Log-Dateien heißen `<zeit, 12 Stellen>-<nr>.log` (sortieren nach Zeit, zwei Starts in derselben Sekunde getrennt);
   hochgeladen werden höchstens die letzten 10 MB.
@@ -150,7 +151,9 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
 - Duplizieren kopiert alles, auch diese Dateien: Die Kopie bleibt ja auf demselben Computer. Ist der Spielordner selbst
   verknüpft, benutzen ihn danach beide; das sagt die Meldung.
 - Verknüpfte Ordner in der Instanz kommen beim Duplizieren und beim Export nicht mit, die Meldung nennt sie.
-- Solange eine Instanz dupliziert oder exportiert wird, startet sie nicht: Das Spiel würde die Dateien dabei ändern.
+- Solange eine Instanz dupliziert oder exportiert wird, startet sie nicht: Das Spiel würde die Dateien dabei ändern. Das
+  gilt je Instanz. Benutzen mehrere Instanzen (oder ein anderer Launcher) denselben verknüpften Ordner, vor dem Export alle
+  Spiele darin beenden, sonst kann der Welt in der Zip das Neueste fehlen.
 - Import: dieselbe Bereinigung noch einmal (eine fremde Datei kann alles enthalten). JVM-Argumente werden komplett
   verworfen, weil Argumentdateien (`@datei`) oder `-XX:VMOptionsFile` jede Sperrliste umgehen. Grenzen: 200 000 Dateien,
   8 GB, je Datei höchstens 200-fach gepackt; Pfade nach außen und Verknüpfungen werden abgelehnt bzw. übersprungen;

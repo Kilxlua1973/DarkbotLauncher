@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
-import { CRASH_CODES, LAUNCH_ERROR_CODES, type InstanceView } from '../lib/game';
+import { CRASH_CODES, LAUNCH_ERROR_CODES, type GameExit, type InstanceView } from '../lib/game';
+import { JAVA_ERROR_CODES } from '../lib/java';
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { MAX_LINES, useGame } from '../stores/game';
@@ -70,7 +71,7 @@ function renderIt(ui: React.ReactNode) {
 beforeEach(() => {
   vi.clearAllMocks();
   tauri.desktop = true;
-  useGame.setState({ slots: {}, selected: null });
+  useGame.setState({ slots: {}, selected: null, reveal: null, problem: null });
   useDownloads.setState({ running: false, version: null, progress: null, result: null, error: null, cancelled: false });
   acc.listAccounts.mockResolvedValue(signedIn);
   versions.listVersions.mockResolvedValue({ latestRelease: '26.4.1', versions: [{ id: '26.4.1', kind: 'release', releaseTime: '' }, { id: '1.12.2', kind: 'release', releaseTime: '' }] });
@@ -82,6 +83,26 @@ beforeEach(() => {
 });
 
 describe('InstanceList', () => {
+  it('tells about an error that has no row, until it is closed', async () => {
+    renderIt(<InstanceList />);
+    await screen.findByText('Survival');
+    act(() => useGame.getState().showError(null, { code: 'INSTANCE_NOT_FOUND', message: 'x' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Diese Instanz gibt es nicht mehr.');
+    await userEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a zip that fails after a change of the page is told about later', async () => {
+    let fail: (e: unknown) => void = () => {};
+    zip.importInstance.mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+    const page = renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Instanz importieren' }));
+    page.unmount();
+    await act(async () => fail({ code: 'INSTANCE_BAD_ZIP', message: 'x' }));
+    renderIt(<InstanceList />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Diese Zip-Datei geht nicht.');
+  });
+
   it('creates an instance and loads its version right away', async () => {
     game.createInstance.mockResolvedValue(inst('Neu', { minecraft: '1.12.2' }));
     renderIt(<InstanceList />);
@@ -344,28 +365,79 @@ describe('game store', () => {
 });
 
 describe('event order', () => {
+  const ended = (instanceId: string, extra: Partial<GameExit> = {}): GameExit => ({
+    instanceId,
+    code: null,
+    secs: 0,
+    stoppedByUser: false,
+    findings: [],
+    error: null,
+    log: null,
+    ...extra,
+  });
+
   it('a late "preparing" after a failed start does not lock the button', async () => {
-    game.launchGame.mockRejectedValue({ code: 'LOADER_UNSUPPORTED', message: 'x' });
+    const error = { code: 'LOADER_UNSUPPORTED', message: 'x' };
+    game.launchGame.mockRejectedValue(error);
     await useGame.getState().launch('z');
+    expect(useGame.getState().slots.z).toMatchObject({ status: 'idle', error });
+    // Rust sends the end after every status of the same start.
     useGame.getState().onStatus('z', 'preparing', false);
-    expect(useGame.getState().slots.z).toMatchObject({ status: 'idle', error: { code: 'LOADER_UNSUPPORTED' } });
-    // Later it was started from the tray: the old error must not hide the running game.
-    useGame.getState().onStatus('z', 'running', false);
-    expect(useGame.getState().slots.z).toMatchObject({ status: 'running', error: null });
+    useGame.getState().onExited(ended('z', { error }));
+    expect(useGame.getState().slots.z).toMatchObject({ status: 'idle', error });
+  });
+
+  it('a new start from the tray begins empty and can be stopped right away', () => {
+    const { onLog, onStatus, onExited } = useGame.getState();
+    onLog('z', [{ stream: 'out', text: 'alt' }]);
+    onExited(ended('z', { error: { code: 'LAUNCH_SPAWN', message: 'x' } }));
+    onStatus('z', 'preparing', false);
+    expect(useGame.getState().slots.z).toEqual({ status: 'preparing', offline: false, lines: [], exit: null, error: null });
+    onStatus('z', 'java', false);
+    onStatus('z', 'running', true);
+    expect(useGame.getState().slots.z).toMatchObject({ status: 'running', offline: true, exit: null });
+  });
+
+  it('a crash and a late start error are shown with their instance, a normal end is not', () => {
+    const { select, onExited } = useGame.getState();
+    select('other');
+    onExited(ended('t', { code: 0 }));
+    onExited(ended('t', { code: 143, stoppedByUser: true }));
+    expect(useGame.getState()).toMatchObject({ selected: 'other', reveal: null });
+    onExited(ended('t', { code: 1 }));
+    expect(useGame.getState()).toMatchObject({ selected: 't', reveal: 't', slots: { t: { error: null, exit: { code: 1 } } } });
+    const error = { code: 'LAUNCH_SPAWN', message: 'x' };
+    onExited(ended('u', { error }));
+    expect(useGame.getState()).toMatchObject({ selected: 'u', reveal: 'u', slots: { u: { status: 'idle', error } } });
+  });
+
+  it('which games run is asked once; what was told meanwhile is newer than the answer', () => {
+    const { onStatus, onExited, onLog, markRunning } = useGame.getState();
+    onExited(ended('over', { code: 0 }));
+    onStatus('starting', 'java', false);
+    onLog('talking', [{ stream: 'out', text: 'x' }]);
+    markRunning(['over', 'starting', 'talking', 'quiet']);
+    const { slots } = useGame.getState();
+    expect(Object.fromEntries(Object.entries(slots).map(([id, s]) => [id, s.status]))).toEqual({
+      over: 'idle',
+      starting: 'java',
+      talking: 'running',
+      quiet: 'running',
+    });
   });
 
   it('a failed start from the tray is shown like one from the window, until the files are there', () => {
-    const { onExited, onStartFailed, onInstalled } = useGame.getState();
+    const { onExited, showError, onInstalled } = useGame.getState();
     const error = { code: 'LAUNCH_NOT_INSTALLED', message: 'x' };
-    onExited({ instanceId: 't', code: null, secs: 0, stoppedByUser: false, findings: [], error, log: null });
-    onStartFailed('t', error);
+    onExited(ended('t', { error }));
+    showError('t', error);
     expect(useGame.getState()).toMatchObject({ selected: 't', slots: { t: { status: 'idle', error, exit: { error } } } });
     onInstalled('t');
     expect(useGame.getState().slots.t).toMatchObject({ error: null, exit: null });
     // Loading files does not help against other errors, and a crash stays readable.
     const account = { code: 'INSTANCE_ACCOUNT_MISSING', message: 'x' };
-    onExited({ instanceId: 't', code: 1, secs: 9, stoppedByUser: false, findings: [], error: null, log: 'a.log' });
-    onStartFailed('t', account);
+    onExited(ended('t', { code: 1, secs: 9, log: 'a.log' }));
+    showError('t', account);
     onInstalled('t');
     onInstalled('never-seen');
     expect(useGame.getState().slots.t).toMatchObject({ error: account, exit: { code: 1 } });
@@ -391,8 +463,29 @@ describe('texts for every crash and launch code', () => {
       expect(LAUNCH_ERROR_CODES as readonly string[], m[1]).toContain(m[1]);
     }
     for (const code of LAUNCH_ERROR_CODES) {
-      expect(de, code).toHaveProperty(`launchError.${code}`);
-      expect(en, code).toHaveProperty(`launchError.${code}`);
+      expect(de, code).toHaveProperty([`launchError.${code}`]);
+      expect(en, code).toHaveProperty([`launchError.${code}`]);
     }
+  });
+
+  it('no command of the app answers with a code that has no text', () => {
+    const files = ['accounts', 'downloads', 'game', 'import', 'java', 'settings', 'shell', 'storage', 'updater'];
+    const codes = new Set<string>();
+    for (const file of files) {
+      const rust = readRepoFile(`apps/launcher/src-tauri/src/${file}.rs`).split('#[cfg(test)]')[0]!;
+      for (const m of rust.matchAll(/(?:\berr\(\s*|\bcode: )"(\w+)"/g)) codes.add(m[1]!);
+      // Other errors that get a code of the app: `let code = match … { … => "network", … }`.
+      for (const [block] of rust.matchAll(/let code = match[\s\S]*?\n\s*};/g)) {
+        for (const m of block.matchAll(/=> "(\w+)"/g)) codes.add(m[1]!);
+      }
+    }
+    expect(codes.size).toBeGreaterThan(20);
+    codes.delete('cancelled'); // Never shown: the player did that.
+    const known = new Set([...Object.keys(de), ...Object.keys(en).map((k) => `en:${k}`)]);
+    const missing = [...codes].filter((code) => {
+      const key = (JAVA_ERROR_CODES as readonly string[]).includes(code) ? [`javaError.${code}`] : [`launchError.${code}`, `authError.${code}`];
+      return !key.some((k) => known.has(k) && known.has(`en:${k}`));
+    });
+    expect(missing).toEqual([]);
   });
 });

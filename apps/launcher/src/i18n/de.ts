@@ -217,6 +217,8 @@ export const de = {
   'instances.loaderMissing': '{loader} gibt es für Minecraft {version} nicht. Bitte eine andere Version wählen.',
   'instances.waitDownload': 'Erst warten, bis der Download fertig ist.',
   'launchError.DOWNLOAD_RUNNING': 'Gerade läuft ein Download. Starte, sobald er fertig ist.',
+  'launchError.busy': 'Es läuft schon ein Download. Warte, bis er fertig ist, oder brich ihn ab.',
+  'launchError.unknown_version': 'Diese Minecraft-Version gibt es bei Mojang nicht.',
   'launchError.network': 'Keine Verbindung zum Internet. Bitte später nochmal versuchen.',
   'launchError.error': 'Etwas ist schiefgelaufen. Bitte nochmal versuchen.',
   'launchError.ROSETTA_MISSING': 'Für diese Version braucht dein Mac Rosetta 2. Installiere es im Terminal mit „softwareupdate --install-rosetta“ und starte dann nochmal.',

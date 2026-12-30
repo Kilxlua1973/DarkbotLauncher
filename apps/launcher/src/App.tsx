@@ -11,7 +11,7 @@ import { Settings } from './pages/Settings';
 import { listenAuthEvents } from './lib/accounts';
 import { listenImportEvents } from './lib/importer';
 import { onFinished, onProgress } from './lib/versions';
-import { failedStart, INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
+import { endedBadly, failedStart, INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
 import { useGame } from './stores/game';
 import { startSettingsSync } from './stores/settingsSync';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -74,7 +74,7 @@ function showFailedStart() {
   failedStart()
     .then((f) => {
       if (!f) return;
-      useGame.getState().onStartFailed(f.instanceId, f.error);
+      useGame.getState().showError(f.instanceId, f.error);
       useNav.getState().go('instances');
     })
     .catch(() => undefined);
@@ -91,7 +91,12 @@ function useGameEvents() {
     void listenGameEvents({
       log: (e) => alive && g().onLog(e.instanceId, e.lines),
       status: (e) => alive && g().onStatus(e.instanceId, e.status, e.offline),
-      exited: (e) => alive && g().onExited(e),
+      exited: (e) => {
+        if (!alive) return;
+        g().onExited(e);
+        // The window comes back for this (see on_game_ended): with the page that tells why.
+        if (endedBadly(e)) useNav.getState().go('instances');
+      },
       startFailed: showFailedStart,
       instancesChanged: () => void qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
     }).then((fn) => {

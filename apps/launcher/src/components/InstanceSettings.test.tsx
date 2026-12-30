@@ -221,9 +221,21 @@ describe('InstanceSettings', () => {
     expect(screen.getByRole('button', { name: 'Duplizieren' })).toBeEnabled();
   });
 
+  it('a copy that fails after the settings were closed is told in the list', async () => {
+    let fail: (e: unknown) => void = () => {};
+    api.duplicateInstance.mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+    const page = renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplizieren' }));
+    page.unmount();
+    const error = { code: 'INSTANCE_NO_SPACE', message: 'x' };
+    await act(async () => fail(error));
+    expect(useGame.getState()).toMatchObject({ reveal: 'i1', slots: { i1: { error } } });
+  });
+
   it('after saving, errors about the old settings are gone', async () => {
     const error = { code: 'INSTANCE_LINK_MISSING', message: 'x' };
-    useGame.getState().onStartFailed('i1', error);
+    // As after a failed start: Rust reports it with its end as well.
+    useGame.getState().onExited({ instanceId: 'i1', code: null, secs: 0, stoppedByUser: false, findings: [], error, log: null });
     api.openInstanceFolder.mockRejectedValue(error);
     renderIt();
     await userEvent.click(await screen.findByRole('button', { name: 'Ordner öffnen' }));
@@ -231,7 +243,7 @@ describe('InstanceSettings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(useGame.getState().slots.i1?.error).toBeNull();
+    expect(useGame.getState().slots.i1).toMatchObject({ error: null, exit: null });
   });
 
   it('duplicating tells about links that are missing in the copy', async () => {

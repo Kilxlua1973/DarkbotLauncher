@@ -50,6 +50,9 @@ export interface GameExit {
   log: string | null;
 }
 
+/** A start that failed, or a crash. */
+export const endedBadly = (e: GameExit) => !e.stoppedByUser && (e.error != null || e.code !== 0);
+
 export const INSTANCES_KEY = ['instances'] as const;
 
 export async function listInstances(): Promise<InstancesView> {
@@ -88,8 +91,8 @@ export const deleteInstance = (id: string) => invoke<void>('instance_delete', { 
 export const launchGame = (id: string) => invoke<void>('game_launch', { id });
 export const stopGame = (id: string) => invoke<void>('game_stop', { id });
 export const runningGames = () => invoke<string[]>('game_running');
-/** A start from the tray or a shortcut that failed (given out once). */
-export const failedStart = () => invoke<{ instanceId: string; error: CommandError } | null>('game_failed_start');
+/** A start from the tray or a shortcut that failed (given out once); no id: the instance is gone. */
+export const failedStart = () => invoke<{ instanceId: string | null; error: CommandError } | null>('game_failed_start');
 export const uploadLog = (id: string, log: string) => invoke<string>('game_log_upload', { id, log });
 export const openLogPage = (url: string) => invoke<void>('game_log_open', { url });
 
@@ -132,6 +135,8 @@ export const REPAIRABLE = ['LAUNCH_NOT_INSTALLED', 'LAUNCH_BAD_VERSION', 'LAUNCH
 
 /** Error codes of the launch commands that have their own text. */
 export const LAUNCH_ERROR_CODES = [
+  'busy',
+  'unknown_version',
   'LAUNCH_NOT_INSTALLED',
   'LAUNCH_BAD_VERSION',
   'LAUNCH_UNSAFE',

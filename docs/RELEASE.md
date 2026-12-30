@@ -155,9 +155,10 @@ Auf **Publish** erst klicken, wenn
    git tag v0.2.0
    git push --atomic origin main v0.2.0
    ```
-3. Unter **Actions** läuft „Release“ (ca. 20–30 Minuten): vier Builds, am Ende „Updates prüfen“. Weiter erst, wenn
-   **alles grün** ist. Ist ein Build rot: **Re-run failed jobs**. Ist nur „Updates prüfen“ rot, steht dort, welchen
-   Build du neu startest (das Symbol neben seinem Namen).
+3. Unter **Actions** laufen „CI“ (die Tests) und „Release“ (ca. 20–30 Minuten: vier Builds, am Ende „Updates prüfen“).
+   „Release“ wartet nicht auf die Tests. Weiter erst, wenn **beide grün** sind und bei „CI“ keine Warnung zu Windows oder
+   macOS steht. Ist ein Build rot: **Re-run failed jobs**. Ist nur „Updates prüfen“ rot, steht dort, welchen Build du neu
+   startest (das Symbol neben seinem Namen).
 4. Unter **Releases** liegt jetzt ein **Entwurf** mit allen Installern. Einen davon herunterladen und testen.
 5. **Publish release** klicken. Ab jetzt:
    - der Download-Knopf auf deiner Webseite zeigt die neue Version,

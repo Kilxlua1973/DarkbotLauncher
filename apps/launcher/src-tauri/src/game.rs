@@ -40,14 +40,16 @@ pub struct GameState {
     store: InstanceStore,
     /// Running (or starting) games: instance → stop switch.
     running: Mutex<HashMap<Uuid, Cancel>>,
-    /// Instances that are being duplicated or exported. Whoever needs both locks `running` first.
+    /// Instances that are being duplicated, exported, imported or deleted. Whoever needs both locks
+    /// `running` first.
     copying: Mutex<HashSet<Uuid>>,
     /// The last start from the tray or a shortcut that failed, until the window has asked for it.
     failed_start: Mutex<Option<FailedStart>>,
     mclogs: Result<Arc<McLogs>, String>,
 }
 
-/// As long as this lives, the instance is being copied: the game would change the files meanwhile.
+/// As long as this lives, the launcher works with the instance's files: the game would change them
+/// meanwhile.
 struct Copying<'a> {
     state: &'a GameState,
     id: Uuid,
@@ -103,17 +105,6 @@ impl GameState {
         self.copying.lock().map(|c| !c.is_empty()).unwrap_or(false)
     }
 
-    /// Is the instance neither played nor copied right now?
-    fn check_free(&self, id: &Uuid) -> Result<(), CommandError> {
-        if self.is_running(id) {
-            return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
-        }
-        if self.copying.lock().is_ok_and(|c| c.contains(id)) {
-            return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
-        }
-        Ok(())
-    }
-
     /// Marks the instance as played, unless it is busy already.
     fn begin(&self, id: Uuid, cancel: Cancel) -> Result<(), CommandError> {
         let mut running = self.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
@@ -145,6 +136,22 @@ impl GameState {
         if let Ok(mut r) = self.running.lock() {
             r.remove(id);
         }
+    }
+
+    /// Keeps the error for the window. `false`: nothing to tell, the player stopped it or the game
+    /// is there already; opening the window is enough.
+    fn keep_failed_start(&self, id: Option<Uuid>, error: CommandError) -> bool {
+        if matches!(error.code, "cancelled" | "GAME_RUNNING") {
+            return false;
+        }
+        if let Ok(mut slot) = self.failed_start.lock() {
+            *slot = Some(FailedStart { instance_id: id.map(|id| id.to_string()), error });
+        }
+        true
+    }
+
+    fn take_failed_start(&self) -> Option<FailedStart> {
+        self.failed_start.lock().ok().and_then(|mut slot| slot.take())
     }
 }
 
@@ -279,7 +286,7 @@ pub async fn instance_create(
 #[tauri::command]
 pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
     let id = parse_id(&id)?;
-    state.check_free(&id)?;
+    let _busy = state.begin_copy(id)?;
     let store = state.store.clone();
     tokio::task::spawn_blocking(move || store.delete(&id, now()))
         .await
@@ -368,30 +375,24 @@ pub async fn start(app: AppHandle, id: Uuid) -> Result<(), CommandError> {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FailedStart {
-    instance_id: String,
+    /// None: there is no such instance (any more).
+    instance_id: Option<String>,
     error: CommandError,
 }
 
 /// Keeps the error of a start from the tray or a shortcut for the window. With a shortcut the
 /// start can fail before the window has even loaded; an event alone would get lost.
-pub fn tell_failed_start(app: &AppHandle, id: Uuid, error: CommandError) {
-    // Stopped by the player, or the game is there already: opening the window is enough.
-    if matches!(error.code, "cancelled" | "GAME_RUNNING") {
-        return;
+pub fn tell_failed_start(app: &AppHandle, id: Option<Uuid>, error: CommandError) {
+    if app.try_state::<GameState>().is_some_and(|state| state.keep_failed_start(id, error)) {
+        let _ = app.emit(START_FAILED_EVENT, ());
     }
-    if let Some(state) = app.try_state::<GameState>() {
-        if let Ok(mut slot) = state.failed_start.lock() {
-            *slot = Some(FailedStart { instance_id: id.to_string(), error });
-        }
-    }
-    let _ = app.emit(START_FAILED_EVENT, ());
 }
 
 /// The start from the tray or a shortcut that failed, given out once. The window asks when it has
 /// loaded and at every [`START_FAILED_EVENT`].
 #[tauri::command]
 pub async fn game_failed_start(state: State<'_, GameState>) -> Result<Option<FailedStart>, CommandError> {
-    Ok(state.failed_start.lock().ok().and_then(|mut slot| slot.take()))
+    Ok(state.take_failed_start())
 }
 
 fn emit_status(app: &AppHandle, id: &Uuid, status: &'static str, offline: bool) {
@@ -787,6 +788,8 @@ pub async fn instance_import(
     state: State<'_, GameState>,
     path: String,
 ) -> Result<InstanceView, CommandError> {
+    // It has no id yet, but the launcher must not end or update itself meanwhile.
+    let _copying = state.begin_copy(Uuid::new_v4())?;
     let store = state.store.clone();
     let inst = tokio::task::spawn_blocking(move || store.import(std::path::Path::new(&path), now()))
         .await
@@ -847,19 +850,34 @@ mod tests {
         let copy = state.begin_copy(a).unwrap();
         assert_eq!(code(state.begin(a, Cancel::default())), Some("INSTANCE_BUSY"));
         assert_eq!(code(state.begin_copy(a).map(|_| ())), Some("INSTANCE_BUSY"), "one copy at a time");
-        assert_eq!(code(state.check_free(&a)), Some("INSTANCE_BUSY"));
         assert!(state.any_copying() && !state.any_running());
         // Another instance is not affected.
         assert_eq!(code(state.begin(b, Cancel::default())), None);
         assert_eq!(code(state.begin_copy(b).map(|_| ())), Some("GAME_RUNNING"));
         assert_eq!(code(state.begin(b, Cancel::default())), Some("GAME_RUNNING"));
-        assert_eq!(code(state.check_free(&b)), Some("GAME_RUNNING"));
 
         drop(copy);
         assert!(!state.any_copying());
         assert_eq!(code(state.begin(a, Cancel::default())), None);
         state.finish(&a);
-        assert_eq!(code(state.check_free(&a)), None);
+        assert_eq!(code(state.begin_copy(a).map(|_| ())), None);
+    }
+
+    #[test]
+    fn a_failed_start_is_given_out_once() {
+        let state = GameState::new(DataDirs::in_home(&std::env::temp_dir().join("dbl-app-failed")));
+        assert!(state.take_failed_start().is_none());
+        // Not a failure the player has to be told about.
+        for code in ["cancelled", "GAME_RUNNING"] {
+            assert!(!state.keep_failed_start(Some(Uuid::nil()), err(code, "")));
+            assert!(state.take_failed_start().is_none(), "{code}");
+        }
+        // The newest one counts.
+        assert!(state.keep_failed_start(Some(Uuid::nil()), err("LAUNCH_NOT_INSTALLED", "")));
+        assert!(state.keep_failed_start(None, err("INSTANCE_NOT_FOUND", "")));
+        let told = state.take_failed_start().unwrap();
+        assert_eq!((told.instance_id, told.error.code), (None, "INSTANCE_NOT_FOUND"));
+        assert!(state.take_failed_start().is_none());
     }
 
     #[test]

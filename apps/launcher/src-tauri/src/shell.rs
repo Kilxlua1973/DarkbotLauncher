@@ -121,7 +121,7 @@ pub fn show_main(app: &AppHandle) {
 pub fn start_from_shell(app: AppHandle, id: Uuid) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = crate::game::start(app.clone(), id).await {
-            crate::game::tell_failed_start(&app, id, e);
+            crate::game::tell_failed_start(&app, Some(id), e);
             show_main(&app);
         }
     });
@@ -212,7 +212,11 @@ pub fn handle_launch_arg(app: &AppHandle, wanted: &str) {
     let list = app.try_state::<GameState>().map(|g| g.store().list().0).unwrap_or_default();
     match find_instance(&list, wanted) {
         Some(id) => start_from_shell(app.clone(), id),
-        None => show_main(app),
+        // Deleted since, only the shortcut is still there.
+        None => {
+            crate::game::tell_failed_start(app, None, dbl_instances::InstanceError::NotFound.into());
+            show_main(app);
+        }
     }
 }
 

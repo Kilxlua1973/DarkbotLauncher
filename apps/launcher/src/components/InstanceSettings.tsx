@@ -32,6 +32,7 @@ import { defaultLoaderVersion, isStableVersion, listLoaderVersions, listVersions
 import { useGame } from '../stores/game';
 import { ACCOUNTS_KEY } from './AccountMenu';
 import { useGameErrorText } from './gameText';
+import { useMounted } from './useMounted';
 
 interface Form {
   name: string;
@@ -207,6 +208,7 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
   const check = useMutation({ mutationFn: (p: string) => probeJava(p) });
   // Files are being copied: can take minutes, and nothing else would show that it goes on.
   const [copying, setCopying] = useState(false);
+  const mounted = useMounted();
   const linkNotes = (name: string, links: string[]) => (links.length > 0 ? [t('import.links', { name, links: nameLinks(links) })] : []);
   const action = useMutation({
     mutationFn: async (kind: 'folder' | 'shortcut' | 'duplicate' | 'export') => {
@@ -234,6 +236,10 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       if (saveM.isError) saveM.reset();
     },
     onSuccess: (msg) => setNotice(msg),
+    // Closed meanwhile: nobody may take a backup for saved that is not there.
+    onError: (e) => {
+      if (!mounted.current) useGame.getState().showError(id, e);
+    },
     onSettled: () => setCopying(false),
   });
 

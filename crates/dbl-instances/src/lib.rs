@@ -89,7 +89,20 @@ impl InstanceError {
 }
 
 fn io(e: &std::io::Error) -> InstanceError {
+    if copy::is_full(e) {
+        return InstanceError::NoSpace;
+    }
     InstanceError::Io(e.to_string())
+}
+
+/// Reading the zip and writing the file are one step: which of the two went wrong at `rel`?
+fn unpack_error(rel: &Path, e: &std::io::Error) -> InstanceError {
+    use std::io::ErrorKind::{InvalidData, InvalidInput, UnexpectedEof};
+    match e.kind() {
+        // Damaged content (a wrong checksum, for example).
+        InvalidData | InvalidInput | UnexpectedEof => InstanceError::BadZip(e.to_string()),
+        _ => copy::at(rel, e),
+    }
 }
 
 pub type InstanceResult<T> = Result<T, InstanceError>;
@@ -380,10 +393,7 @@ impl InstanceStore {
         copy.last_played_at = None;
         let from = self.dir(&old.id);
         let skip = |rel: &Path| [FILE, UNFINISHED, "natives"].iter().any(|own| rel == Path::new(own));
-        let size = copy::measure(&from, &skip, &mut |_| true)?;
-        if self.free_space().is_some_and(|free| free < size.on_disk().saturating_add(KEEP_FREE)) {
-            return Err(InstanceError::NoSpace);
-        }
+        self.check_space(&copy::measure(&from, &skip, &mut |_| true)?)?;
         let copied = self.build(&copy, |to| copy::copy(&from, to, &skip, &mut |_| true))?;
         Ok((copy, copied))
     }
@@ -437,6 +447,14 @@ impl InstanceStore {
     /// drive than the rest; it does not exist before the first instance.
     pub fn free_space(&self) -> Option<u64> {
         [&self.dirs.instances(), &self.dirs.root].into_iter().find_map(|d| fs4::available_space(d).ok())
+    }
+
+    /// Is there room for all of it, and something left for the others?
+    fn check_space(&self, size: &Copied) -> InstanceResult<()> {
+        match self.free_space() {
+            Some(free) if free < size.on_disk().saturating_add(KEEP_FREE) => Err(InstanceError::NoSpace),
+            _ => Ok(()),
+        }
     }
 
     /// Creates the folder of a new instance; `fill` writes what belongs into it. Only then comes
@@ -526,11 +544,15 @@ impl InstanceStore {
         if dest_dir.as_deref().is_some_and(inside) {
             return Err(InstanceError::ExportInside);
         }
-        let tmp = dest.with_extension("zip.tmp");
-        let file = std::fs::File::create(&tmp).map_err(|e| io(&e))?;
+        // Two instances saved under the same name do not get in each other's way.
+        let tmp = dest.with_extension(format!("zip.{}.tmp", id.simple()));
+        let file = std::fs::File::create(&tmp).map_err(|e| copy::at(dest, &e))?;
         let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
         let opts = zip::write::SimpleFileOptions::default().large_file(true);
-        let z = |e: zip::result::ZipError| InstanceError::Io(e.to_string());
+        let z = |e: zip::result::ZipError| match e {
+            zip::result::ZipError::Io(e) => copy::at(dest, &e),
+            e => InstanceError::Io(e.to_string()),
+        };
         let mut links = Vec::new();
         let run = (|| -> InstanceResult<()> {
             zip.start_file(FILE, opts).map_err(z)?;
@@ -541,8 +563,8 @@ impl InstanceStore {
                     Item::Folder => zip.add_directory(format!("{name}/"), opts).map_err(z)?,
                     Item::File(_) => {
                         zip.start_file(name, opts).map_err(z)?;
-                        let mut f = std::fs::File::open(game.join(rel)).map_err(|e| io(&e))?;
-                        std::io::copy(&mut f, &mut zip).map_err(|e| io(&e))?;
+                        let mut f = std::fs::File::open(game.join(rel)).map_err(|e| copy::at(rel, &e))?;
+                        std::io::copy(&mut f, &mut zip).map_err(|e| copy::at(rel, &e))?;
                     }
                     Item::Link => links.push(rel.to_path_buf()),
                 }
@@ -550,13 +572,11 @@ impl InstanceStore {
             })?;
             zip.finish().map_err(z)?.flush().map_err(|e| io(&e))
         })();
-        match run {
-            Ok(()) => std::fs::rename(&tmp, dest).map(|()| links).map_err(|e| io(&e)),
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                Err(e)
-            }
+        let saved = run.and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| copy::at(dest, &e)));
+        if saved.is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
+        saved.map(|()| links)
     }
 
     /// Imports a zip made by [`export`](Self::export) as a NEW instance. Everything that
@@ -565,7 +585,7 @@ impl InstanceStore {
     pub fn import(&self, src: &Path, now: i64) -> InstanceResult<Instance> {
         let bad = |why: &str| InstanceError::BadZip(why.to_string());
         let z = |e: zip::result::ZipError| bad(&e.to_string());
-        let file = std::fs::File::open(src).map_err(|e| io(&e))?;
+        let file = std::fs::File::open(src).map_err(|e| bad(&e.to_string()))?;
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(z)?;
         if zip.len() > MAX_IMPORT_ENTRIES {
             return Err(bad("zu viele Dateien"));
@@ -585,7 +605,7 @@ impl InstanceStore {
         {
             let mut entry = zip.by_name(FILE).map_err(|_| bad("keine instance.json"))?;
             std::io::Read::read_to_string(&mut std::io::Read::take(&mut entry, 1024 * 1024), &mut text)
-                .map_err(|e| io(&e))?;
+                .map_err(|e| bad(&e.to_string()))?;
         }
         let mut inst = Instance::from_json(&text).map_err(|e| bad(&e.to_string()))?;
         inst.id = Uuid::new_v4();
@@ -593,6 +613,7 @@ impl InstanceStore {
         inst.playtime_secs = 0;
         inst.last_played_at = None;
         strip_for_sharing(&mut inst);
+        self.check_space(&Copied { files: zip.len() as u64, bytes: declared, links: Vec::new() })?;
 
         self.build(&inst, |dir| {
             let game = dir.join(".minecraft");
@@ -608,15 +629,16 @@ impl InstanceStore {
                 }
                 let out = game.join(rel);
                 if entry.is_dir() {
-                    std::fs::create_dir_all(&out).map_err(|e| io(&e))?;
+                    std::fs::create_dir_all(&out).map_err(|e| copy::at(rel, &e))?;
                     continue;
                 }
                 if let Some(parent) = out.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| io(&e))?;
+                    std::fs::create_dir_all(parent).map_err(|e| copy::at(rel, &e))?;
                 }
-                let mut w = std::fs::File::create(&out).map_err(|e| io(&e))?;
+                let mut w = std::fs::File::create(&out).map_err(|e| copy::at(rel, &e))?;
                 let left = MAX_IMPORT_BYTES - written;
-                let n = std::io::copy(&mut std::io::Read::take(&mut entry, left + 1), &mut w).map_err(|e| io(&e))?;
+                let n = std::io::copy(&mut std::io::Read::take(&mut entry, left + 1), &mut w)
+                    .map_err(|e| unpack_error(rel, &e))?;
                 written += n;
                 if written > MAX_IMPORT_BYTES {
                     return Err(bad("zu groß"));
@@ -1164,6 +1186,52 @@ mod tests {
         #[cfg(not(unix))]
         discard(&half).unwrap();
         assert!(!half.exists() && s.unfinished().is_empty());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_zip_and_a_full_disk_are_told_apart() {
+        use std::io::{ErrorKind, Write};
+        let (s, home) = store("damaged-zip");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let path = home.join("a.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let plain = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file(FILE, plain).unwrap();
+        zip.write_all(a.to_json().unwrap().as_bytes()).unwrap();
+        zip.start_file(".minecraft/saves/Welt/level.dat", plain).unwrap();
+        zip.write_all(b"alles gut").unwrap();
+        zip.finish().unwrap();
+        assert_eq!(s.import(&path, 0).unwrap().name, "A");
+
+        // One changed byte, as from a broken stick: the checksum tells.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(9).position(|w| w == b"alles gut").unwrap();
+        bytes[at] = b'A';
+        std::fs::write(&path, bytes).unwrap();
+        let before = std::fs::read_dir(s.dirs.instances()).unwrap().count();
+        assert!(matches!(s.import(&path, 0), Err(InstanceError::BadZip(_))));
+        assert_eq!(std::fs::read_dir(s.dirs.instances()).unwrap().count(), before, "nothing is left");
+        assert!(matches!(s.import(&home.join("weg.zip"), 0), Err(InstanceError::BadZip(_))));
+
+        let rel = Path::new("saves/Welt/level.dat");
+        assert_eq!(unpack_error(rel, &ErrorKind::StorageFull.into()).code(), "INSTANCE_NO_SPACE");
+        assert_eq!(unpack_error(rel, &ErrorKind::UnexpectedEof.into()).code(), "INSTANCE_BAD_ZIP");
+        assert_eq!(unpack_error(rel, &ErrorKind::PermissionDenied.into()).path(), Some(rel));
+        assert_eq!(io(&ErrorKind::StorageFull.into()).code(), "INSTANCE_NO_SPACE");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_failed_export_leaves_nothing_behind() {
+        let (s, home) = store("export-fails");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let target = home.join("ziel");
+        // A folder has the name already, so the finished zip cannot get it.
+        std::fs::create_dir_all(target.join("a.zip/voll")).unwrap();
+        assert!(s.export(&a.id, &target.join("a.zip")).is_err());
+        let left: Vec<_> = std::fs::read_dir(&target).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, ["a.zip"]);
         std::fs::remove_dir_all(&home).unwrap();
     }
 

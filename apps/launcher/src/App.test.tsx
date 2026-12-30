@@ -64,7 +64,7 @@ describe('in the desktop app', () => {
     localStorage.setItem(TUTORIAL_KEY, '1');
     useNav.setState({ page: 'home' });
     useSettings.setState({ language: 'de' });
-    useGame.setState({ slots: {}, selected: null });
+    useGame.setState({ slots: {}, selected: null, reveal: null, problem: null });
     mockIPC(
       (cmd) => {
         if (cmd === 'game_failed_start') {
@@ -115,6 +115,25 @@ describe('in the desktop app', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Instanzen' }));
     expect(await screen.findByText(/^Der verknüpfte Ordner ist nicht da\./)).toBeInTheDocument();
     expect(scrolledTo).toHaveLength(2);
+  });
+
+  it('a shortcut to an instance that was deleted says so', async () => {
+    failed = { instanceId: null, error: { code: 'INSTANCE_NOT_FOUND', message: 'x' } };
+    renderApp();
+    expect(await screen.findByText('Diese Instanz gibt es nicht mehr.')).toBeInTheDocument();
+    expect(useNav.getState().page).toBe('instances');
+  });
+
+  it('after a crash the window shows the log and the cause, wherever it was', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Einstellungen' }));
+    const ended = { instanceId: 'a', secs: 9, stoppedByUser: false, findings: [], error: null, log: 'a.log' };
+    await act(() => emit('game-exited', { ...ended, code: 0 }));
+    expect(useNav.getState().page).toBe('settings');
+    await act(() => emit('game-exited', { ...ended, code: 1, findings: [{ code: 'OUT_OF_MEMORY', detail: null }] }));
+    expect(useNav.getState().page).toBe('instances');
+    expect(await screen.findByRole('region', { name: 'Spiel-Log' })).toHaveTextContent('Das Spiel ist abgestürzt');
   });
 
   it('stays on the first page if nothing failed', async () => {
