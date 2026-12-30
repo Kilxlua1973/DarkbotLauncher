@@ -43,6 +43,12 @@ pub enum InstanceError {
     Cancelled,
     #[error("Der Ordner mit den Spieldateien ist nicht da.")]
     SourceMissing,
+    #[error("„{}“ geht nicht: {why}.", .path.display())]
+    BadFolder { path: PathBuf, why: &'static str },
+    #[error("Diese Zip-Datei geht nicht: {0}.")]
+    BadZip(String),
+    #[error("Nicht in den Ordner der Instanz selbst speichern.")]
+    ExportInside,
     #[error("Es ist zu wenig Speicherplatz frei.")]
     NoSpace,
     #[error("„{}“ ist gerade in einem anderen Programm geöffnet.", .0.display())]
@@ -59,16 +65,19 @@ impl InstanceError {
             Self::Io(_) => "INSTANCE_IO",
             Self::Cancelled => "cancelled",
             Self::SourceMissing => "INSTANCE_SOURCE_MISSING",
+            Self::BadFolder { .. } => "INSTANCE_BAD_FOLDER",
+            Self::BadZip(_) => "INSTANCE_BAD_ZIP",
+            Self::ExportInside => "INSTANCE_EXPORT_INSIDE",
             Self::NoSpace => "INSTANCE_NO_SPACE",
             Self::InUse(_) => "INSTANCE_IN_USE",
             Self::Copy { .. } => "INSTANCE_COPY",
         }
     }
 
-    /// The file it happened at.
+    /// The file or folder it happened at.
     pub fn path(&self) -> Option<&Path> {
         match self {
-            Self::InUse(path) | Self::Copy { path, .. } => Some(path),
+            Self::InUse(path) | Self::Copy { path, .. } | Self::BadFolder { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -339,8 +348,9 @@ impl InstanceStore {
     }
 
     /// Copy with a new id and "(Kopie)" in the name; worlds and settings are copied,
-    /// natives are not. A linked external folder stays linked (it is not copied). Also returns
-    /// what else was copied, or left out because it is a link.
+    /// natives are not. A linked external folder stays linked (it is not copied): both then use
+    /// the same worlds, and the UI says so. Also returns what else was copied, or left out
+    /// because it is a link.
     pub fn duplicate(&self, id: &Uuid, now: i64) -> InstanceResult<(Instance, Copied)> {
         let old = self.load(id)?;
         let mut copy = old.clone();
@@ -369,18 +379,13 @@ impl InstanceStore {
         leave: &dyn Fn(&Path) -> bool,
         step: Step,
     ) -> InstanceResult<Copied> {
-        let own = self.own_folder_in(from)?;
-        self.build(inst, |dir| {
-            copy::copy(from, &dir.join(".minecraft"), &|rel| Some(rel) == own.as_deref() || leave(rel), step)
-        })
+        self.check_source(from)?;
+        self.build(inst, |dir| copy::copy(from, &dir.join(".minecraft"), leave, step))
     }
 
     /// New instance that uses the game folder of another launcher where it is, without a copy.
     /// Both launchers then work with the same files; deleting the instance here leaves them.
     pub fn link_in(&self, inst: &Instance, dir: &Path) -> InstanceResult<()> {
-        if !dir.is_dir() {
-            return Err(InstanceError::SourceMissing);
-        }
         self.check_linked_dir(dir)?;
         let inst = Instance { linked_game_dir: Some(dir.to_path_buf()), ..inst.clone() };
         self.build(&inst, |_| Ok(()))
@@ -388,25 +393,26 @@ impl InstanceStore {
 
     /// What [`take_in`](Self::take_in) would copy.
     pub fn measure(&self, from: &Path, leave: &dyn Fn(&Path) -> bool, step: Step) -> InstanceResult<Copied> {
-        let own = self.own_folder_in(from)?;
-        copy::measure(from, &|rel| Some(rel) == own.as_deref() || leave(rel), step)
+        self.check_source(from)?;
+        copy::measure(from, leave, step)
     }
 
-    /// The folder with all instances if it lies inside `from` (e.g. a profile that uses the home
-    /// folder): it would be copied into itself, without end.
-    fn own_folder_in(&self, from: &Path) -> InstanceResult<Option<PathBuf>> {
-        let from = std::fs::canonicalize(from).map_err(|_| InstanceError::SourceMissing)?;
-        // It has to exist to be recognised.
+    /// Not a folder that holds the launcher's own data, like the home folder (some profiles use
+    /// it): everything the player has would come along, and the copy into itself, without end.
+    fn check_source(&self, from: &Path) -> InstanceResult<()> {
+        let real = std::fs::canonicalize(from).map_err(|_| InstanceError::SourceMissing)?;
+        // Has to exist to be recognised.
         std::fs::create_dir_all(self.dirs.instances()).map_err(|e| io(&e))?;
-        let own = std::fs::canonicalize(self.dirs.instances()).map_err(|e| io(&e))?;
-        match own.strip_prefix(&from) {
-            Ok(rel) if rel.as_os_str().is_empty() => Err(InstanceError::Invalid(CoreError::Ungueltig {
-                feld: "import",
-                grund: "nicht der Ordner mit den eigenen Instanzen".into(),
-            })),
-            Ok(rel) => Ok(Some(rel.to_path_buf())),
-            Err(_) => Ok(None),
+        if self.own_folders().iter().any(|own| own.starts_with(&real)) {
+            return Err(InstanceError::BadFolder { path: from.to_path_buf(), why: "darin liegt auch der Launcher" });
         }
+        Ok(())
+    }
+
+    /// Real paths (no `..`, links or other spelling) of the data folder and of the one with the
+    /// instances, which can lie on another drive.
+    fn own_folders(&self) -> [PathBuf; 2] {
+        [self.dirs.root.clone(), self.dirs.instances()].map(|d| std::fs::canonicalize(&d).unwrap_or(d))
     }
 
     /// Free space for instances in bytes, if the system tells. Their folder can lie on another
@@ -453,20 +459,17 @@ impl InstanceStore {
     /// A linked game folder must be a real folder of its own: not the root of a drive, not
     /// the launcher's data folder (or inside it), not the folder that contains it.
     fn check_linked_dir(&self, dir: &Path) -> InstanceResult<()> {
-        let bad =
-            |g: &str| InstanceError::Invalid(CoreError::Ungueltig { feld: "linkedGameDir", grund: g.to_string() });
-        if dir.parent().is_none() || dir.components().count() < 2 {
-            return Err(bad("nicht das ganze Laufwerk"));
+        let bad = |why| InstanceError::BadFolder { path: dir.to_path_buf(), why };
+        // A path that depends on where the launcher was started would point elsewhere next time.
+        if !dir.is_absolute() || !dir.is_dir() {
+            return Err(InstanceError::SourceMissing);
         }
-        if !dir.is_dir() {
-            return Err(bad("Ordner gibt es nicht"));
-        }
-        // Real paths (no `..`, links or other spelling): not inside the data folder, and not
-        // the data folder or any folder above it (e.g. the home folder).
         let real = std::fs::canonicalize(dir).map_err(|e| io(&e))?;
-        let root = std::fs::canonicalize(&self.dirs.root).unwrap_or_else(|_| self.dirs.root.clone());
-        if real.starts_with(&root) || root.starts_with(&real) {
-            return Err(bad("nicht der Datenordner des Launchers oder ein Ordner darüber"));
+        if real.parent().is_none() {
+            return Err(bad("das ist ein ganzes Laufwerk"));
+        }
+        if self.own_folders().iter().any(|own| real.starts_with(own) || own.starts_with(&real)) {
+            return Err(bad("er gehört zum Launcher oder enthält ihn"));
         }
         Ok(())
     }
@@ -487,10 +490,7 @@ impl InstanceStore {
                 .any(|own| d.starts_with(own))
         };
         if dest_dir.as_deref().is_some_and(inside) {
-            return Err(InstanceError::Invalid(CoreError::Ungueltig {
-                feld: "export",
-                grund: "nicht in den Ordner der Instanz speichern".into(),
-            }));
+            return Err(InstanceError::ExportInside);
         }
         let tmp = dest.with_extension("zip.tmp");
         let file = std::fs::File::create(&tmp).map_err(|e| io(&e))?;
@@ -528,7 +528,7 @@ impl InstanceStore {
     /// points to the other computer or could run programs is dropped: linked folders, own
     /// Java path, account, environment variables, dangerous JVM arguments.
     pub fn import(&self, src: &Path, now: i64) -> InstanceResult<Instance> {
-        let bad = |g: &str| InstanceError::Invalid(CoreError::Ungueltig { feld: "import", grund: g.to_string() });
+        let bad = |why: &str| InstanceError::BadZip(why.to_string());
         let z = |e: zip::result::ZipError| bad(&e.to_string());
         let file = std::fs::File::open(src).map_err(|e| io(&e))?;
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(z)?;
@@ -552,7 +552,7 @@ impl InstanceStore {
             std::io::Read::read_to_string(&mut std::io::Read::take(&mut entry, 1024 * 1024), &mut text)
                 .map_err(|e| io(&e))?;
         }
-        let mut inst = Instance::from_json(&text)?;
+        let mut inst = Instance::from_json(&text).map_err(|e| bad(&e.to_string()))?;
         inst.id = Uuid::new_v4();
         inst.created_at = now;
         inst.playtime_secs = 0;
@@ -740,7 +740,7 @@ mod tests {
 
         let zip = home.join("export.zip");
         // Not into its own folder (would pack itself).
-        assert!(s.export(&a.id, &game.join("x.zip")).is_err());
+        assert!(matches!(s.export(&a.id, &game.join("x.zip")), Err(InstanceError::ExportInside)));
         s.export(&a.id, &zip).unwrap();
         // The zip carries nothing personal.
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
@@ -965,14 +965,18 @@ mod tests {
         let there = s.load(&inst.id).unwrap();
         assert_eq!((s.game_dir(&there), there.name.as_str()), (from.clone(), "Neu"));
         assert_eq!(entries(&s.dir(&inst.id).join(".minecraft")), 0);
-        s.delete(&inst.id, 6).unwrap();
+        // A duplicate uses the same folder; nothing in there is copied.
+        let (copy, copied) = s.duplicate(&inst.id, 6).unwrap();
+        assert_eq!((s.game_dir(&copy), copied.files), (from.clone(), 0));
+        s.delete(&copy.id, 7).unwrap();
+        s.delete(&inst.id, 8).unwrap();
         assert_eq!(snapshot(&from), before);
 
         let missing = s.link_in(&Instance::new("Weg", "1.21", 5), &home.join("weg"));
         assert!(matches!(missing, Err(InstanceError::SourceMissing)));
         // A folder above the launcher's own data would contain itself.
         let above = s.link_in(&Instance::new("Oben", "1.21", 5), &home);
-        assert!(matches!(above, Err(InstanceError::Invalid(_))));
+        assert!(matches!(above, Err(InstanceError::BadFolder { .. })));
         assert_eq!(entries(&home.join(".darkbot-launcher/instances")), 0);
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -1020,22 +1024,30 @@ mod tests {
     fn never_copied_into_itself() {
         let (s, home) = store("takein-self");
         std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(home.join("options.txt"), "o").unwrap();
-        // A profile that uses the home folder; there is no instance yet.
-        for name in ["Erste", "Zweite"] {
-            let inst = Instance::new(name, "1.21", 5);
-            let mut files = 0;
-            s.take_in(&inst, &home, &|_| false, &mut |_| {
-                files += 1;
-                files < 50
-            })
-            .unwrap();
-            assert_eq!(files, 1, "{name}");
+        std::fs::write(home.join("privat.txt"), "o").unwrap();
+        let root = home.join(".darkbot-launcher");
+        let all = root.join("instances");
+        // A profile that uses the home folder (there is no instance yet), and our own folders.
+        for from in [&home, &root, &all] {
+            let never = &mut |_: u64| -> bool { panic!("nothing is read") };
+            let measured = s.measure(from, &|_| false, never);
+            assert!(matches!(measured, Err(InstanceError::BadFolder { .. })), "{measured:?}");
+            let e = s.take_in(&Instance::new("Neu", "1.21", 5), from, &|_| false, never).unwrap_err();
+            assert_eq!((e.code(), e.path()), ("INSTANCE_BAD_FOLDER", Some(from.as_path())));
         }
-        let all = home.join(".darkbot-launcher/instances");
-        let inst = Instance::new("Alle", "1.21", 5);
-        assert!(matches!(s.take_in(&inst, &all, &|_| false, &mut |_| true), Err(InstanceError::Invalid(_))));
-        assert_eq!(entries(&all), 2);
+        assert_eq!(entries(&all), 0);
+        // The instances lie on another drive, reached through a link.
+        #[cfg(unix)]
+        {
+            let drive = home.join("laufwerk");
+            std::fs::create_dir_all(drive.join("instances")).unwrap();
+            std::fs::remove_dir(&all).unwrap();
+            std::os::unix::fs::symlink(drive.join("instances"), &all).unwrap();
+            for from in [&home, &drive] {
+                assert!(matches!(s.measure(from, &|_| false, &mut |_| true), Err(InstanceError::BadFolder { .. })));
+                assert!(matches!(s.check_linked_dir(from), Err(InstanceError::BadFolder { .. })));
+            }
+        }
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -1115,7 +1127,12 @@ mod tests {
         let slip = make(&[("instance.json", &json), (".minecraft/../../escape.txt", "x")]);
         assert!(s.import(&slip, 0).is_err());
         assert!(!home.join(".darkbot-launcher/escape.txt").exists());
-        assert!(s.import(&make(&[(".minecraft/a", "x")]), 0).is_err(), "no instance.json");
+        // Modpacks and instances of other launchers, and something that is no zip at all.
+        for file in [("manifest.json", "{}"), ("instance.json", r#"{"mcVersion":"1.21"}"#)] {
+            assert!(matches!(s.import(&make(&[file]), 0), Err(InstanceError::BadZip(_))), "{file:?}");
+        }
+        std::fs::write(home.join("text.zip"), "kein Zip").unwrap();
+        assert!(matches!(s.import(&home.join("text.zip"), 0), Err(InstanceError::BadZip(_))));
         // linked folder from the other computer is dropped
         let ok = make(&[("instance.json", &json), (".minecraft/options.txt", "o"), ("outside.txt", "ignored")]);
         let imported = s.import(&ok, 0).unwrap();
@@ -1130,14 +1147,18 @@ mod tests {
         let (s, home) = store("linkcheck");
         let a = s.create("A", "1.21", 0).unwrap();
         std::fs::create_dir_all(home.join("x")).unwrap();
+        let code = |dir: &str| s.update(&a.id, &serde_json::json!({ "linkedGameDir": dir })).unwrap_err().code();
         for bad in [
             "/".to_string(),
             home.join("x/../.darkbot-launcher").display().to_string(),
             home.join(".darkbot-launcher").display().to_string(),
             home.display().to_string(),
-            home.join("missing").display().to_string(),
         ] {
-            assert!(s.update(&a.id, &serde_json::json!({ "linkedGameDir": bad })).is_err(), "{bad}");
+            assert_eq!(code(&bad), "INSTANCE_BAD_FOLDER", "{bad}");
+        }
+        // Not there, or only from where the tests happen to run.
+        for missing in [home.join("missing").to_str().unwrap(), "src"] {
+            assert_eq!(code(missing), "INSTANCE_SOURCE_MISSING", "{missing}");
         }
         let ok = home.join("mc");
         std::fs::create_dir_all(&ok).unwrap();

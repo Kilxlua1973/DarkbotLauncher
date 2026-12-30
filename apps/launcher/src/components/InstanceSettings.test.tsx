@@ -208,6 +208,14 @@ describe('InstanceSettings', () => {
     expect(await screen.findByText(/^„Zweite“ angelegt\. „Zweite“: Nur verknüpft .*W0, .*W9 …$/)).not.toHaveTextContent('W10');
   });
 
+  it('duplicating a linked instance tells that both use the same worlds', async () => {
+    api.getInstance.mockResolvedValue({ ...base, linkedGameDir: '/home/u/.minecraft' });
+    api.duplicateInstance.mockResolvedValueOnce({ name: 'Zweite', links: [] });
+    renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplizieren' }));
+    expect(await screen.findByText(/^„Zweite“ angelegt\. Achtung: Beide benutzen denselben verknüpften Ordner\./)).toBeInTheDocument();
+  });
+
   it('cancelled save dialog does nothing', async () => {
     dialog.save.mockResolvedValue(null);
     renderIt();

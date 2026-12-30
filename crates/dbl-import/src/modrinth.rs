@@ -13,18 +13,23 @@ use crate::text::{number, unix_time};
 use crate::version::{loader, Parsed};
 use crate::{folder_missing, plain_name, Found, Launcher, Problem, Scan, Why};
 
+// Broken JSON in a single row would end the whole query, so it is checked first (`10`: as text or
+// in SQLite's own form).
+
 /// Since June 2026.
 const NEW: &str = "
     SELECT i.path, i.name, c.game_version, c.loader, c.loader_version,
         (SELECT g.group_name FROM instance_groups g WHERE g.instance_id = i.id ORDER BY g.group_name LIMIT 1),
         i.last_played, i.submitted_time_played + i.recent_time_played,
-        (SELECT json(o.overrides) FROM instance_launch_overrides o WHERE o.instance_id = i.id)
+        (SELECT iif(json_valid(o.overrides, 10), json(o.overrides), NULL)
+            FROM instance_launch_overrides o WHERE o.instance_id = i.id)
     FROM instances i LEFT JOIN instance_content_sets c ON c.id = coalesce(i.applied_content_set_id,
         (SELECT s.id FROM instance_content_sets s WHERE s.instance_id = i.id ORDER BY s.created LIMIT 1))";
 
 /// Before; brought into the same shape.
 const OLD: &str = "
-    SELECT path, name, game_version, mod_loader, mod_loader_version, json_extract(groups, '$[0]'),
+    SELECT path, name, game_version, mod_loader, mod_loader_version,
+        iif(json_valid(groups, 10), json_extract(groups, '$[0]'), NULL),
         last_played, submitted_time_played + recent_time_played,
         json_object('memory', json_object('maximum', override_mc_memory_max),
             'game_resolution', json_array(override_mc_game_resolution_x, override_mc_game_resolution_y),

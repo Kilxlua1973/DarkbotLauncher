@@ -144,7 +144,8 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
   oder In-Game Account Switcher. Wer so eine Datei bekommt, kann das Konto benutzen. Erkannt wird am Namen; ein
   unbekannter Mod kann trotzdem etwas unter `config/` ablegen.
 - Duplizieren kopiert alles, auch diese Dateien: Die Kopie bleibt ja auf demselben Computer. Verknüpfte Ordner in der
-  Instanz kommen nicht mit, die Meldung nennt sie.
+  Instanz kommen nicht mit, die Meldung nennt sie. Ist der Spielordner selbst verknüpft, benutzen ihn danach beide; auch
+  das sagt die Meldung.
 - Import: dieselbe Bereinigung noch einmal (eine fremde Datei kann alles enthalten). JVM-Argumente werden komplett
   verworfen, weil Argumentdateien (`@datei`) oder `-XX:VMOptionsFile` jede Sperrliste umgehen. Grenzen: 200 000 Dateien,
   8 GB, je Datei höchstens 200-fach gepackt; Pfade nach außen und Verknüpfungen werden abgelehnt bzw. übersprungen;

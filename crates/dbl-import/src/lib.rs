@@ -273,9 +273,11 @@ pub fn scan_folder(dir: &Path) -> Scan {
     if scan_one(dir, None, &mut scan) {
         return scan.finish();
     }
-    // The database lies next to the folder `profiles`; maybe that or a single profile was picked.
-    if let Some(root) = dir.ancestors().take(3).find(|d| d.join("app.db").is_file()) {
-        modrinth::scan(root, (root != dir).then_some(dir), &mut scan);
+    // The database of the Modrinth App lies next to the folder `profiles`; maybe that or a single
+    // profile was picked. (Other programs have an `app.db` as well.)
+    let above = |root: &&Path| dir.starts_with(root.join("profiles")) && root.join("app.db").is_file();
+    if let Some(root) = dir.ancestors().skip(1).take(2).find(above) {
+        modrinth::scan(root, Some(dir), &mut scan);
         return scan.finish();
     }
     for game in ["", ".minecraft", "minecraft"].map(|sub| dir.join(sub)) {

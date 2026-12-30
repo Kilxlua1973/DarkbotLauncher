@@ -31,6 +31,11 @@ exit 0
 AR
 chmod +x "$tmp/cc" "$tmp/ar"
 
+# Another clippy knows other warnings, and GitHub counts them as errors.
+want=$(sed -n 's/^ *toolchain: *//p' .github/workflows/ci.yml | head -n 1)
+have=$(rustc --version | cut -d ' ' -f 2)
+[ "$have" = "$want" ] || echo "Note: this is Rust $have, GitHub uses $want. The results can differ."
+
 status=0
 for target in x86_64-pc-windows-gnu aarch64-apple-darwin; do
   t=$(echo "$target" | tr '-' '_')

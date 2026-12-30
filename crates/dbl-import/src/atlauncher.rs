@@ -7,7 +7,7 @@ use dbl_core::instance::Loader;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::text::{iso_time, number, read_json, text, unix_time};
+use crate::text::{iso_time, number, read_json_with_mods, text, unix_time};
 use crate::version::{loader, Parsed};
 use crate::{Found, Launcher, Read};
 
@@ -30,7 +30,7 @@ struct Part {
 
 /// `None`: not a file of ATLauncher.
 pub fn read(dir: &Path) -> Option<Read> {
-    let file: File = read_json(&dir.join("instance.json"))?;
+    let file: File = read_json_with_mods(&dir.join("instance.json"))?;
     let part = file.launcher?;
     let parsed = text(&file.id).map(|minecraft| {
         let found = match text(&part.loader_version["type"]) {

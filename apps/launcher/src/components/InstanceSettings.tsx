@@ -207,8 +207,10 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       if (kind === 'duplicate') {
         const { name, links } = await duplicateInstance(id);
         void qc.invalidateQueries({ queryKey: INSTANCES_KEY });
-        const done = t('instanceSettings.duplicated', { name });
-        return links.length > 0 ? `${done} ${t('import.links', { name, links: nameLinks(links) })}` : done;
+        const notes = [t('instanceSettings.duplicated', { name })];
+        if (inst.data?.linkedGameDir) notes.push(t('instanceSettings.duplicatedLinked'));
+        if (links.length > 0) notes.push(t('import.links', { name, links: nameLinks(links) }));
+        return notes.join(' ');
       }
       const fileName = (form?.name ?? 'instanz').replace(/[^\p{L}\p{N} _-]/gu, '_').trim() || 'instanz';
       const path = await save({ defaultPath: `${fileName}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] });

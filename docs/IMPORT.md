@@ -31,7 +31,11 @@ Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Lau
   in Ruhe. Löscht ihn der andere Launcher, sind die Welten auch hier weg. Der Ordner steht in den Einstellungen der Instanz
   als „Externer .minecraft-Ordner“ und lässt sich dort wieder lösen.
 
-Verknüpfen geht nicht mit einem Ordner, in dem die Daten dieses Launchers liegen (zum Beispiel dem Home-Ordner).
+Beides geht nicht mit einem Ordner, in dem auch die Daten dieses Launchers liegen (zum Beispiel dem Benutzerordner):
+Kopiert käme alles mit, was man hat. Abhilfe: dem Profil im anderen Launcher einen eigenen Spielordner geben und `saves`
+dorthin verschieben.
+
+Wird eine verknüpfte Instanz dupliziert, benutzt die Kopie denselben Ordner. Die Meldung sagt das.
 
 ## Was mitkommt
 
@@ -49,7 +53,7 @@ Verknüpfen geht nicht mit einem Ordner, in dem die Daten dieses Launchers liege
   draußen.)
 - Verknüpfte Ordner im Spielordner: Beim Kopieren wird ihnen nicht gefolgt, das Ergebnis nennt sie.
 - Jar-Mods und selbst geänderte Bestandteile (Prism, MultiMC). Die Liste weist darauf hin.
-- Von zwei Modloadern zugleich (zum Beispiel Forge mit OptiFine) der weniger wichtige. Auch das steht in der Liste.
+- Von zwei Modloadern zugleich (LiteLoader neben Forge) der weniger wichtige. Auch das steht in der Liste.
 - Symbole und die Herkunft eines Modpacks (kommt mit den Modpacks).
 
 Ein Modloader, den der Launcher nicht kennt, wird zu Vanilla mit Hinweis: Die Welten zählen mehr. Lässt sich eine

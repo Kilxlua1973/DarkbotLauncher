@@ -266,7 +266,8 @@ const OLD_TABLES: &str = "
         1704164645, 100, 20, 6144, 1, 1920, 1080);
     INSERT INTO profiles VALUES ('v', 'Vanilla', '1.21', 'vanilla', NULL, jsonb('[]'), NULL, 0, 0, NULL, NULL, NULL, NULL);
     INSERT INTO profiles VALUES ('../../boese', 'Raus', '1.21', 'vanilla', NULL, jsonb('[]'), NULL, 0, 0, NULL, NULL, NULL, NULL);
-    INSERT INTO profiles VALUES ('weg', 'Weg', '1.21', 'vanilla', NULL, jsonb('[]'), NULL, 0, 0, NULL, NULL, NULL, NULL);";
+    INSERT INTO profiles VALUES ('weg', 'Weg', '1.21', 'vanilla', NULL, jsonb('[]'), NULL, 0, 0, NULL, NULL, NULL, NULL);
+    INSERT INTO profiles VALUES ('defekt', 'Defekt', '1.21', 'vanilla', NULL, '[\"x', NULL, 7, 0, NULL, NULL, NULL, NULL);";
 
 const NEW_TABLES: &str = "
     CREATE TABLE settings (id INTEGER NOT NULL CHECK (id = 0), custom_dir TEXT NULL);
@@ -284,7 +285,8 @@ const NEW_TABLES: &str = "
     INSERT INTO instance_content_sets VALUES ('s4', '2', '1.21.4', 'fabric', '0.16.9', 9);
     INSERT INTO instance_content_sets VALUES ('s3', '2', '1.21', 'vanilla', NULL, 5);
     INSERT INTO instance_groups VALUES ('1', 'Z'), ('1', 'Abenteuer');
-    INSERT INTO instance_launch_overrides VALUES ('1', jsonb('{\"memory\": {\"maximum\": 4096}, \"game_resolution\": [1280, 720]}'));";
+    INSERT INTO instance_launch_overrides VALUES ('1', jsonb('{\"memory\": {\"maximum\": 4096}, \"game_resolution\": [1280, 720]}'));
+    INSERT INTO instance_launch_overrides VALUES ('2', x'ff00');";
 
 #[test]
 fn modrinth_app_before_june_2026() {
@@ -293,6 +295,7 @@ fn modrinth_app_before_june_2026() {
     modrinth_db(&root.join("app.db"), OLD_TABLES);
     h.write("data/ModrinthApp/profiles/Mein Pack/options.txt", "o");
     h.write("data/ModrinthApp/profiles/v/options.txt", "o");
+    h.write("data/ModrinthApp/profiles/defekt/options.txt", "o");
     h.write("data/boese/options.txt", "o");
 
     let before = snapshot(&h.0);
@@ -302,9 +305,10 @@ fn modrinth_app_before_june_2026() {
     let f = by_name(&s);
     assert_eq!(
         f.keys().copied().collect::<Vec<_>>(),
-        ["Mein Pack!", "Vanilla"],
+        ["Defekt", "Mein Pack!", "Vanilla"],
         "a path that leads outside is ignored"
     );
+    assert_eq!((f["Defekt"].group.clone(), f["Defekt"].playtime_secs), (None, 7), "one broken field hides nothing");
     let pack = f["Mein Pack!"];
     assert_eq!(pack.game.loader, Loader::Quilt { version: "0.26.0".into() });
     assert_eq!(
@@ -317,7 +321,7 @@ fn modrinth_app_before_june_2026() {
     assert_eq!(why(&s), [(Launcher::Modrinth, "Weg", Why::FolderMissing)]);
 
     // Picked by hand: the folder of the app, all profiles, a single one.
-    for (dir, n) in [(root.clone(), 2), (root.join("profiles"), 2), (root.join("profiles/v"), 1)] {
+    for (dir, n) in [(root.clone(), 3), (root.join("profiles"), 3), (root.join("profiles/v"), 1)] {
         assert_eq!(scan_folder(&dir).found.len(), n, "{}", dir.display());
     }
 }
@@ -590,6 +594,12 @@ fn folder_picked_by_hand() {
     );
     assert_eq!(names(&h.0.join("alt")).len(), 1);
     assert_eq!(names(&h.0.join("alt/.minecraft")).len(), 1);
+    // Any other program can have an `app.db`, too.
+    h.write("usb/app.db", "etwas anderes");
+    assert_eq!(names(&usb.join("Prism")), both);
+    h.write("usb/Prism/app.db", "etwas anderes");
+    let s = scan_folder(&usb.join("Prism"));
+    assert_eq!((s.found.len(), why(&s)), (2, vec![(Launcher::Modrinth, "app.db", Why::Unreadable)]));
     // Nothing in it, not there at all, or our own instances (same file name, other content).
     h.write("eigene/instances/x/instance.json", Instance::new("Eigene", "1.21", 0).to_json().unwrap());
     h.write("eigene/instances/y/config.json", "{\"other\": 1}");

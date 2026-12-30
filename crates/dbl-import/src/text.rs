@@ -8,15 +8,25 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// Larger files are not read. (CurseForge lists every mod with all its details in one JSON
-/// file: some tens of MB for the biggest packs.)
-const MAX_BYTES: u64 = 128 * 1024 * 1024;
+/// Larger files are not read: in memory, JSON can take 30 times the space it has on the disk.
+const MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// CurseForge and ATLauncher list every mod with all its details in one file: some tens of MB
+/// for the biggest packs. Only a few fields of it are kept.
+const MAX_BYTES_WITH_MODS: u64 = 128 * 1024 * 1024;
 
 /// Text of a file: without byte order mark, broken characters replaced.
 pub fn read_text(path: &Path) -> Option<String> {
+    read_up_to(path, MAX_BYTES)
+}
+
+fn read_up_to(path: &Path, max: u64) -> Option<String> {
+    // Opening something else (a named pipe) could wait forever.
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
     let mut bytes = Vec::new();
-    std::fs::File::open(path).ok()?.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > MAX_BYTES {
+    std::fs::File::open(path).ok()?.take(max + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > max {
         return None;
     }
     let text = String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
@@ -28,6 +38,11 @@ pub fn read_text(path: &Path) -> Option<String> {
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_str(&read_text(path)?).ok()
+}
+
+/// For a file that lists all mods; `T` must only have the fields that are needed.
+pub fn read_json_with_mods<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    serde_json::from_str(&read_up_to(path, MAX_BYTES_WITH_MODS)?).ok()
 }
 
 /// A text that is not empty, without spaces around it.
@@ -195,6 +210,27 @@ mod tests {
         std::fs::write(&p, b"{\"name\":\"\xff\"}").unwrap();
         assert_eq!(read_json::<Value>(&p), Some(json!({"name": "\u{fffd}"})));
         assert_eq!(read_json::<Value>(&dir.join("fehlt")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn huge_files_and_things_that_are_no_file() {
+        let dir = std::env::temp_dir().join(format!("dbl-import-huge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.json");
+        let body = |len: u64| format!("{{\"a\":1}}{}", " ".repeat(usize::try_from(len).unwrap() - 7));
+        std::fs::write(&p, body(MAX_BYTES)).unwrap();
+        assert_eq!(read_json::<Value>(&p), Some(json!({"a": 1})));
+        std::fs::write(&p, body(MAX_BYTES + 1)).unwrap();
+        assert_eq!(read_json::<Value>(&p), None);
+        assert_eq!(read_json_with_mods::<Value>(&p), Some(json!({"a": 1})));
+        assert_eq!(read_text(&dir), None);
+        #[cfg(unix)]
+        {
+            let pipe = dir.join("pipe");
+            assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+            assert_eq!(read_text(&pipe), None, "does not wait for it");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

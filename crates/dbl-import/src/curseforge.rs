@@ -7,7 +7,7 @@ use dbl_core::instance::Loader;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::text::{iso_time, number, read_json, text};
+use crate::text::{iso_time, number, read_json_with_mods, text};
 use crate::version::{loader, Parsed, UnknownLoader};
 use crate::{unreadable, Found, Launcher, Read};
 
@@ -25,7 +25,7 @@ struct File {
 }
 
 pub fn read(dir: &Path) -> Read {
-    let Some(file) = read_json::<File>(&dir.join("minecraftinstance.json")) else {
+    let Some(file) = read_json_with_mods::<File>(&dir.join("minecraftinstance.json")) else {
         return Err(unreadable(Launcher::CurseForge, dir));
     };
     let parsed = text(&file.game_version).map(|minecraft| {
