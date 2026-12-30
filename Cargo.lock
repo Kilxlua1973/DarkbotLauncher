@@ -851,6 +851,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbl-darkbot"
+version = "0.1.0"
+dependencies = [
+ "dbl-auth",
+ "dbl-core",
+ "dbl-darkbot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "url",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
 name = "dbl-download"
 version = "0.1.0"
 dependencies = [
