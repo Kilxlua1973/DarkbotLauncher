@@ -85,6 +85,7 @@ img.pixel {
 .dbl-sidebar {
   flex-direction: column;
   width: 15rem;
+  overflow-y: auto; /* großer Text in einem kleinen Fenster */
   border-right-width: 1px;
 }
 .dbl-sidebar__list {
