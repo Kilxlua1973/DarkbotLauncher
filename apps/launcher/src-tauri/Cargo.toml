@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 dbl-core = { path = "../../../crates/dbl-core" }
 dbl-auth = { path = "../../../crates/dbl-auth", features = ["keychain"] }
+dbl-darkbot = { path = "../../../crates/dbl-darkbot" }
 dbl-download = { path = "../../../crates/dbl-download" }
 dbl-java = { path = "../../../crates/dbl-java" }
 dbl-instances = { path = "../../../crates/dbl-instances" }

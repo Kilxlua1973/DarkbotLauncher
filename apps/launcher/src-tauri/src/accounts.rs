@@ -21,7 +21,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::OnceCell;
 
-type Service = AccountService<AnyStore>;
+use crate::keychain::Keychain;
+
+type Service = AccountService<Arc<AnyStore>>;
 
 /// The running login (at most one).
 struct Attempt {
@@ -33,13 +35,14 @@ struct Attempt {
 
 pub struct AccountsState {
     accounts_path: PathBuf,
+    keychain: Arc<Keychain>,
     service: OnceCell<Result<(Arc<Service>, bool), CommandError>>,
     attempt: std::sync::Mutex<Option<Attempt>>,
 }
 
 impl AccountsState {
-    pub fn new(accounts_path: PathBuf) -> Self {
-        Self { accounts_path, service: OnceCell::new(), attempt: std::sync::Mutex::new(None) }
+    pub fn new(accounts_path: PathBuf, keychain: Arc<Keychain>) -> Self {
+        Self { accounts_path, keychain, service: OnceCell::new(), attempt: std::sync::Mutex::new(None) }
     }
 
     /// Session for a game start: the instance's fixed account or the active one, with the
@@ -56,15 +59,12 @@ impl AccountsState {
         Ok(session?)
     }
 
-    /// The service, created on first use. Probing the keychain may block (unlock dialog),
-    /// so it runs on a blocking thread and never during app start-up itself.
+    /// The service, created on first use.
     async fn service(&self) -> Result<(Arc<Service>, bool), CommandError> {
         self.service
             .get_or_init(|| async {
                 let client = AuthClient::official().map_err(CommandError::from)?;
-                let (store, _probe_error) = tokio::task::spawn_blocking(AnyStore::detect)
-                    .await
-                    .map_err(|e| CommandError::other(e.to_string()))?;
+                let store = self.keychain.store().await.map_err(CommandError::from)?;
                 let persistent = store.persistent();
                 Ok((Arc::new(AccountService::new(client, store, self.accounts_path.clone())), persistent))
             })
@@ -166,7 +166,7 @@ struct FailedEvent<'a> {
 }
 
 /// Brings the launcher window to the front after the browser step.
-fn focus_main(app: &AppHandle) {
+pub(crate) fn focus_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.set_focus();
