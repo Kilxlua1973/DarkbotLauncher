@@ -6,6 +6,7 @@ const PHASE: Record<PageId, number> = {
   home: 1,
   instances: 1,
   settings: 1,
+  darkbot: 1,
   mods: 2,
   worlds: 2,
   cosmetics: 3,

@@ -1,4 +1,4 @@
-// Sitzung beim Darkbot-Backend (ab Phase 3).
+// Rolle beim DarkBot-Konto. Gesetzt und wieder genommen wird sie nur in App.tsx (`useDarkbot`).
 //
 // Sicherheitsregel: Die Rolle kommt AUSSCHLIESSLICH aus einer Antwort des Servers. Der Launcher
 // rät nie selbst (nicht über den Namen, nicht über eine UUID im Code). Ohne bestätigte Rolle

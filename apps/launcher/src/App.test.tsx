@@ -6,17 +6,21 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { TUTORIAL_KEY } from './components/FirstRun';
+import { useDarkbotLogin } from './stores/darkbotLogin';
 import { useGame } from './stores/game';
 import { useNav } from './stores/navigation';
+import { useSession } from './stores/session';
 import { useSettings } from './stores/settings';
+import { endRust, mockRust, overview, problem, PROFILE, SIGNED_IN, SIGNED_OUT, step, type Answers } from './test/darkbot';
 
 function renderApp(splashMs = 0) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <App splashMs={splashMs} />
     </QueryClientProvider>,
   );
+  return { ...view, qc };
 }
 
 describe('App', () => {
@@ -76,6 +80,7 @@ describe('in the desktop app', () => {
           game_running: [],
           instances_list: { instances: [survival], broken: 0 },
           accounts_list: { persistent: true, desktop: true, accounts: [] },
+          darkbot_state: SIGNED_OUT,
         };
         if (cmd in answers) return answers[cmd];
         throw new Error(`not part of this test: ${cmd}`);
@@ -140,5 +145,105 @@ describe('in the desktop app', () => {
     renderApp();
     await waitFor(() => expect(screen.getByRole('option', { name: 'Survival · 1.21' })).toBeInTheDocument());
     expect(useNav.getState().page).toBe('home');
+  });
+});
+
+describe('the DarkBot account', () => {
+  const role = () => useSession.getState().confirmedRole;
+  const page = () => useNav.getState().page;
+  const owner = { ...SIGNED_IN, profile: { ...PROFILE, role: 'owner' as const } };
+
+  function start(more: Answers) {
+    const answers: Answers = {
+      game_running: [],
+      game_failed_start: null,
+      instances_list: { instances: [], broken: 0 },
+      accounts_list: { persistent: true, accounts: [] },
+      darkbot_overview: () => overview(),
+      darkbot_messages: { messages: [], more: false, unread: 0 },
+      darkbot_devices: [],
+      ...more,
+    };
+    return { answers, ...mockRust(answers), ...renderApp() };
+  }
+
+  beforeEach(() => {
+    localStorage.setItem(TUTORIAL_KEY, '1');
+    useNav.setState({ page: 'home' });
+    useSettings.setState({ language: 'de' });
+    useSession.setState({ confirmedRole: null });
+    useDarkbotLogin.getState().finish();
+  });
+  afterEach(endRust);
+
+  it('asks DarkBot nothing until the page is opened', async () => {
+    const rust = start({ darkbot_state: SIGNED_IN });
+    await waitFor(() => expect(role()).toBe('user'));
+    expect(rust.asked()).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    expect(await screen.findByRole('region', { name: 'Deine Bots' })).toBeInTheDocument();
+  });
+
+  it('the role comes from the server and goes when the account goes', async () => {
+    const { answers } = start({ darkbot_state: { ...SIGNED_IN, profile: null } });
+    await screen.findByRole('heading', { name: 'Willkommen zurück' });
+    // Angemeldet, aber in diesem Lauf noch nicht bestätigt.
+    expect(role()).toBeNull();
+
+    answers.darkbot_state = owner;
+    await act(() => emit('darkbot-changed'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Owner' }));
+    expect(role()).toBe('owner');
+
+    answers.darkbot_state = SIGNED_OUT;
+    await act(() => emit('darkbot-changed'));
+    await waitFor(() => expect(role()).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Owner' })).toBeNull();
+    // Die Seite dazu darf auch nicht offen bleiben.
+    expect(page()).toBe('home');
+  });
+
+  it('without an account a left-over profile counts for nothing', async () => {
+    const { sent } = start({ darkbot_state: { ...owner, account: null } });
+    await waitFor(() => expect(sent('darkbot_state').length).toBeGreaterThan(0));
+    await act(async () => undefined);
+    expect(role()).toBeNull();
+  });
+
+  it('confirmed in the browser: the launcher shows the page where it goes on', async () => {
+    start({ darkbot_state: SIGNED_OUT, darkbot_login_browser: () => step.browser() });
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Browser öffnen' }));
+    await screen.findByText('42');
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await act(() => emit('darkbot-login', step.browser({ seen: true })));
+    expect(page()).toBe('home');
+    await act(() => emit('darkbot-login', { ...step.confirm(), attemptId: 'older' }));
+    expect(page()).toBe('home');
+    await act(() => emit('darkbot-login', step.confirm()));
+    expect(page()).toBe('darkbot');
+    expect(screen.getByRole('region', { name: 'Bist du das?' })).toBeInTheDocument();
+  });
+
+  it('an attempt that fails in the background says why', async () => {
+    start({ darkbot_state: SIGNED_OUT, darkbot_login_browser: () => step.browser() });
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Browser öffnen' }));
+    await screen.findByText('42');
+    await act(() => emit('darkbot-login-failed', { attemptId: 'a1', ...problem('LOGIN_EXPIRED') }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Diese Anmeldung ist abgelaufen. Bitte fang noch einmal an.');
+    expect(screen.queryByText('42')).toBeNull();
+  });
+
+  it('ended on another device: back to the login, with the reason, and nothing of the account is left', async () => {
+    const { answers, qc } = start({ darkbot_state: SIGNED_IN });
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    await screen.findByRole('region', { name: 'Deine Bots' });
+    expect(qc.getQueryCache().findAll({ queryKey: ['darkbot', 'data'] })).toHaveLength(3);
+    answers.darkbot_state = { ...SIGNED_OUT, signedOut: { reason: 'ended', at: 1 } };
+    await act(() => emit('darkbot-changed'));
+    expect(await screen.findByText(/^DarkBot hat diesen Launcher abgemeldet\./)).toBeInTheDocument();
+    expect(qc.getQueryCache().findAll({ queryKey: ['darkbot', 'data'] })).toEqual([]);
   });
 });
