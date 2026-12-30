@@ -15,7 +15,7 @@ export function Settings() {
   const info = useQuery({ queryKey: ['appInfo'], queryFn: getAppInfo, staleTime: Infinity });
 
   return (
-    <section className="flex h-full flex-col gap-8 overflow-auto p-10">
+    <section className="relative flex h-full flex-col gap-8 overflow-auto p-10">
       <h1 className="font-pixel text-3xl text-text">{t('nav.settings')}</h1>
 
       <fieldset className="flex flex-col gap-3">

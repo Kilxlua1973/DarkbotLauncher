@@ -119,7 +119,8 @@ export function VersionInstaller() {
       {dl.result && !dl.running && (
         <p role="status" className="text-sm text-success">
           {t('versions.done', {
-            version: dl.result.version,
+            // For an instance its name; the version id of a mod loader says little.
+            version: dl.version ?? dl.result.version,
             downloaded: dl.result.downloaded,
             skipped: dl.result.skipped,
           })}

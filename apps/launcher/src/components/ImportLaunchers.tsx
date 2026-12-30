@@ -19,7 +19,7 @@ function Progress({ progress }: { progress: ImportProgress | null }) {
   return (
     <div className="flex flex-col gap-1">
       <div
-        className="h-3 overflow-hidden rounded bg-bg"
+        className="h-3 overflow-hidden rounded bg-surface-hover"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
