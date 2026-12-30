@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { bumpCargo, bumpChangelog, bumpJson, cargoVersion, changelogSection, isVersion } from './version.mjs';
 
@@ -23,6 +24,13 @@ test('changelog section of one version', () => {
   assert.equal(changelogSection(t, '0.1.0'), '- alt');
   assert.equal(changelogSection(t, '0.3.0'), '');
   assert.equal(changelogSection(bumpChangelog(t, '0.3.0', '2027-02-01'), '0.3.0'), '', 'heading without text');
+});
+
+test('the version in the code has a text in the CHANGELOG (without it there is no release)', () => {
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const version = cargoVersion(read('Cargo.toml'));
+  assert.equal(JSON.parse(read('apps/launcher/package.json')).version, version);
+  assert.notEqual(changelogSection(read('CHANGELOG.md'), version), '');
 });
 
 test('version format (the Windows .msi only takes a number after the hyphen)', () => {
