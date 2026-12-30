@@ -9,7 +9,8 @@ Tauri 2 (Rust) + React + TypeScript + Tailwind.
 ## Stand
 
 Phase 1: Login mit Microsoft, Versionen und Downloads, Java automatisch, Instanzen mit Einstellungen,
-Spielstart mit Live-Log und Crash-Analyse, Tray und Schnellstart, Auto-Updater, Installer über GitHub Actions.
+Spielstart mit Live-Log und Crash-Analyse, Import aus anderen Launchern, Tray und Schnellstart, Auto-Updater, Installer
+über GitHub Actions. Phase 2 hat begonnen: Fabric und Quilt gehen, Forge und NeoForge folgen.
 Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 
 | Doku | Inhalt |
@@ -54,7 +55,7 @@ Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung ei
 | `crates/dbl-launch` | Startbefehl, Spielprozess, Log, Crash-Analyse |
 | `crates/dbl-loaders` | Modloader: Fabric und Quilt (Versionslisten, geprüfte Profile) |
 | `.github/workflows` | CI (Tests bei jedem Push) und Release (Installer bei Tag `v…`) |
-| `scripts` | `bump-version.mjs` für neue Versionen |
+| `scripts` | `bump-version.mjs` für neue Versionen, Hilfen für den Release, `dev/` für Prüfungen auf dem eigenen Rechner |
 | `resources/themes` | eingebaute Themes als JSON |
 | `branding` | Logo (vorgegeben) und Erzeugung aller Grafiken |
 | `docs` | Architektur und Entscheidungen |

@@ -1,0 +1,3 @@
+#!/bin/sh
+# `pnpm` for tauri's beforeBuildCommand on machines without a global pnpm (this VM).
+exec corepack pnpm@9.15.4 "$@"

@@ -288,10 +288,11 @@ pub fn build(input: &LaunchInput<'_>, auth: &LaunchAuth) -> LaunchResult<LaunchC
 
     let mem = input.memory;
     let mut args = vec![format!("-Xms{}M", mem.min_mb), format!("-Xmx{}M", mem.max_mb)];
+    // The instance's own JVM arguments are inserted here AFTER the replacement (see below):
+    // after the memory (they may change it), before the protection below (they may not undo it).
+    let extra_at = args.len();
     // Harmless everywhere, protects old log4j versions (Log4Shell) on top of Mojang's fixed configs.
     args.push("-Dlog4j2.formatMsgNoLookups=true".into());
-    // The instance's own JVM arguments are inserted here AFTER the replacement (see below).
-    let extra_at = args.len();
     match modern_jvm {
         Some(list) => args.extend(collect(Some(list), os, &features)?),
         None => args.extend(legacy_jvm(os)),

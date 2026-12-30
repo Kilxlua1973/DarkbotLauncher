@@ -9,7 +9,7 @@ use dbl_auth::secret::Secret;
 use dbl_core::instance::{Memory, Resolution};
 use dbl_core::paths::DataDirs;
 use dbl_download::version::VersionJson;
-use dbl_download::{Cancel, Os};
+use dbl_download::Os;
 use dbl_launch::args::{build, classpath};
 use dbl_launch::{LaunchInput, QuickPlay};
 
@@ -168,7 +168,11 @@ fn rules_features_and_quick_play() {
     assert!(after(&a, "-cp").contains("natives-windows"));
     assert_eq!((after(&a, "--width"), after(&a, "--height")), ("1280", "720"));
     assert_eq!(after(&a, "--quickPlaySingleplayer"), "Meine Welt");
-    assert_eq!(a[3], "-XX:+UseG1GC", "own arguments after the memory");
+    assert_eq!(a[2], "-XX:+UseG1GC", "own arguments right after the memory");
+    assert_eq!(
+        a[3], "-Dlog4j2.formatMsgNoLookups=true",
+        "…and before the Log4Shell protection, so they cannot undo it"
+    );
 
     let mac = build(&input(&v, &d, &MAC, game), &auth()).unwrap().args;
     assert!(mac.contains(&"-XstartOnFirstThread".to_string()));
@@ -221,7 +225,7 @@ fn own_jvm_arguments_and_server_on_1_13_to_1_19() {
     let qp = QuickPlay::Multiplayer("[2001:db8::1]:25566".into());
     i.quick_play = Some(&qp);
     let a = build(&i, &auth()).unwrap().args;
-    assert_eq!(a[3], "-Dmy.note=${auth_access_token}", "typed text, not searched for placeholders");
+    assert_eq!(a[2], "-Dmy.note=${auth_access_token}", "typed text, not searched for placeholders");
     // The trimmed "modern" file has no --quickPlayMultiplayer: falls back to --server/--port.
     assert_eq!((after(&a, "--server"), after(&a, "--port")), ("2001:db8::1", "25566"));
 }
@@ -269,6 +273,7 @@ fn preparation_finds_missing_files_and_old_assets() {
 #[cfg(unix)]
 mod run {
     use super::*;
+    use dbl_download::Cancel;
     use dbl_launch::args::LaunchCommand;
     use dbl_launch::process::{run, Stream};
     use std::os::unix::fs::PermissionsExt;

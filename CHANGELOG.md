@@ -2,7 +2,9 @@
 
 ## Unveröffentlicht
 
-Die erste Version: anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst ein.
+## 0.1.0 – erste Version
+
+Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst ein.
 
 - Anmelden mit dem Microsoft-Konto im eigenen Browser oder mit einem Code. Mehrere Konten mit schnellem Wechsel. Die
   Anmeldung liegt nur im Schlüsselbund deines Systems.

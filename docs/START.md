@@ -37,8 +37,9 @@ Eigenes Java: neue Versionen brauchen mindestens ihre Java-Version; nur Versione
 
 ## Startbefehl
 
-- Reihenfolge: `-Xms/-Xmx`, `-Dlog4j2.formatMsgNoLookups=true`, eigene JVM-Argumente der Instanz, JVM-Argumente der
-  Version (alte Versionen: klassische Standardwerte), Logging-Konfiguration, Hauptklasse, Spiel-Argumente.
+- Reihenfolge: `-Xms/-Xmx`, eigene JVM-Argumente der Instanz (dürfen den Speicher ändern),
+  `-Dlog4j2.formatMsgNoLookups=true` (danach, damit sie den Schutz nicht aufheben), JVM-Argumente der Version (alte
+  Versionen: klassische Standardwerte), Logging-Konfiguration, Hauptklasse, Spiel-Argumente.
 - Regeln und Merkmale wie beim offiziellen Launcher: Betriebssystem/Architektur, `has_custom_resolution`, Quick Play
   (Welt, Server, Realm; alte Versionen: Server per `--server`/`--port`). Demo-Modus nie.
 - Classpath: erlaubte Bibliotheken in Dateireihenfolge, jede nur einmal, Client-JAR zuletzt. Bibliotheken alter

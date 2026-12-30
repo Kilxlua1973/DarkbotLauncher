@@ -115,6 +115,26 @@ veröffentlichen.
 macOS: Ohne Apple-Entwicklerkonto (99 $/Jahr) blockt der Mac die App beim ersten Öffnen. Dann einmal
 **Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen**.
 
+## Die erste Version (0.1.0)
+
+Version und CHANGELOG sind schon eingetragen, `bump` ist dafür nicht nötig.
+
+1. Update-Schlüssel anlegen (Abschnitt 3 oben). Ohne ihn kann sich genau diese Version nie selbst aktualisieren.
+2. Unter **Actions** muss „CI“ grün sein. Dann den Tag setzen und hochladen:
+   ```bash
+   cd ~/DarkbotLauncher
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+3. Weiter bei „Jede neue Version“ ab Schritt 3. Windows warnt beim Testen: **Weitere Informationen → Trotzdem ausführen**.
+
+Auf **Publish** erst klicken, wenn
+
+- Mojang die App freigegeben hat (beantragt am 29.12.2026) und ein Spiel wirklich startet. Bis dahin geht alles außer
+  Anmelden und Spielen.
+- die Lizenzhinweise der verwendeten Bausteine im Launcher stehen. Die fehlen noch.
+- die Windows-Signatur geklärt ist (Abschnitt 4 oben).
+
 ## Jede neue Version
 
 1. Den fertigen Arbeitszweig nach `main` holen. Im CHANGELOG muss unter „Unveröffentlicht“ stehen, was neu ist: Das wird
@@ -163,8 +183,20 @@ Besuchers. Das gehört in die Datenschutzerklärung deiner Webseite.
 
 | System | Datei | Hinweis |
 |---|---|---|
-| Windows | `Darkbot Launcher_<v>_x64-setup.exe` (und `.msi`) | |
-| macOS Apple Silicon | `Darkbot Launcher_<v>_aarch64.dmg` | |
-| macOS Intel | `Darkbot Launcher_<v>_x64.dmg` | |
-| Linux | `Darkbot Launcher_<v>_amd64.AppImage` und `.deb` | |
+| Windows | `Darkbot.Launcher_<v>_x64-setup.exe` (und `.msi`) | GitHub macht aus Leerzeichen Punkte |
+| macOS Apple Silicon | `Darkbot.Launcher_<v>_aarch64.dmg` | |
+| macOS Intel | `Darkbot.Launcher_<v>_x64.dmg` | |
+| Linux | `Darkbot.Launcher_<v>_amd64.AppImage` und `.deb` | |
 | Updates | `latest.json`, `*.sig`, `*.tar.gz` | nur mit Update-Schlüssel |
+
+## Vorher auf dem eigenen Rechner prüfen
+
+- `scripts/dev/cross-check.sh` prüft den Rust-Code unter Linux auch für Windows und macOS. So fallen Fehler schon vor dem
+  Hochladen auf. Gebaut wird dabei nichts Lauffähiges.
+- Ein echtes Linux-Paket ohne GitHub:
+  ```bash
+  PKG_CONFIG=$PWD/scripts/dev/pkg-config PATH=$PWD/scripts/dev:$PATH corepack pnpm@9.15.4 --filter launcher tauri build --bundles deb
+  ```
+  `scripts/dev` ersetzt `pkg-config` und `pnpm`, falls sie auf dem Rechner fehlen.
+- GitHub baut mit genau einer Rust-Version (`toolchain: 1.101.0` in beiden Workflows), weil neue Versionen oft neue
+  Warnungen bringen und Warnungen hier als Fehler zählen. Erst lokal mit der neuen Version testen, dann dort anheben.

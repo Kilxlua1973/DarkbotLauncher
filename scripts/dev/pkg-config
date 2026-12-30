@@ -1,0 +1,174 @@
+#!/usr/bin/python3 -I
+# Minimal pkg-config for machines that have the .pc files but no pkg-config binary (this VM).
+# Lets `tauri build` link and bundle locally: PKG_CONFIG=scripts/dev/pkg-config PATH=scripts/dev:$PATH
+# Supports: --modversion, --libs, --libs-only-L/-l, --cflags, --exists, --atleast-version=, --variable=, --static.
+import os
+import re
+import sys
+
+DIRS = [d for d in os.environ.get("PKG_CONFIG_PATH", "").split(":") if d] + [
+    "/usr/lib/x86_64-linux-gnu/pkgconfig",
+    "/usr/lib/pkgconfig",
+    "/usr/share/pkgconfig",
+    "/usr/local/lib/pkgconfig",
+    "/usr/local/share/pkgconfig",
+]
+OPS = {">=", "<=", "=", ">", "<", "!="}
+cache = {}
+
+
+def find(name):
+    for d in DIRS:
+        p = os.path.join(d, name + ".pc")
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def parse(name):
+    if name in cache:
+        return cache[name]
+    path = find(name)
+    if path is None:
+        cache[name] = None
+        return None
+    var = {"pcfiledir": os.path.dirname(path)}
+    fields = {}
+
+    def expand(v):
+        for _ in range(20):
+            n = re.sub(r"\$\{([^}]+)\}", lambda m: var.get(m.group(1), ""), v)
+            if n == v:
+                break
+            v = n
+        return v
+
+    for line in open(path, encoding="utf-8", errors="replace"):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.match(r"^([A-Za-z0-9_.]+)\s*=\s*(.*)$", line)
+        k = re.match(r"^([A-Za-z0-9_.]+)\s*:\s*(.*)$", line)
+        if m and (not k or m.start(2) < k.start(2)):
+            var[m.group(1)] = expand(m.group(2))
+        elif k:
+            fields[k.group(1)] = expand(k.group(2))
+    cache[name] = (var, fields)
+    return cache[name]
+
+
+def split_specs(text):
+    """'a >= 1, b c' -> [(a, '>=', '1'), (b, None, None), (c, None, None)]"""
+    toks = text.replace(",", " ").split()
+    out, i = [], 0
+    while i < len(toks):
+        n = toks[i]
+        if i + 2 < len(toks) and toks[i + 1] in OPS:
+            out.append((n, toks[i + 1], toks[i + 2]))
+            i += 3
+        else:
+            out.append((n, None, None))
+            i += 1
+    return out
+
+
+def vkey(v):
+    return [int(x) if x.isdigit() else x for x in re.split(r"[.\-]", v)]
+
+
+def ok_version(have, op, want):
+    if op is None:
+        return True
+    try:
+        a, b = vkey(have), vkey(want)
+        c = (a > b) - (a < b)
+    except TypeError:
+        c = (have > want) - (have < want)
+    return {">=": c >= 0, "<=": c <= 0, "=": c == 0, ">": c > 0, "<": c < 0, "!=": c != 0}[op]
+
+
+def deps(name, private, seen):
+    """name and its required packages, depth first, each once."""
+    if name in seen:
+        return []
+    seen.add(name)
+    p = parse(name)
+    if p is None:
+        return []
+    order = [name]
+    req = p[1].get("Requires", "")
+    if private:
+        req += " " + p[1].get("Requires.private", "")
+    for n, _, _ in split_specs(req):
+        order += deps(n, private, seen)
+    return order
+
+
+def dedup(flags):
+    out = []
+    for f in flags:
+        if f not in out or not (f.startswith("-L") or f.startswith("-I")):
+            if f.startswith("-l") and f in out:
+                continue
+            out.append(f)
+    return out
+
+
+def main(argv):
+    opts, rest = [], []
+    for a in argv:
+        (opts if a.startswith("--") else rest).append(a)
+    specs = split_specs(" ".join(rest))
+    static = "--static" in opts
+    if "--version" in opts:
+        print("0.29.2")
+        return 0
+    for n, op, want in specs:
+        p = parse(n)
+        if p is None:
+            sys.stderr.write(f"Package {n} was not found in the pkg-config search path.\n")
+            return 1
+        if not ok_version(p[1].get("Version", "0"), op, want):
+            sys.stderr.write(f"Requested '{n} {op} {want}' but version of {n} is {p[1].get('Version')}\n")
+            return 1
+    for o in opts:
+        if o.startswith("--atleast-version="):
+            want = o.split("=", 1)[1]
+            for n, _, _ in specs:
+                if not ok_version(parse(n)[1].get("Version", "0"), ">=", want):
+                    return 1
+        if o.startswith("--variable="):
+            key = o.split("=", 1)[1]
+            print(" ".join(parse(n)[0].get(key, "") for n, _, _ in specs))
+            return 0
+    if "--modversion" in opts:
+        for n, _, _ in specs:
+            print(parse(n)[1].get("Version", ""))
+        return 0
+    out = []
+    if "--cflags" in opts or "--cflags-only-I" in opts:
+        seen = set()
+        for n, _, _ in specs:
+            for d in deps(n, True, seen):
+                out += parse(d)[1].get("Cflags", "").split()
+    if "--libs" in opts:
+        seen = set()
+        for n, _, _ in specs:
+            for d in deps(n, static, seen):
+                f = parse(d)[1]
+                out += f.get("Libs", "").split()
+                if static:
+                    out += f.get("Libs.private", "").split()
+    if "--libs-only-L" in opts or "--libs-only-l" in opts:
+        seen = set()
+        for n, _, _ in specs:
+            for d in deps(n, static, seen):
+                out += parse(d)[1].get("Libs", "").split()
+        pre = "-L" if "--libs-only-L" in opts else "-l"
+        out = [f for f in out if f.startswith(pre)]
+    if out:
+        print(" ".join(dedup(out)))
+    return 0
+
+
+sys.exit(main(sys.argv[1:]))
