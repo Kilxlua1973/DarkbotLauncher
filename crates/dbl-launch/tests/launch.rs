@@ -452,3 +452,65 @@ mod mclogs {
         assert!(err.to_string().contains("Content too large"));
     }
 }
+
+#[test]
+fn fabric_version_runs_the_base_jar_with_the_loader_first() {
+    use dbl_download::version::{merge, LoaderProfile};
+    let profile = LoaderProfile::parse(
+        r#"{"id":"fabric-loader-0.17.2-26.4.1","inheritsFrom":"26.4.1","type":"release",
+            "mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "arguments":{"game":[],"jvm":["-DFabricMcEmu= net.minecraft.client.main.Main "]},
+            "libraries":[
+              {"name":"net.fabricmc:intermediary:26.4.1","url":"https://maven.fabricmc.net/","sha1":"0000000000000000000000000000000000000000"},
+              {"name":"net.fabricmc:fabric-loader:0.17.2","url":"https://maven.fabricmc.net/","sha1":"0000000000000000000000000000000000000000"}]}"#,
+    )
+    .unwrap();
+    let (v, d) = (merge(&modern(), &profile), dirs());
+    let game = Path::new("/home/u/.darkbot-launcher/instances/i/.minecraft");
+    let cmd = build(&input(&v, &d, &LINUX, game), &auth()).unwrap();
+    let a = &cmd.args;
+    let main = a.iter().position(|x| x == "net.fabricmc.loader.impl.launch.knot.KnotClient").unwrap();
+    assert!(!a.iter().any(|x| x == "net.minecraft.client.main.Main"));
+    let emu = a.iter().position(|x| x == "-DFabricMcEmu= net.minecraft.client.main.Main ").unwrap();
+    assert!(emu < main);
+    let cp = after(a, "-cp");
+    let parts: Vec<&str> = cp.split(':').collect();
+    assert!(parts[0].ends_with("libraries/net/fabricmc/intermediary/26.4.1/intermediary-26.4.1.jar"), "{cp}");
+    assert!(parts[1].ends_with("fabric-loader-0.17.2.jar"));
+    assert!(parts.last().unwrap().ends_with("versions/26.4.1/26.4.1.jar"), "{cp}");
+    assert_eq!(after(a, "--version"), "fabric-loader-0.17.2-26.4.1");
+    assert_eq!(classpath(&v, &d, &LINUX).unwrap().len(), 5);
+}
+
+#[test]
+fn read_version_merges_a_saved_loader_profile() {
+    let home = std::env::temp_dir().join(format!("dbl-prep-loader-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let d = DataDirs::in_home(&home);
+    let id = "quilt-loader-0.29.0-1.5.2";
+    std::fs::create_dir_all(d.versions().join(id)).unwrap();
+    std::fs::write(
+        d.versions().join(id).join(format!("{id}.json")),
+        r#"{"id":"quilt-loader-0.29.0-1.5.2","inheritsFrom":"1.5.2","mainClass":"org.quiltmc.loader.impl.launch.knot.KnotClient","libraries":[]}"#,
+    )
+    .unwrap();
+    // Base version missing → "not installed", not a crash.
+    assert_eq!(dbl_launch::prepare::read_version(&d, id).unwrap_err().code(), "LAUNCH_NOT_INSTALLED");
+    std::fs::create_dir_all(d.versions().join("1.5.2")).unwrap();
+    std::fs::write(
+        d.versions().join("1.5.2/1.5.2.json"),
+        serde_json::to_string(&serde_json::json!({
+            "id": "1.5.2", "type": "release", "mainClass": "net.minecraft.client.Minecraft",
+            "downloads": { "client": { "sha1": "0", "size": 1, "url": "https://x/c.jar" } },
+            "assetIndex": { "id": "pre-1.6", "sha1": "0", "size": 1, "totalSize": 1, "url": "https://x/i.json" },
+            "minecraftArguments": "${auth_player_name}", "libraries": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let v = dbl_launch::prepare::read_version(&d, id).unwrap();
+    assert_eq!((v.id.as_str(), v.jar_id()), (id, "1.5.2"));
+    assert_eq!(v.main_class, "org.quiltmc.loader.impl.launch.knot.KnotClient");
+    assert_eq!(v.minecraft_arguments.as_deref(), Some("${auth_player_name}"));
+    std::fs::remove_dir_all(&home).unwrap();
+}

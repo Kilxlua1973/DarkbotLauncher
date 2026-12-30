@@ -10,6 +10,8 @@ export interface InstanceView {
   name: string;
   minecraft: string;
   loader: string;
+  /** Version of the mod loader (null for vanilla). */
+  loaderVersion?: string | null;
   favorite: boolean;
   group: string | null;
   lastPlayedAt: number | null;
@@ -48,15 +50,38 @@ export interface GameExit {
 
 export const INSTANCES_KEY = ['instances'] as const;
 
-/** Mod loaders are not supported yet; such instances come from an import. */
-export const canStart = (i: InstanceView) => i.loader === 'vanilla';
-
 export async function listInstances(): Promise<InstancesView> {
   if (!isTauri()) return { instances: [], broken: 0 };
   return invoke<InstancesView>('instances_list');
 }
 
-export const createInstance = (name: string, version: string) => invoke<InstanceView>('instance_create', { name, version });
+/** Mod loaders that can be chosen for a new instance (more come later). */
+export type LoaderKind = 'fabric' | 'quilt';
+export interface NewLoader {
+  kind: LoaderKind;
+  version: string;
+}
+
+/** Display names of the loaders as Rust names them (`dbl_core::instance::Loader`, kebab-case). */
+export const LOADER_NAMES: Record<string, string> = {
+  fabric: 'Fabric',
+  'legacy-fabric': 'Legacy Fabric',
+  quilt: 'Quilt',
+  forge: 'Forge',
+  'neo-forge': 'NeoForge',
+  // instance_get / import use serde's kebab-case, the instance list its own short names.
+  optifine: 'OptiFine',
+  'opti-fine': 'OptiFine',
+  liteloader: 'LiteLoader',
+  'lite-loader': 'LiteLoader',
+};
+
+/** Loaders that start already. Instances with another one only come from an import. */
+export const STARTABLE_LOADERS = ['vanilla', 'fabric', 'quilt'];
+export const canStart = (i: { loader: string }) => STARTABLE_LOADERS.includes(i.loader);
+
+export const createInstance = (name: string, version: string, loader?: NewLoader) =>
+  invoke<InstanceView>('instance_create', { name, version, loader: loader ?? null });
 export const deleteInstance = (id: string) => invoke<void>('instance_delete', { id });
 export const launchGame = (id: string) => invoke<void>('game_launch', { id });
 export const stopGame = (id: string) => invoke<void>('game_stop', { id });
@@ -106,6 +131,9 @@ export const LAUNCH_ERROR_CODES = [
   'LOG_NOT_FOUND',
   'GAME_RUNNING',
   'LOADER_UNSUPPORTED',
+  'LOADER_FAILED',
+  'LOADER_UNSAFE',
+  'LOADER_NOT_AVAILABLE',
   'DOWNLOAD_RUNNING',
   'ROSETTA_MISSING',
   'SHORTCUT_FAILED',

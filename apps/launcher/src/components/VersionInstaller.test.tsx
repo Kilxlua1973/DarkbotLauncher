@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMB, percent } from '../lib/versions';
 import { useDownloads } from '../stores/downloads';
+import { useSettings } from '../stores/settings';
 import { VersionInstaller } from './VersionInstaller';
 
 const tauri = vi.hoisted(() => ({ desktop: true }));
@@ -38,6 +39,7 @@ describe('VersionInstaller', () => {
     vi.clearAllMocks();
     tauri.desktop = true;
     useDownloads.setState({ running: false, version: null, progress: null, result: null, error: null, cancelled: false });
+    useSettings.setState({ language: 'de' });
     api.listVersions.mockImplementation(async (snapshots: boolean) => ({
       latestRelease: '26.4.1',
       versions: [
@@ -78,6 +80,23 @@ describe('VersionInstaller', () => {
     renderIt();
     await userEvent.click(await screen.findByRole('button', { name: 'Installieren / Reparieren' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Für dieses System gibt es kein passendes Java');
+  });
+
+  it('übersetzt Modloader-Fehler einer Instanz-Installation', async () => {
+    useSettings.setState({ language: 'en' });
+    renderIt();
+    await screen.findByRole('option', { name: '26.4.1' });
+    const fail = Promise.reject({ code: 'LOADER_NOT_AVAILABLE', message: 'deutscher Rust-Text' });
+    await act(async () => useDownloads.getState().run('Mods', () => fail));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This loader version does not exist for this Minecraft version');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('deutscher Rust-Text');
+  });
+
+  it('allgemeine Fehler behalten die Ursache aus Rust', async () => {
+    api.installVersion.mockRejectedValue({ code: 'error', message: 'piston-data.mojang.com hat mit HTTP 503 geantwortet.' });
+    renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: 'Installieren / Reparieren' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 503');
   });
 
   it('der Download überlebt einen Seitenwechsel', async () => {

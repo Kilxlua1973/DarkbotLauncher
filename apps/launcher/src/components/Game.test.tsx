@@ -29,7 +29,13 @@ vi.mock('../lib/game', async (orig) => ({ ...(await orig<typeof import('../lib/g
 const acc = vi.hoisted(() => ({ listAccounts: vi.fn() }));
 vi.mock('../lib/accounts', async (orig) => ({ ...(await orig<typeof import('../lib/accounts')>()), ...acc }));
 
-const versions = vi.hoisted(() => ({ listVersions: vi.fn(), installVersion: vi.fn(), cancelInstall: vi.fn() }));
+const versions = vi.hoisted(() => ({
+  listVersions: vi.fn(),
+  installVersion: vi.fn(),
+  installInstance: vi.fn(),
+  listLoaderVersions: vi.fn(),
+  cancelInstall: vi.fn(),
+}));
 vi.mock('../lib/versions', async (orig) => ({ ...(await orig<typeof import('../lib/versions')>()), ...versions }));
 
 const inst = (name: string, extra: Partial<InstanceView> = {}): InstanceView => ({
@@ -60,6 +66,7 @@ beforeEach(() => {
   acc.listAccounts.mockResolvedValue(signedIn);
   versions.listVersions.mockResolvedValue({ latestRelease: '26.4.1', versions: [{ id: '26.4.1', kind: 'release', releaseTime: '' }, { id: '1.12.2', kind: 'release', releaseTime: '' }] });
   versions.installVersion.mockReturnValue(new Promise(() => {}));
+  versions.installInstance.mockReturnValue(new Promise(() => {}));
   game.listInstances.mockResolvedValue({ instances: [inst('Survival', { playtimeSecs: 5400 })], broken: 0 });
   game.launchGame.mockResolvedValue(undefined);
   game.stopGame.mockResolvedValue(undefined);
@@ -73,8 +80,45 @@ describe('InstanceList', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Version' }), '1.12.2');
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Neu');
     await userEvent.click(screen.getByRole('button', { name: 'Instanz anlegen' }));
-    expect(game.createInstance).toHaveBeenCalledWith('Neu', '1.12.2');
-    await waitFor(() => expect(versions.installVersion).toHaveBeenCalledWith('1.12.2'));
+    expect(game.createInstance).toHaveBeenCalledWith('Neu', '1.12.2', undefined);
+    await waitFor(() => expect(versions.installInstance).toHaveBeenCalledWith('Neu-id'));
+    expect(versions.listLoaderVersions).not.toHaveBeenCalled();
+  });
+
+  it('creates a Fabric instance with the newest stable loader by default', async () => {
+    versions.listLoaderVersions.mockResolvedValue([
+      { version: '0.18.0-beta.1', stable: false },
+      { version: '0.17.2', stable: true },
+      { version: '0.17.1', stable: true },
+    ]);
+    game.createInstance.mockResolvedValue(inst('Fabric 26.4.1', { loader: 'fabric', loaderVersion: '0.17.2' }));
+    renderIt(<InstanceList />);
+    await screen.findByRole('option', { name: '26.4.1' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Modloader' }), 'fabric');
+    const loaderVersion = await screen.findByRole('combobox', { name: 'Loader-Version' });
+    expect(loaderVersion).toHaveValue('0.17.2');
+    expect(screen.getByRole('option', { name: '0.18.0-beta.1 (Beta)' })).toBeInTheDocument();
+    expect(versions.listLoaderVersions).toHaveBeenCalledWith('fabric', '26.4.1');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveAttribute('placeholder', 'Fabric 26.4.1');
+    await userEvent.click(screen.getByRole('button', { name: 'Instanz anlegen' }));
+    expect(game.createInstance).toHaveBeenCalledWith('Fabric 26.4.1', '26.4.1', { kind: 'fabric', version: '0.17.2' });
+    await waitFor(() => expect(versions.installInstance).toHaveBeenCalledWith('Fabric 26.4.1-id'));
+  });
+
+  it('says so when the loader does not exist for the version', async () => {
+    versions.listLoaderVersions.mockResolvedValue([]);
+    renderIt(<InstanceList />);
+    await screen.findByRole('option', { name: '26.4.1' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Modloader' }), 'quilt');
+    expect(await screen.findByText(/Quilt gibt es für Minecraft 26\.4\.1 nicht/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Instanz anlegen' })).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: 'Loader-Version' })).toBeNull();
+  });
+
+  it('shows the loader and its version in the list', async () => {
+    game.listInstances.mockResolvedValue({ instances: [inst('Mods', { loader: 'quilt', loaderVersion: '0.28.1' })], broken: 0 });
+    renderIt(<InstanceList />);
+    expect(await screen.findByText(/26\.4\.1 · Quilt 0\.28\.1/)).toBeInTheDocument();
   });
 
   it('plays when signed in, opens the login otherwise', async () => {
@@ -106,7 +150,33 @@ describe('InstanceList', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('noch nicht vollständig installiert');
     await userEvent.click(screen.getByRole('button', { name: 'Installieren / Reparieren' }));
-    expect(versions.installVersion).toHaveBeenCalledWith('26.4.1');
+    // The whole instance (with its loader), not only the Minecraft version.
+    expect(versions.installInstance).toHaveBeenCalledWith('Survival-id');
+  });
+
+  it('a broken version file also offers the repair of the whole instance', async () => {
+    game.launchGame.mockRejectedValue({ code: 'LAUNCH_BAD_VERSION', message: 'x' });
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Installieren / Reparieren' }));
+    expect(versions.installInstance).toHaveBeenCalledWith('Survival-id');
+  });
+
+  it('switching the loader starts from its newest stable version', async () => {
+    versions.listLoaderVersions.mockImplementation(async (kind: string) =>
+      kind === 'fabric'
+        ? [{ version: '0.20.1', stable: true }, { version: '0.20.0', stable: true }]
+        : [{ version: '0.30.2', stable: true }, { version: '0.20.0', stable: true }],
+    );
+    renderIt(<InstanceList />);
+    await screen.findByRole('option', { name: '26.4.1' });
+    const kind = screen.getByRole('combobox', { name: 'Modloader' });
+    await userEvent.selectOptions(kind, 'fabric');
+    await screen.findByRole('option', { name: '0.20.0' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Loader-Version' }), '0.20.0');
+    await userEvent.selectOptions(kind, 'quilt');
+    await screen.findByRole('option', { name: '0.30.2' });
+    expect(screen.getByRole('combobox', { name: 'Loader-Version' })).toHaveValue('0.30.2');
   });
 
   it('cancel while preparing stops it without an error; no start during a download', async () => {
@@ -234,7 +304,8 @@ describe('texts for every crash and launch code', () => {
         expect(en, code).toHaveProperty(`crash.${code}.${part}`);
       }
     }
-    const launchRust = readRepoFile('crates/dbl-launch/src/error.rs') + readRepoFile('crates/dbl-instances/src/lib.rs');
+    const launchRust =
+      readRepoFile('crates/dbl-launch/src/error.rs') + readRepoFile('crates/dbl-instances/src/lib.rs') + readRepoFile('crates/dbl-loaders/src/lib.rs');
     for (const m of launchRust.matchAll(/=> "([A-Z_]+)"/g)) {
       expect(LAUNCH_ERROR_CODES as readonly string[], m[1]).toContain(m[1]);
     }

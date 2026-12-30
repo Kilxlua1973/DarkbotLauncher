@@ -25,7 +25,7 @@ Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Lau
 ## Was mitkommt
 
 - Alles im Spielordner: Welten, Mods, Ressourcenpakete, Einstellungen, Screenshots.
-- Name, Gruppe, Minecraft-Version, Mod-Loader, Spielzeit, zuletzt gespielt, eigene Fenstergröße und eigener
+- Name, Gruppe, Minecraft-Version, Modloader, Spielzeit, zuletzt gespielt, eigene Fenstergröße und eigener
   Arbeitsspeicher. Ohne eigenen Arbeitsspeicher gilt die Empfehlung für diesen Computer und die Zahl der Mods.
   Bei GDLauncher kommt die Gruppe nicht mit (sie steht nur in seiner Datenbank), bei der FTB App die Fenstergröße nicht.
 
@@ -39,11 +39,11 @@ Instanz, ein Ordner voller Instanzen oder der ganze Ordner eines (portablen) Lau
 - Jar-Mods und selbst geänderte Bestandteile (Prism, MultiMC). Die Liste weist darauf hin.
 - Symbole und die Herkunft eines Modpacks (kommt mit den Modpacks).
 
-Ein Mod-Loader, den der Launcher nicht kennt, wird zu Vanilla mit Hinweis: Die Welten zählen mehr. Lässt sich eine
+Ein Modloader, den der Launcher nicht kennt, wird zu Vanilla mit Hinweis: Die Welten zählen mehr. Lässt sich eine
 Instanz gar nicht lesen, steht sie mit dem Grund in der Liste, statt zu verschwinden.
 
-Instanzen mit Mod-Loader kann der Launcher noch nicht starten. Sie stehen auf der Startseite deshalb hinten und nicht im
-Tray-Menü.
+Fabric und Quilt starten schon (`docs/LOADER.md`). Instanzen mit Forge, NeoForge und anderen kommen mit, starten aber erst
+nach einem späteren Update. Sie stehen auf der Startseite deshalb hinten und nicht im Tray-Menü.
 
 ## Ablauf beim Kopieren
 

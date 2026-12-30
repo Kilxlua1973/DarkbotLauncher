@@ -4,14 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
-use dbl_core::instance::{Instance, Loader};
+use dbl_core::instance::Instance;
 use dbl_core::settings::{Language, LaunchBehavior};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, Window, WindowEvent, Wry};
 use uuid::Uuid;
 
-use crate::downloads::CommandError;
+use crate::downloads::{CommandError, Target};
 use crate::game::GameState;
 use crate::settings::SettingsState;
 
@@ -44,10 +44,9 @@ fn text(app: &AppHandle, de: &'static str, en: &'static str) -> &'static str {
 }
 
 fn recent_instances(app: &AppHandle) -> Vec<Instance> {
-    // Only what can start: mod loaders are not supported yet.
-    let recent = |g: State<GameState>| {
-        g.store().list().0.into_iter().filter(|i| i.game.loader == Loader::Vanilla).take(RECENT).collect()
-    };
+    // Only what can start (not with every mod loader yet).
+    let recent =
+        |g: State<GameState>| g.store().list().0.into_iter().filter(|i| Target::of(i).is_ok()).take(RECENT).collect();
     app.try_state::<GameState>().map(recent).unwrap_or_default()
 }
 

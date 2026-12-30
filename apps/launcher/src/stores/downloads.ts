@@ -2,7 +2,7 @@
 // ja auch weiter). Fortschritt kommt über ein Ereignis, das App.tsx einmal anmeldet.
 import { create } from 'zustand';
 import { isCommandError } from '../lib/accounts';
-import { cancelInstall, installVersion, type DownloadProgress, type InstallResult } from '../lib/versions';
+import { cancelInstall, installInstance, installVersion, type DownloadProgress, type InstallResult } from '../lib/versions';
 
 interface DownloadState {
   running: boolean;
@@ -12,7 +12,11 @@ interface DownloadState {
   error: unknown;
   cancelled: boolean;
   start: (version: string) => Promise<void>;
+  /** Installs what an instance needs (with its mod loader); `label` is shown meanwhile. */
+  startInstance: (id: string, label: string) => Promise<void>;
   cancel: () => void;
+  /** One install run at a time; `version` is the label shown meanwhile. */
+  run: (version: string, install: () => Promise<InstallResult>) => Promise<void>;
   setProgress: (p: DownloadProgress) => void;
   /** Rust says the install run has ended. */
   finished: () => void;
@@ -25,11 +29,13 @@ export const useDownloads = create<DownloadState>()((set, get) => ({
   result: null,
   error: null,
   cancelled: false,
-  start: async (version) => {
+  start: (version) => get().run(version, () => installVersion(version)),
+  startInstance: (id, label) => get().run(label, () => installInstance(id)),
+  run: async (version, install) => {
     if (get().running) return;
     set({ running: true, version, progress: null, result: null, error: null, cancelled: false });
     try {
-      const result = await installVersion(version);
+      const result = await install();
       set({ result });
     } catch (e) {
       // „busy“ (z. B. nach einem Neuladen der Oberfläche während eines Downloads) wird als

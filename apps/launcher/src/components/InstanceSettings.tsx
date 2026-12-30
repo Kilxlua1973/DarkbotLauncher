@@ -6,7 +6,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { useEffect, useId, useState } from 'react';
 import { useT } from '../i18n';
 import { listAccounts } from '../lib/accounts';
-import { INSTANCES_KEY } from '../lib/game';
+import { INSTANCES_KEY, LOADER_NAMES, STARTABLE_LOADERS, type LoaderKind } from '../lib/game';
 import {
   createShortcut,
   duplicateInstance,
@@ -27,13 +27,16 @@ import {
   type QuickPlayTarget,
 } from '../lib/instance';
 import { probeJava } from '../lib/java';
-import { listVersions } from '../lib/versions';
+import { defaultLoaderVersion, isStableVersion, listLoaderVersions, listVersions } from '../lib/versions';
 import { ACCOUNTS_KEY } from './AccountMenu';
 import { useGameErrorText } from './gameText';
 
 interface Form {
   name: string;
   minecraft: string;
+  /** `vanilla`, `fabric`, `quilt`; other loaders (imported) are shown but stay as they are. */
+  loaderKind: string;
+  loaderVersion: string;
   group: string;
   favorite: boolean;
   maxMb: number;
@@ -57,6 +60,8 @@ function toForm(i: Instance): Form {
   return {
     name: i.name,
     minecraft: i.game.minecraft,
+    loaderKind: i.game.loader.kind,
+    loaderVersion: i.game.loader.version ?? '',
     group: i.group ?? '',
     favorite: i.favorite,
     maxMb: i.memory.maxMb,
@@ -97,8 +102,13 @@ export function toPatch(f: Form, original: Instance): Partial<Instance> {
   if (f.qpKind === 'realm' && v) quickPlay = { kind: 'realm', id: v };
   return {
     name: f.name.trim(),
-    // The loader stays as it is (mod loaders come in phase 2).
-    game: { ...original.game, minecraft: f.minecraft },
+    // Vanilla, Fabric and Quilt can be chosen here; any other loader stays as it is.
+    game: STARTABLE_LOADERS.includes(original.game.loader.kind)
+      ? {
+          minecraft: f.minecraft,
+          loader: f.loaderKind === 'vanilla' ? { kind: 'vanilla' } : { kind: f.loaderKind, version: f.loaderVersion },
+        }
+      : { ...original.game, minecraft: f.minecraft },
     group: f.group.trim() || null,
     favorite: f.favorite,
     // An own minimum stays as long as it fits under the new maximum.
@@ -134,6 +144,8 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
   const ids = {
     name: useId(),
     version: useId(),
+    loader: useId(),
+    loaderVersion: useId(),
     group: useId(),
     ram: useId(),
     java: useId(),
@@ -152,6 +164,14 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
   const versions = useQuery({ queryKey: ['versions', false, false], queryFn: () => listVersions(false, false), staleTime: 10 * 60 * 1000 });
   const accounts = useQuery({ queryKey: ACCOUNTS_KEY, queryFn: listAccounts });
   const [form, setForm] = useState<Form | null>(null);
+  const editableLoader = inst.data != null && STARTABLE_LOADERS.includes(inst.data.game.loader.kind);
+  const withLoader = editableLoader && form != null && form.loaderKind !== 'vanilla';
+  const loaderVersions = useQuery({
+    queryKey: ['loaderVersions', form?.loaderKind, form?.minecraft],
+    queryFn: () => listLoaderVersions(form?.loaderKind as LoaderKind, form?.minecraft ?? ''),
+    enabled: withLoader,
+    staleTime: 10 * 60 * 1000,
+  });
   const [initial, setInitial] = useState<Form | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -213,6 +233,30 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
   const dangerous = splitArgs(form.jvmText).filter(isDangerousArg);
   const versionIds = versions.data?.versions.map((v) => v.id) ?? [];
   if (!versionIds.includes(form.minecraft)) versionIds.unshift(form.minecraft);
+  // Loader untouched (same loader, Minecraft version and loader version as saved): it stays as
+  // it is, even while the list loads, fails or does not contain it. Otherwise the chosen
+  // version must be in the loaded list for this Minecraft version (default: newest stable);
+  // until the list is there, saving waits.
+  const loaderList = withLoader ? (loaderVersions.data ?? []) : [];
+  const untouched =
+    initial != null &&
+    form.loaderKind === initial.loaderKind &&
+    form.minecraft === initial.minecraft &&
+    form.loaderVersion === initial.loaderVersion;
+  const chosenLoader = untouched
+    ? form.loaderVersion
+    : loaderList.some((v) => v.version === form.loaderVersion)
+      ? form.loaderVersion
+      : defaultLoaderVersion(loaderList);
+  const loaderMissing = withLoader && loaderVersions.isSuccess && loaderList.length === 0;
+  const loaderBlocked = withLoader && !untouched && chosenLoader === '';
+  // The saved version stays selectable (while loader and Minecraft version are the saved ones)
+  // even if the list does not have it.
+  const sameBase = initial != null && form.loaderKind === initial.loaderKind && form.minecraft === initial.minecraft;
+  const extra = [...new Set([chosenLoader, sameBase ? (initial?.loaderVersion ?? '') : ''])].filter(
+    (v) => v !== '' && !loaderList.some((l) => l.version === v),
+  );
+  const loaderOptions = [...extra.map((version) => ({ version, stable: isStableVersion(version) })), ...loaderList];
 
   return (
     <form
@@ -220,7 +264,7 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       className="flex flex-col gap-5 rounded-dbl border border-border bg-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        saveM.mutate(form);
+        if (!loaderBlocked) saveM.mutate({ ...form, loaderVersion: chosenLoader });
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -236,6 +280,49 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
             ))}
           </select>
         </Field>
+        {editableLoader ? (
+          <Field label={t('instances.loader')} id={ids.loader}>
+            <select
+              id={ids.loader}
+              className={input}
+              value={form.loaderKind}
+              // Fabric and Quilt share version numbers: another loader starts from its newest
+              // stable version, the saved loader from the saved one.
+              onChange={(e) =>
+                set({ loaderKind: e.target.value, loaderVersion: e.target.value === initial?.loaderKind ? initial.loaderVersion : '' })
+              }
+            >
+              <option value="vanilla">{t('instances.loaderNone')}</option>
+              <option value="fabric">Fabric</option>
+              <option value="quilt">Quilt</option>
+            </select>
+          </Field>
+        ) : (
+          <p className="self-end text-sm text-text-muted">
+            {t('instances.loader')}: {LOADER_NAMES[form.loaderKind] ?? form.loaderKind} {form.loaderVersion} · {t('instances.loaderLater')}
+          </p>
+        )}
+        {withLoader && loaderOptions.length > 0 && (
+          <Field label={t('instances.loaderVersion')} id={ids.loaderVersion}>
+            <select id={ids.loaderVersion} className={input} value={chosenLoader} onChange={(e) => set({ loaderVersion: e.target.value })}>
+              {loaderOptions.map((v) => (
+                <option key={v.version} value={v.version}>
+                  {v.stable ? v.version : `${v.version} (${t('instances.loaderBeta')})`}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {loaderMissing && (
+          <p className="text-sm text-text-muted sm:col-span-2">
+            {t('instances.loaderMissing', { loader: LOADER_NAMES[form.loaderKind] ?? form.loaderKind, version: form.minecraft })}
+          </p>
+        )}
+        {withLoader && loaderVersions.error != null && (
+          <p role="alert" className="text-sm text-danger sm:col-span-2">
+            {errText(loaderVersions.error)}
+          </p>
+        )}
         <Field label={t('instanceSettings.group')} id={ids.group}>
           <input id={ids.group} className={input} maxLength={32} value={form.group} onChange={(e) => set({ group: e.target.value })} />
         </Field>
@@ -400,7 +487,7 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       </details>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={saveM.isPending || !form.name.trim()} className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:opacity-50">
+        <button type="submit" disabled={saveM.isPending || !form.name.trim() || loaderBlocked} className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:opacity-50">
           {t('instanceSettings.save')}
         </button>
         <button type="button" onClick={onClose} className="text-text-muted underline">

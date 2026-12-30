@@ -21,6 +21,7 @@ dbl-java = { path = "../../../crates/dbl-java" }
 dbl-instances = { path = "../../../crates/dbl-instances" }
 dbl-import = { path = "../../../crates/dbl-import" }
 dbl-launch = { path = "../../../crates/dbl-launch" }
+dbl-loaders = { path = "../../../crates/dbl-loaders" }
 uuid.workspace = true
 url = "=2.5.9"
 tauri = { version = "=2.13.0", features = ["tray-icon"] }

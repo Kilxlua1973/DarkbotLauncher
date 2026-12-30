@@ -26,3 +26,13 @@ describe('instance helpers', () => {
     expect(minFor(1024)).toBe(512);
   });
 });
+
+describe('isStableVersion', () => {
+  it('pre-release part only, not the build part', async () => {
+    const { isStableVersion } = await import('./versions');
+    expect(isStableVersion('0.30.2')).toBe(true);
+    expect(isStableVersion('0.10.6+build.214')).toBe(true);
+    expect(isStableVersion('0.30.0-beta.2')).toBe(false);
+    expect(isStableVersion('0.17.5+mixin-0.8')).toBe(true);
+  });
+});

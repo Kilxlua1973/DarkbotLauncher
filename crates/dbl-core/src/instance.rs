@@ -245,9 +245,8 @@ impl Instance {
         }
         // Wird später ebenfalls Teil von Pfaden und Adressen.
         if let Some(v) = self.game.loader.version() {
-            if v.is_empty()
+            if !v.starts_with(|c: char| c.is_ascii_alphanumeric())
                 || v.len() > 64
-                || v.starts_with('.')
                 || v.contains("..")
                 || !v.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
             {

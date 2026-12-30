@@ -145,6 +145,8 @@ pub fn run() {
             downloads::versions_list,
             downloads::version_install,
             downloads::version_install_cancel,
+            downloads::instance_install,
+            downloads::loader_versions,
             java::java_list,
             java::java_probe,
             game::instances_list,

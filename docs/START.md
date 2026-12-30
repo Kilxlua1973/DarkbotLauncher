@@ -17,7 +17,7 @@ logs/game/<uuid>/<zeit>-<nr>.log Spiel-Logs, die neuesten 10 bleiben
 
 ## Ablauf „Spielen“ (`game_launch`)
 
-1. Instanz laden. Modloader starten erst ab Phase 2 (klare Meldung).
+1. Instanz laden. Vanilla startet die Minecraft-Version, Fabric/Quilt ihr Profil zusammen mit ihr (`docs/LOADER.md`); andere Loader noch nicht (klare Meldung).
 2. Versionsdatei lesen und prüfen, dass **jede** Datei da ist (Classpath, Natives, Asset-Index). Fehlt etwas:
    „nicht vollständig installiert“ mit Knopf „Installieren / Reparieren“.
 3. Java: „Automatisch“ = passendes Java (Modul 4; ohne Internet das installierte). Eigener Pfad: nur `java`/`javaw(.exe)`,
@@ -153,7 +153,7 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
 ## Offen
 
 - Pre-/Post-Launch-Befehle laufen noch nicht (werden auch nicht angenommen oder importiert).
-- Modloader (Phase 2).
+- Modloader Forge, NeoForge, OptiFine (Fabric und Quilt gehen, `docs/LOADER.md`).
 - Vor dem Start werden die Asset-Dateien nicht einzeln geprüft (nur Classpath, Natives, Asset-Index); dafür ist
   „Installieren / Reparieren“ da.
 

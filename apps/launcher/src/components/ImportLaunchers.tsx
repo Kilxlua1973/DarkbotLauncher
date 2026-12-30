@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useState } from 'react';
 import { useT } from '../i18n';
-import type { InstanceView } from '../lib/game';
+import { canStart, LOADER_NAMES, type InstanceView } from '../lib/game';
 import { LAUNCHER_NAMES, scanImports, type FoundInstance, type ImportProgress, type ImportResult, type LauncherId } from '../lib/importer';
 import { formatBytes } from '../lib/storage';
 import { useImporter } from '../stores/importer';
@@ -139,7 +139,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
                     <span className="block text-xs text-text-muted">
                       {[
                         f.minecraft,
-                        ...(f.loader === 'vanilla' ? [] : [f.loader]),
+                        ...(f.loader === 'vanilla' ? [] : [LOADER_NAMES[f.loader] ?? f.loader]),
                         ...(there(f) ? [t('import.there')] : []),
                         ...f.hints.map((h) => t(`import.hint.${h}`)),
                       ].join(' · ')}
@@ -149,7 +149,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
               ))}
             </fieldset>
           ))}
-          {found.some((f) => f.loader !== 'vanilla') && <p className="text-xs text-text-muted">{t('import.loaderNote')}</p>}
+          {found.some((f) => !canStart(f)) && <p className="text-xs text-text-muted">{t('import.loaderNote')}</p>}
           {problems.length > 0 && (
             <div className="text-xs text-text-muted">
               <p>{t('import.problems')}</p>

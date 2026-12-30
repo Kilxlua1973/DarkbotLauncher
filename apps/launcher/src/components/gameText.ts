@@ -17,3 +17,11 @@ export function useGameErrorText() {
     return errorMessage(e);
   };
 }
+
+/** For install runs: like {@link useGameErrorText}; for the general codes `error` and
+ * `network` Rust's message follows as detail, because it names the cause (file, server, HTTP status). */
+export function useInstallErrorText() {
+  const text = useGameErrorText();
+  return (e: unknown): string =>
+    isCommandError(e) && (e.code === 'error' || e.code === 'network') && e.message ? `${text(e)} (${e.message})` : text(e);
+}

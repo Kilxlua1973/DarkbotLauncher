@@ -217,7 +217,7 @@ impl Downloader {
             reqwest::redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() >= 10 {
                     attempt.error("zu viele Weiterleitungen")
-                } else if crate::plan::is_official_url(attempt.url().as_str()) {
+                } else if crate::plan::is_allowed_url(attempt.url().as_str()) {
                     attempt.follow()
                 } else {
                     attempt.error("Weiterleitung zu einem nicht offiziellen Server abgelehnt")

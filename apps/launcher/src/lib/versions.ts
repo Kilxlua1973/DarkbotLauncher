@@ -46,6 +46,27 @@ export async function listVersions(snapshots: boolean, old: boolean): Promise<Ve
 }
 
 export const installVersion = (version: string) => invoke<InstallResult>('version_install', { version });
+/** Everything an instance needs: its version, its mod loader, Java. */
+export const installInstance = (id: string) => invoke<InstallResult>('instance_install', { id });
+
+export interface LoaderVersion {
+  version: string;
+  stable: boolean;
+}
+
+/** No pre-release part (`0.30.0-beta.2`); a build part (`0.10.6+build.214`) does not count. */
+export function isStableVersion(version: string): boolean {
+  return !(version.split('+')[0] ?? '').includes('-');
+}
+
+/** Default loader version: the newest stable one, else the newest. */
+export function defaultLoaderVersion(list: LoaderVersion[]): string {
+  return (list.find((v) => v.stable) ?? list[0])?.version ?? '';
+}
+
+/** Loader versions for a Minecraft version, newest first. */
+export const listLoaderVersions = (kind: 'fabric' | 'quilt', minecraft: string) =>
+  invoke<LoaderVersion[]>('loader_versions', { kind, minecraft });
 export const cancelInstall = () => invoke<void>('version_install_cancel');
 
 export function onProgress(cb: (p: DownloadProgress) => void): Promise<UnlistenFn> {

@@ -1,6 +1,6 @@
 //! „Version X installieren“: Versionsliste → Versionsdatei → Asset-Index → alle Dateien.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use dbl_core::paths::{normalize_sha1, DataDirs};
 use reqwest::Client;
@@ -10,7 +10,7 @@ use crate::assets::{AssetIndex, RESOURCES_URL};
 use crate::engine::{Cancel, Downloader, Options, Progress, Report, Task};
 use crate::manifest::{VersionManifest, MANIFEST_URL};
 use crate::plan::{plan_assets, plan_version, safe_id, UrlPolicy};
-use crate::version::{JavaVersion, VersionJson};
+use crate::version::{merge, JavaVersion, LoaderProfile, VersionJson};
 use crate::{DownloadError, DownloadResult, Os};
 
 /// Ergebnis einer Installation.
@@ -122,8 +122,8 @@ impl Installer {
         cancel: &Cancel,
     ) -> DownloadResult<String> {
         let sha1 = normalize_sha1(sha1).map_err(|_| DownloadError::Unsafe("ungültige Prüfsumme".into()))?;
-        if self.policy == UrlPolicy::Official && !crate::plan::is_official_url(url) {
-            return Err(DownloadError::Unsafe(format!("Adresse ist kein offizieller Mojang-Server: {url}")));
+        if self.policy == UrlPolicy::Official && !crate::plan::is_allowed_url(url) {
+            return Err(DownloadError::Unsafe(format!("Adresse ist kein offizieller Server: {url}")));
         }
         let (tx, _rx) = watch::channel(Progress::default());
         Downloader::new(self.http.clone())
@@ -183,6 +183,102 @@ impl Installer {
             bytes,
             natives,
             virtual_assets,
+        })
+    }
+}
+
+/// The version file of an installed version: a loader profile (`inheritsFrom`) merged with
+/// its base version, otherwise the version file itself. Ids are checked against the folder.
+pub fn read_merged(dirs: &DataDirs, id: &str) -> DownloadResult<VersionJson> {
+    let read = |id: &str| -> DownloadResult<String> {
+        let id = safe_id(id)?;
+        let path = dirs.versions().join(id).join(format!("{id}.json"));
+        std::fs::read_to_string(&path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => DownloadError::UnknownVersion(id.to_string()),
+            _ => DownloadError::io(&path, &e),
+        })
+    };
+    let text = read(id)?;
+    let raw: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| DownloadError::Parse { quelle: "Versionsdatei".into(), detail: e.to_string() })?;
+    if raw.get("inheritsFrom").is_some() {
+        let profile = LoaderProfile::parse(&text)?;
+        let base_text = read(&profile.inherits_from)?;
+        // One level only: a base that itself inherits is not a plain Minecraft version.
+        if base_text.contains("\"inheritsFrom\"") {
+            return Err(DownloadError::Unsafe("verschachtelte Versionen werden nicht unterstützt".into()));
+        }
+        let base = VersionJson::parse(&base_text)?;
+        if profile.id != id || base.id != profile.inherits_from {
+            return Err(DownloadError::Unsafe("Versionsdatei gehört zu einer anderen Version".into()));
+        }
+        Ok(merge(&base, &profile))
+    } else {
+        let v = VersionJson::parse(&text)?;
+        if v.id != id {
+            return Err(DownloadError::Unsafe("Versionsdatei gehört zu einer anderen Version".into()));
+        }
+        Ok(v)
+    }
+}
+
+impl Installer {
+    /// Installs a mod loader version whose profile is already saved in `versions/<id>/`
+    /// (see the loader module): first its base version (complete, with assets), then the
+    /// loader's libraries. Files already there are only checked.
+    pub async fn install_profile(
+        &self,
+        id: &str,
+        opts: Options,
+        progress: watch::Sender<Progress>,
+        cancel: Cancel,
+    ) -> DownloadResult<InstallSummary> {
+        let base_id = self.profile_base(id).await?;
+        let base = self.install(&base_id, opts.clone(), progress.clone(), cancel.clone()).await?;
+        self.install_profile_libraries(id, base, opts, progress, cancel).await
+    }
+
+    /// The base version (`inheritsFrom`) of a saved loader profile.
+    pub async fn profile_base(&self, id: &str) -> DownloadResult<String> {
+        let id = safe_id(id)?;
+        let path = self.dirs.versions().join(id).join(format!("{id}.json"));
+        let text = tokio::fs::read_to_string(&path).await.map_err(|e| DownloadError::io(&path, &e))?;
+        Ok(LoaderProfile::parse(&text)?.inherits_from)
+    }
+
+    /// Second half of [`Self::install_profile`]: the loader's own libraries, after `base` (the
+    /// finished install of its base version). Separate, so a caller can tell an error here (a
+    /// loader file) from one of the base version.
+    pub async fn install_profile_libraries(
+        &self,
+        id: &str,
+        base: InstallSummary,
+        opts: Options,
+        progress: watch::Sender<Progress>,
+        cancel: Cancel,
+    ) -> DownloadResult<InstallSummary> {
+        let base_id = self.profile_base(id).await?;
+        let merged = read_merged(&self.dirs, id)?;
+        // Only what the base install has not just checked (the loader's own libraries). Same
+        // file AND same checksum: a loader entry with another checksum is still checked.
+        let base_files: std::collections::HashSet<(PathBuf, Option<String>)> =
+            plan_version(&read_merged(&self.dirs, &base_id)?, &self.dirs, &self.os, self.policy)?
+                .tasks
+                .into_iter()
+                .map(|t| (t.dest, t.sha1))
+                .collect();
+        let mut tasks = plan_version(&merged, &self.dirs, &self.os, self.policy)?.tasks;
+        tasks.retain(|t| !base_files.contains(&(t.dest.clone(), t.sha1.clone())));
+        let Report { downloaded, skipped, bytes } =
+            Downloader::new(self.http.clone()).run(tasks, opts, progress, cancel).await?;
+        Ok(InstallSummary {
+            version: merged.id,
+            java: base.java,
+            downloaded: base.downloaded + downloaded,
+            skipped: base.skipped + skipped,
+            bytes: base.bytes + bytes,
+            natives: base.natives,
+            virtual_assets: base.virtual_assets,
         })
     }
 }

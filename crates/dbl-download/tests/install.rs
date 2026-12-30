@@ -155,3 +155,69 @@ async fn alte_versionen_bekommen_assets_unter_ihrem_namen() {
     assert!(link_virtual_assets(&evil, &objects, &target).is_err());
     std::fs::remove_dir_all(&h).unwrap();
 }
+
+#[tokio::test]
+async fn loader_profile_on_top_of_base_version() {
+    use dbl_download::install::read_merged;
+    let s = mini_mojang().await;
+    let b = s.uri();
+    let loader = b"fabric-loader-jar".to_vec();
+    let newer_lib = b"lib-2-inhalt".to_vec();
+    serve(&s, "/maven/net/fabricmc/fabric-loader/0.1/fabric-loader-0.1.jar", loader.clone()).await;
+    serve(&s, "/maven/de/test/lib/2.0/lib-2.0.jar", newer_lib.clone()).await;
+    let h = home("loader");
+    let dirs = DataDirs::in_home(&h);
+    let id = "fabric-loader-0.1-1.99";
+    let profile = json!({
+        "id": id, "inheritsFrom": "1.99", "type": "release", "mainClass": "net.fabricmc.Knot",
+        "arguments": { "game": [], "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "] },
+        "libraries": [
+            { "name": "net.fabricmc:fabric-loader:0.1", "url": format!("{b}/maven/"), "sha1": sha1_bytes(&loader) },
+            { "name": "de.test:lib:2.0", "url": format!("{b}/maven"), "sha1": sha1_bytes(&newer_lib), "size": newer_lib.len() }
+        ]
+    });
+    std::fs::create_dir_all(dirs.versions().join(id)).unwrap();
+    std::fs::write(dirs.versions().join(id).join(format!("{id}.json")), profile.to_string()).unwrap();
+    let inst = Installer::for_tests(Downloader::default_client(false).unwrap(), dirs.clone(), &b, LINUX);
+
+    assert_eq!(inst.profile_base(id).await.unwrap(), "1.99");
+    let (tx, _) = watch::channel(Progress::default());
+    let sum = inst.install_profile(id, Options::default(), tx, Cancel::default()).await.unwrap();
+    assert_eq!(sum.version, id);
+    assert_eq!(sum.java.as_ref().unwrap().major_version, 21);
+    // Base: client + lib + 2 assets; loader: 2 libraries (base files are not checked twice).
+    assert_eq!((sum.downloaded, sum.skipped), (6, 0));
+    let root = dirs.root.clone();
+    assert!(root.join("libraries/net/fabricmc/fabric-loader/0.1/fabric-loader-0.1.jar").is_file());
+    assert!(root.join("libraries/de/test/lib/2.0/lib-2.0.jar").is_file());
+
+    let v = read_merged(&dirs, id).unwrap();
+    assert_eq!((v.id.as_str(), v.jar_id(), v.main_class.as_str()), (id, "1.99", "net.fabricmc.Knot"));
+    let names: Vec<&str> = v.libraries.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["net.fabricmc:fabric-loader:0.1", "de.test:lib:2.0", "de.test:mac:1.0"]);
+
+    // Second run: everything is there.
+    let (tx, _) = watch::channel(Progress::default());
+    let again = inst.install_profile(id, Options::default(), tx, Cancel::default()).await.unwrap();
+    assert_eq!((again.downloaded, again.skipped), (0, 6));
+
+    // A profile whose base itself inherits is refused; so is a wrong id.
+    let nested = json!({ "id": "x", "inheritsFrom": id, "mainClass": "m", "libraries": [] });
+    std::fs::create_dir_all(dirs.versions().join("x")).unwrap();
+    std::fs::write(dirs.versions().join("x/x.json"), nested.to_string()).unwrap();
+    assert!(matches!(read_merged(&dirs, "x"), Err(DownloadError::Unsafe(_))));
+    std::fs::create_dir_all(dirs.versions().join("y")).unwrap();
+    std::fs::write(dirs.versions().join("y/y.json"), profile.to_string()).unwrap();
+    assert!(matches!(read_merged(&dirs, "y"), Err(DownloadError::Unsafe(_))));
+    assert!(matches!(read_merged(&dirs, "nope"), Err(DownloadError::UnknownVersion(_))));
+
+    // A loader library without a checksum is never downloaded.
+    let no_sum = json!({ "id": "z", "inheritsFrom": "1.99", "mainClass": "m",
+        "libraries": [{ "name": "de.test:other:1.0", "url": format!("{b}/maven/") }] });
+    std::fs::create_dir_all(dirs.versions().join("z")).unwrap();
+    std::fs::write(dirs.versions().join("z/z.json"), no_sum.to_string()).unwrap();
+    let (tx, _) = watch::channel(Progress::default());
+    let err = inst.install_profile("z", Options::default(), tx, Cancel::default()).await.unwrap_err();
+    assert!(matches!(err, DownloadError::Unsafe(_)), "{err:?}");
+    std::fs::remove_dir_all(&h).unwrap();
+}

@@ -120,8 +120,9 @@ pub fn classpath(v: &VersionJson, dirs: &DataDirs, os: &Os) -> LaunchResult<Vec<
             out.push(p);
         }
     }
-    let id = safe_id(&v.id).map_err(|e| LaunchError::Unsafe(e.to_string()))?;
-    out.push(dirs.versions().join(id).join(format!("{id}.jar")));
+    // A loader version runs its base version's client jar.
+    let jar = safe_id(v.jar_id()).map_err(|e| LaunchError::Unsafe(e.to_string()))?;
+    out.push(dirs.versions().join(jar).join(format!("{jar}.jar")));
     Ok(out)
 }
 

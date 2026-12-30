@@ -15,14 +15,15 @@ use dbl_instances::{InstanceError, InstanceStore};
 use dbl_java::{probe, JavaRequirement};
 use dbl_launch::mclogs::McLogs;
 use dbl_launch::{args, natives, prepare, process, Finding, LaunchError, LaunchInput, LogLine};
-use serde::Serialize;
+use dbl_loaders::LoaderKind;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::accounts::{self, AccountsState};
-use crate::downloads::{CommandError, DownloadsState};
+use crate::downloads::{CommandError, DownloadsState, Target};
 use crate::settings::SettingsState;
 use dbl_core::settings::LaunchBehavior;
 use tauri::Manager;
@@ -57,6 +58,15 @@ impl GameState {
 
     pub fn store(&self) -> &InstanceStore {
         &self.store
+    }
+
+    /// One instance from its id (as the UI sends it).
+    pub async fn load(&self, id: &str) -> Result<Instance, CommandError> {
+        let id = parse_id(id)?;
+        let store = self.store.clone();
+        Ok(tokio::task::spawn_blocking(move || store.load(&id))
+            .await
+            .map_err(|e| err("INSTANCE_IO", e.to_string()))??)
     }
 
     pub fn any_running(&self) -> bool {
@@ -110,8 +120,9 @@ pub struct InstanceView {
     id: String,
     name: String,
     minecraft: String,
-    /// `vanilla`, `fabric`, … (only vanilla can start for now)
+    /// `vanilla`, `fabric`, … (vanilla, Fabric and Quilt can start)
     loader: &'static str,
+    loader_version: Option<String>,
     favorite: bool,
     group: Option<String>,
     last_played_at: Option<i64>,
@@ -139,6 +150,7 @@ impl InstanceView {
             name: i.name.clone(),
             minecraft: i.game.minecraft.clone(),
             loader: loader_name(&i.game.loader),
+            loader_version: i.game.loader.version().map(str::to_string),
             favorite: i.favorite,
             group: i.group.clone(),
             last_played_at: i.last_played_at,
@@ -167,15 +179,28 @@ pub async fn instances_list(state: State<'_, GameState>) -> Result<InstancesView
     })
 }
 
+/// Mod loader for a new instance (the version as `loader_versions` lists it).
+#[derive(Debug, Deserialize)]
+pub struct NewLoader {
+    kind: LoaderKind,
+    version: String,
+}
+
 #[tauri::command]
 pub async fn instance_create(
     app: AppHandle,
     state: State<'_, GameState>,
     name: String,
     version: String,
+    loader: Option<NewLoader>,
 ) -> Result<InstanceView, CommandError> {
+    let loader = match loader {
+        None => Loader::Vanilla,
+        Some(NewLoader { kind: LoaderKind::Fabric, version }) => Loader::Fabric { version },
+        Some(NewLoader { kind: LoaderKind::Quilt, version }) => Loader::Quilt { version },
+    };
     let store = state.store.clone();
-    let inst = tokio::task::spawn_blocking(move || store.create(&name, &version, now()))
+    let inst = tokio::task::spawn_blocking(move || store.create_with_loader(&name, &version, loader, now()))
         .await
         .map_err(|e| err("INSTANCE_IO", e.to_string()))??;
     let _ = app.emit(INSTANCES_EVENT, ());
@@ -298,14 +323,12 @@ async fn prepare_launch(
     let store = state.store.clone();
     let inst =
         tokio::task::spawn_blocking(move || store.load(&id)).await.map_err(|e| err("INSTANCE_IO", e.to_string()))??;
-    if inst.game.loader != Loader::Vanilla {
-        return Err(err("LOADER_UNSUPPORTED", "Instanzen mit Mod-Loader kann der Launcher noch nicht starten."));
-    }
+    // Vanilla: the Minecraft version; Fabric/Quilt: their profile merged with it.
+    let version_id = Target::of(&inst)?.version_id();
     let dirs = state.dirs.clone();
-    let mc = inst.game.minecraft.clone();
     let d = dirs.clone();
     let (version, os) = tokio::task::spawn_blocking(move || -> Result<_, LaunchError> {
-        let v = prepare::read_version(&d, &mc)?;
+        let v = prepare::read_version(&d, &version_id)?;
         // Apple Silicon + a version without ARM libraries: everything as Intel (Rosetta).
         let native = Os::current();
         let os = if args::needs_rosetta(&v, &native) { Os { name: "osx", arch: "x86_64" } } else { native };

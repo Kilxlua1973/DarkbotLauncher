@@ -767,6 +767,7 @@ dependencies = [
  "dbl-instances",
  "dbl-java",
  "dbl-launch",
+ "dbl-loaders",
  "getrandom 0.4.4",
  "log",
  "mslnk",
@@ -925,6 +926,22 @@ dependencies = [
  "uuid",
  "wiremock",
  "zip",
+]
+
+[[package]]
+name = "dbl-loaders"
+version = "0.1.0"
+dependencies = [
+ "dbl-core",
+ "dbl-download",
+ "dbl-loaders",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

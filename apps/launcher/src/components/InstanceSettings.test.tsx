@@ -20,9 +20,11 @@ const api = vi.hoisted(() => ({
 vi.mock('../lib/instance', async (orig) => ({ ...(await orig<typeof import('../lib/instance')>()), ...api }));
 const dialog = vi.hoisted(() => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => dialog);
+const loaders = vi.hoisted(() => ({ listLoaderVersions: vi.fn() }));
 vi.mock('../lib/versions', async (orig) => ({
   ...(await orig<typeof import('../lib/versions')>()),
   listVersions: vi.fn().mockResolvedValue({ latestRelease: '26.4.1', versions: [{ id: '26.4.1', kind: 'release', releaseTime: '' }] }),
+  listLoaderVersions: loaders.listLoaderVersions,
 }));
 vi.mock('../lib/accounts', async (orig) => ({
   ...(await orig<typeof import('../lib/accounts')>()),
@@ -35,7 +37,7 @@ const base: Instance = {
   group: null,
   tags: [],
   favorite: false,
-  game: { minecraft: '1.20.4', loader: { kind: 'fabric' } },
+  game: { minecraft: '1.20.4', loader: { kind: 'fabric', version: '0.17.2' } },
   java: { mode: 'auto' },
   memory: { minMb: 1024, maxMb: 4096 },
   jvmArgs: ['-XX:+UseG1GC'],
@@ -64,6 +66,14 @@ beforeEach(() => {
   api.getInstance.mockResolvedValue(base);
   api.updateInstance.mockImplementation(async (_id: string, p: Partial<Instance>) => ({ ...base, ...p }));
   api.systemMemory.mockResolvedValue({ totalMb: 16384, recommended: { minMb: 512, maxMb: 2048 } });
+  loaders.listLoaderVersions.mockImplementation(async (kind: string, mc: string) =>
+    kind === 'quilt'
+      ? // Quilt shares version numbers with Fabric (0.17.2 is an old Quilt release).
+        [{ version: '0.28.1', stable: true }, { version: '0.17.2', stable: true }]
+      : mc === '1.20.4'
+        ? [{ version: '0.17.2', stable: true }, { version: '0.17.1', stable: true }]
+        : [{ version: '0.18.0-beta.1', stable: false }, { version: '0.18.0', stable: true }],
+  );
 });
 
 describe('InstanceSettings', () => {
@@ -93,6 +103,86 @@ describe('InstanceSettings', () => {
     api.getInstance.mockResolvedValue({ ...base, jvmArgs: ['-Dx="a"'], env: { A: '1' } });
     renderIt();
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(api.updateInstance).toHaveBeenCalledWith('i1', { name: 'Survival!' });
+  });
+
+  it('a new Minecraft version without the old loader version takes the newest stable one', async () => {
+    renderIt();
+    expect(await screen.findByRole('combobox', { name: 'Loader-Version' })).toHaveValue('0.17.2');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Version' }), '26.4.1');
+    await screen.findByRole('option', { name: '0.18.0-beta.1 (Beta)' });
+    expect(screen.getByRole('combobox', { name: 'Loader-Version' })).toHaveValue('0.18.0');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(api.updateInstance).toHaveBeenCalledWith('i1', {
+      game: { minecraft: '26.4.1', loader: { kind: 'fabric', version: '0.18.0' } },
+    });
+  });
+
+  it('switches to vanilla; a loader missing for the version blocks saving', async () => {
+    renderIt();
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Modloader' }), 'vanilla');
+    expect(screen.queryByRole('combobox', { name: 'Loader-Version' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(api.updateInstance).toHaveBeenCalledWith('i1', { game: { minecraft: '1.20.4', loader: { kind: 'vanilla' } } });
+
+    loaders.listLoaderVersions.mockResolvedValue([]);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Modloader' }), 'quilt');
+    expect(await screen.findByText(/Quilt gibt es für Minecraft 1\.20\.4 nicht/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+  });
+
+  it('another loader starts from its newest stable version, not the shared number', async () => {
+    renderIt();
+    const kind = await screen.findByRole('combobox', { name: 'Modloader' });
+    await screen.findByRole('option', { name: '0.17.1' });
+    await userEvent.selectOptions(kind, 'quilt');
+    await screen.findByRole('option', { name: '0.28.1' });
+    expect(screen.getByRole('combobox', { name: 'Loader-Version' })).toHaveValue('0.28.1');
+    // Back to the saved loader: the saved version again, nothing to save.
+    await userEvent.selectOptions(kind, 'fabric');
+    await screen.findByRole('option', { name: '0.17.1' });
+    expect(screen.getByRole('combobox', { name: 'Loader-Version' })).toHaveValue('0.17.2');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(api.updateInstance).toHaveBeenCalledWith('i1', { name: 'Survival!' });
+  });
+
+  it('a changed loader waits for its list; an untouched one never blocks saving', async () => {
+    // The saved version is not in the (empty) list: shown, kept, saving other fields works.
+    loaders.listLoaderVersions.mockResolvedValue([]);
+    renderIt();
+    expect(await screen.findByText(/Fabric gibt es für Minecraft 1\.20\.4 nicht/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Loader-Version' })).toHaveValue('0.17.2');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(api.updateInstance).toHaveBeenCalledWith('i1', { name: 'Survival!' });
+
+    // Another Minecraft version while its list is still loading (or offline): no save yet.
+    loaders.listLoaderVersions.mockReturnValue(new Promise(() => {}));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Version' }), '26.4.1');
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+  });
+
+  it('a saved version the list lacks stays selectable and keeps its beta mark', async () => {
+    api.getInstance.mockResolvedValue({ ...base, game: { minecraft: '1.20.4', loader: { kind: 'quilt', version: '0.29.0-beta.3' } } });
+    renderIt();
+    await screen.findByRole('option', { name: '0.28.1' });
+    const select = screen.getByRole('combobox', { name: 'Loader-Version' });
+    expect(select).toHaveValue('0.29.0-beta.3');
+    expect(screen.getByRole('option', { name: '0.29.0-beta.3 (Beta)' })).toBeInTheDocument();
+    await userEvent.selectOptions(select, '0.28.1');
+    await userEvent.selectOptions(select, '0.29.0-beta.3');
+    expect(select).toHaveValue('0.29.0-beta.3');
+  });
+
+  it('a loader that does not start yet is shown and kept', async () => {
+    api.getInstance.mockResolvedValue({ ...base, game: { minecraft: '1.20.1', loader: { kind: 'forge', version: '47.2.0' } } });
+    renderIt();
+    expect(await screen.findByText(/Forge 47\.2\.0 · startet erst nach einem späteren Update/)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Modloader' })).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+    expect(loaders.listLoaderVersions).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(api.updateInstance).toHaveBeenCalledWith('i1', { name: 'Survival!' });
   });

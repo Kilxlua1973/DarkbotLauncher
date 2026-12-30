@@ -61,8 +61,8 @@ describe('ImportLaunchers', () => {
     expect(api.scanImports).toHaveBeenCalledWith(null);
     expect(within(prism).getAllByRole('checkbox')).toHaveLength(2);
     expect(within(prism).getByRole('checkbox', { name: /Schon da/ })).toHaveAccessibleName(/schon da/);
-    expect(screen.getByRole('checkbox', { name: /Technik/ })).toHaveAccessibleName(/1\.21 · forge · Änderungen am Spiel selbst/);
-    expect(screen.getByText(/noch nicht, das folgt mit einem Update/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Technik/ })).toHaveAccessibleName(/1\.21 · Forge · Änderungen am Spiel selbst/);
+    expect(screen.getByText(/Forge, NeoForge und anderen .* erst nach einem späteren Update/)).toBeInTheDocument();
     expect(screen.getByText(/^Modrinth App: Nicht alles ist lesbar/)).toBeInTheDocument();
 
     // Nothing is chosen at first; "all" leaves out what is there already.

@@ -7,7 +7,7 @@ import { Home } from './Home';
 const inst = (name: string, loader: string): InstanceView => ({ id: name, name, minecraft: '1.21', loader, favorite: false, group: null, lastPlayedAt: null, playtimeSecs: 0, running: false });
 vi.mock('../lib/game', async (orig) => ({
   ...(await orig<typeof import('../lib/game')>()),
-  listInstances: async () => ({ instances: [inst('Mods', 'forge'), inst('Zuletzt', 'vanilla'), inst('Davor', 'vanilla')], broken: 0 }),
+  listInstances: async () => ({ instances: [inst('Mods', 'forge'), inst('Zuletzt', 'fabric'), inst('Davor', 'vanilla')], broken: 0 }),
 }));
 
 it('"Play" begins with the last played instance that can start', async () => {

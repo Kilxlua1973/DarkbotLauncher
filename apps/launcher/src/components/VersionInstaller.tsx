@@ -5,10 +5,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useT } from '../i18n';
 import { errorMessage, isCommandError } from '../lib/accounts';
-import { javaErrorKey } from '../lib/java';
 import { isTauri } from '../lib/tauri';
 import { formatMB, listVersions, percent } from '../lib/versions';
 import { useDownloads } from '../stores/downloads';
+import { useInstallErrorText } from './gameText';
 
 export function VersionInstaller() {
   const t = useT();
@@ -17,6 +17,8 @@ export function VersionInstaller() {
   const [old, setOld] = useState(false);
   const [choice, setChoice] = useState<string>('');
   const dl = useDownloads();
+  // Java, loader and launch errors in the chosen language; otherwise Rust's message.
+  const errText = useInstallErrorText();
 
   const versions = useQuery({
     queryKey: ['versions', snapshots, old],
@@ -140,10 +142,7 @@ export function VersionInstaller() {
       )}
       {dl.error != null && !dl.running && (
         <p role="alert" className="text-sm text-danger">
-          {(() => {
-            const key = javaErrorKey(dl.error);
-            return key ? t(key) : errorMessage(dl.error);
-          })()}
+          {errText(dl.error)}
         </p>
       )}
     </section>

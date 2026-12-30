@@ -18,6 +18,18 @@ use crate::{DownloadError, DownloadResult};
 /// Offizielle Mojang-Server (nur dorthin dürfen Spieldatei-Downloads gehen).
 const OFFICIAL_HOSTS: [&str; 2] = [".mojang.com", ".minecraft.net"];
 
+/// The official servers of the mod loaders (exact host names): their version lists and
+/// their Maven repositories with the loader libraries.
+pub const LOADER_HOSTS: [&str; 4] =
+    ["meta.fabricmc.net", "maven.fabricmc.net", "meta.quiltmc.org", "maven.quiltmc.org"];
+
+/// Mojang server, or one of the mod loaders' own servers ([`LOADER_HOSTS`]), over HTTPS.
+pub fn is_allowed_url(url: &str) -> bool {
+    is_official_url(url)
+        || url::Url::parse(url)
+            .is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| LOADER_HOSTS.contains(&h)))
+}
+
 /// Welche Adressen erlaubt sind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UrlPolicy {
@@ -49,11 +61,28 @@ pub fn is_official_url(url: &str) -> bool {
 }
 
 fn checked(url: &str, policy: UrlPolicy) -> DownloadResult<String> {
-    if policy == UrlPolicy::AnyForTests || is_official_url(url) {
+    if policy == UrlPolicy::AnyForTests || is_allowed_url(url) {
         Ok(url.to_string())
     } else {
-        Err(DownloadError::Unsafe(format!("Adresse ist kein offizieller Mojang-Server: {url}")))
+        Err(DownloadError::Unsafe(format!("Adresse ist kein offizieller Server: {url}")))
     }
+}
+
+/// A library that only names its Maven repository (mod loaders): `<url>/<maven path>`. A
+/// checksum is required (the loader module fills in missing ones before saving the profile).
+fn maven_task(lib: &Library, base: &str, libs: &Path, policy: UrlPolicy) -> DownloadResult<Task> {
+    let rel = maven_path(&lib.name)
+        .ok_or_else(|| DownloadError::Unsafe(format!("ungültiger Bibliotheksname: {}", lib.name)))?;
+    let dest = libs.join(safe_relative(&rel)?);
+    let url = checked(&format!("{}/{rel}", base.trim_end_matches('/')), policy)?;
+    let sha1 = lib
+        .sha1
+        .as_deref()
+        .ok_or_else(|| DownloadError::Unsafe(format!("Prüfsumme fehlt bei {}", lib.name)))
+        .and_then(|s| {
+            normalize_sha1(s).map_err(|_| DownloadError::Unsafe(format!("ungültige Prüfsumme bei {}", lib.name)))
+        })?;
+    Ok(Task::new(url, dest, Some(sha1), lib.size))
 }
 
 /// Relativer Pfad ohne `..`, ohne Laufwerk, ohne absoluten Anfang.
@@ -70,9 +99,10 @@ pub fn safe_relative(path: &str) -> DownloadResult<PathBuf> {
     }
 }
 
-/// Versions- oder Index-ID, die als Ordner-/Dateiname benutzt wird.
+/// Versions- oder Index-ID, die als Ordner-/Dateiname benutzt wird. `+` is allowed as well
+/// (a plain file name character everywhere): old Fabric loaders are `0.10.6+build.214`.
 pub fn safe_id(id: &str) -> DownloadResult<&str> {
-    if is_safe_file_name(id) {
+    if is_safe_file_name(&id.replace('+', "-")) {
         Ok(id)
     } else {
         Err(DownloadError::Unsafe(format!("ungültige ID: {id}")))
@@ -97,15 +127,20 @@ fn library_artifact_path(lib: &Library, a: &Artifact) -> DownloadResult<PathBuf>
 
 /// Aufgaben für Client-JAR, Bibliotheken und Logging-Konfiguration.
 pub fn plan_version(v: &VersionJson, dirs: &DataDirs, os: &Os, policy: UrlPolicy) -> DownloadResult<InstallPlan> {
-    let id = safe_id(&v.id)?;
+    safe_id(&v.id)?;
+    let jar = safe_id(v.jar_id())?;
     let mut plan = InstallPlan::default();
-    plan.tasks.push(artifact_task(&v.downloads.client, dirs.versions().join(id).join(format!("{id}.jar")), policy)?);
+    plan.tasks.push(artifact_task(&v.downloads.client, dirs.versions().join(jar).join(format!("{jar}.jar")), policy)?);
 
     let no_features = HashMap::new();
     let libs = dirs.libraries();
     for lib in v.libraries.iter().filter(|l| allowed(&l.rules, os, &no_features)) {
         let Some(downloads) = &lib.downloads else {
-            // Ohne Download-Angaben (bei Mojang selten): nichts zu laden.
+            // Mod loaders: only the Maven repository is given.
+            if let Some(base) = &lib.url {
+                plan.tasks.push(maven_task(lib, base, &libs, policy)?);
+            }
+            // Without any download information (rare at Mojang): nothing to load.
             continue;
         };
         if let Some(a) = &downloads.artifact {
@@ -168,6 +203,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn version_ids_as_folder_names() {
+        for ok in ["1.21.4", "26.4.1", "fabric-loader-0.10.6+build.214-1.14.4", "quilt-loader-0.30.0-beta.2-1.21.4"] {
+            assert!(safe_id(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "../x", "a/b", "a\\b", ".hidden", "C:x", "1.21..4", "x?y"] {
+            assert!(safe_id(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn nur_offizielle_server_ueber_https() {
         assert!(is_official_url("https://piston-data.mojang.com/v1/objects/abc/client.jar"));
         assert!(is_official_url("https://libraries.minecraft.net/org/x.jar"));
@@ -175,6 +220,13 @@ mod tests {
         assert!(!is_official_url("http://piston-data.mojang.com/x"));
         assert!(!is_official_url("https://evil.example/x.jar"));
         assert!(!is_official_url("https://mojang.com.evil.example/x"));
+        assert!(is_allowed_url(
+            "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar"
+        ));
+        assert!(is_allowed_url("https://maven.quiltmc.org/repository/release/x.jar"));
+        assert!(!is_allowed_url("http://maven.fabricmc.net/x.jar"), "https only");
+        assert!(!is_allowed_url("https://evil.maven.fabricmc.net/x.jar"), "exact host names");
+        assert!(!is_allowed_url("https://maven.fabricmc.net.evil.example/x.jar"));
         assert!(!is_official_url("https://evilmojang.com/x"));
     }
 

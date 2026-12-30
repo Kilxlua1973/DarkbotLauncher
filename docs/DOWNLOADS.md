@@ -27,11 +27,12 @@ Derselbe Aufruf **repariert** auch: Korrekte Dateien werden übersprungen, kaput
 - **Geschwindigkeitslimit** (optional) gilt für alle Downloads zusammen.
 - **Abbrechen** wirkt sofort, auch während des Verbindungsaufbaus oder einer langsamen Antwort.
 - Eine vollständige `.part`-Datei, z. B. nach einem Absturz kurz vor dem Umbenennen, wird nach der Prüfung direkt übernommen.
-- Weiterleitungen werden nur zu offiziellen Mojang-Servern befolgt.
+- Weiterleitungen werden nur zu offiziellen Servern befolgt (Mojang, für Modloader die Server von Fabric und Quilt).
 
 ## Sicherheit
 
 - Spieldateien nur von **offiziellen Mojang-Servern** über HTTPS (`*.mojang.com`, `*.minecraft.net`). Fremde Adressen in Versionsdaten werden abgelehnt.
+- Modloader-Dateien nur von genau `meta.fabricmc.net`, `maven.fabricmc.net`, `meta.quiltmc.org`, `maven.quiltmc.org` (HTTPS), immer mit Prüfsumme (siehe `docs/LOADER.md`).
 - Pfade aus den Versionsdaten werden geprüft: kein `../`, kein absoluter Pfad, kein Laufwerk.
 
 ## Spiegel

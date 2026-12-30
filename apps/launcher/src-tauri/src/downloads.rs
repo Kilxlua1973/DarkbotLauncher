@@ -3,11 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use dbl_core::instance::{Instance, Loader};
 use dbl_core::paths::DataDirs;
-use dbl_download::install::Installer;
+use dbl_download::install::{InstallSummary, Installer};
 use dbl_download::manifest::VersionType;
 use dbl_download::{Cancel, DownloadError, Downloader, Options, Progress};
 use dbl_java::{JavaError, JavaManager, JavaRequirement, JavaRuntime};
+use dbl_loaders::{profile_id, LoaderClient, LoaderError, LoaderKind, LoaderVersion};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::watch;
@@ -19,8 +21,10 @@ pub const PROGRESS_EVENT: &str = "download-progress";
 pub const FINISHED_EVENT: &str = "download-finished";
 
 pub struct DownloadsState {
+    dirs: DataDirs,
     installer: Result<Arc<Installer>, String>,
     java: Result<Arc<JavaManager>, String>,
+    loaders: Result<Arc<LoaderClient>, String>,
     /// Nur ein Installationslauf gleichzeitig.
     busy: tokio::sync::Mutex<()>,
     cancel: std::sync::Mutex<Option<Cancel>>,
@@ -31,8 +35,9 @@ impl DownloadsState {
         let installer = Downloader::default_client(true)
             .map(|c| Arc::new(Installer::new(c, dirs.clone())))
             .map_err(|e| e.to_string());
-        let java = JavaManager::new(dirs).map(Arc::new).map_err(|e| e.to_string());
-        Self { installer, java, busy: tokio::sync::Mutex::new(()), cancel: std::sync::Mutex::new(None) }
+        let java = JavaManager::new(dirs.clone()).map(Arc::new).map_err(|e| e.to_string());
+        let loaders = LoaderClient::new().map(Arc::new).map_err(|e| e.to_string());
+        Self { dirs, installer, java, loaders, busy: tokio::sync::Mutex::new(()), cancel: std::sync::Mutex::new(None) }
     }
 
     fn installer(&self) -> Result<Arc<Installer>, CommandError> {
@@ -57,6 +62,43 @@ impl DownloadsState {
     pub fn java(&self) -> Result<Arc<JavaManager>, CommandError> {
         self.java.clone().map_err(|message| CommandError { code: "error", message })
     }
+
+    fn loaders(&self) -> Result<Arc<LoaderClient>, CommandError> {
+        self.loaders.clone().map_err(|message| CommandError { code: "error", message })
+    }
+}
+
+/// What an install run installs: a Minecraft version, or a mod loader on top of one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Version(String),
+    Loader { kind: LoaderKind, minecraft: String, version: String },
+}
+
+impl Target {
+    /// What an instance needs. Forge, NeoForge and the rest are not supported yet.
+    pub fn of(inst: &Instance) -> Result<Self, CommandError> {
+        let minecraft = inst.game.minecraft.clone();
+        let loader =
+            |kind, version: &String| Ok(Self::Loader { kind, minecraft: minecraft.clone(), version: version.clone() });
+        match &inst.game.loader {
+            Loader::Vanilla => Ok(Self::Version(minecraft.clone())),
+            Loader::Fabric { version } => loader(LoaderKind::Fabric, version),
+            Loader::Quilt { version } => loader(LoaderKind::Quilt, version),
+            _ => Err(CommandError {
+                code: "LOADER_UNSUPPORTED",
+                message: "Dieser Modloader kommt später. Die Instanz kann noch nicht starten.".into(),
+            }),
+        }
+    }
+
+    /// The version id the game starts with (`versions/<id>/<id>.json`).
+    pub fn version_id(&self) -> String {
+        match self {
+            Self::Version(v) => v.clone(),
+            Self::Loader { kind, minecraft, version } => profile_id(*kind, minecraft, version),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +120,12 @@ impl From<JavaError> for CommandError {
             _ => "java_download_failed",
         };
         Self { code, message: e.to_string() }
+    }
+}
+
+impl From<LoaderError> for CommandError {
+    fn from(e: LoaderError) -> Self {
+        Self { code: e.code(), message: e.to_string() }
     }
 }
 
@@ -154,6 +202,32 @@ pub async fn version_install(
     state: State<'_, DownloadsState>,
     version: String,
 ) -> Result<InstallView, CommandError> {
+    install_locked(&app, &state, Target::Version(version)).await
+}
+
+/// Installs (or repairs) everything an instance needs: its version, its mod loader, Java.
+#[tauri::command]
+pub async fn instance_install(
+    app: AppHandle,
+    state: State<'_, DownloadsState>,
+    game: State<'_, crate::game::GameState>,
+    id: String,
+) -> Result<InstallView, CommandError> {
+    let inst = game.load(&id).await?;
+    install_locked(&app, &state, Target::of(&inst)?).await
+}
+
+/// Loader versions for a Minecraft version, newest first (from the loader's official server).
+#[tauri::command]
+pub async fn loader_versions(
+    state: State<'_, DownloadsState>,
+    kind: LoaderKind,
+    minecraft: String,
+) -> Result<Vec<LoaderVersion>, CommandError> {
+    Ok(state.loaders()?.versions(kind, &minecraft, &Cancel::default()).await?)
+}
+
+async fn install_locked(app: &AppHandle, state: &DownloadsState, target: Target) -> Result<InstallView, CommandError> {
     let installer = state.installer()?;
     let java = state.java()?;
     let guard = state
@@ -165,7 +239,7 @@ pub async fn version_install(
         *slot = Some(cancel.clone());
     }
 
-    let result = run_install(&app, &installer, &java, &version, cancel).await;
+    let result = run_install(app, state, &installer, &java, &target, cancel).await;
     if let Ok(mut slot) = state.cancel.lock() {
         *slot = None;
     }
@@ -176,14 +250,36 @@ pub async fn version_install(
 
 async fn run_install(
     app: &AppHandle,
+    state: &DownloadsState,
     installer: &Installer,
     java: &JavaManager,
-    version: &str,
+    target: &Target,
     cancel: Cancel,
 ) -> Result<InstallView, CommandError> {
     let opts = download_options(app);
     let (tx, forward) = forward_progress(app, "game");
-    let result = installer.install(version, opts.clone(), tx, cancel.clone()).await;
+    let result: Result<InstallSummary, CommandError> = async {
+        match target {
+            Target::Version(v) => Ok(installer.install(v, opts.clone(), tx, cancel.clone()).await?),
+            Target::Loader { kind, minecraft, version } => {
+                // The loader's profile first (small), then base version + loader libraries.
+                let id = state.loaders()?.install_profile(&state.dirs, *kind, minecraft, version, &cancel).await?;
+                let base_id = installer.profile_base(&id).await?;
+                let base = installer.install(&base_id, opts.clone(), tx.clone(), cancel.clone()).await?;
+                let result = installer.install_profile_libraries(&id, base, opts.clone(), tx, cancel.clone()).await;
+                // A loader file arrived with another checksum than the saved profile says: fetch
+                // the profile again next time (the saved checksum may be the wrong one). Errors
+                // of the base version above never touch the profile.
+                if let Err(e) = &result {
+                    if matches!(e.root(), DownloadError::HashMismatch { .. } | DownloadError::SizeMismatch { .. }) {
+                        LoaderClient::forget_profile(&state.dirs, *kind, minecraft, version);
+                    }
+                }
+                Ok(result?)
+            }
+        }
+    }
+    .await;
     let _ = forward.await;
     let s = result?;
 
@@ -274,4 +370,22 @@ pub async fn version_install_cancel(state: State<'_, DownloadsState>) -> Result<
         c.cancel();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn what_an_instance_installs_and_starts() {
+        let mut inst = Instance::new("A", "1.21.4", 0);
+        assert_eq!(Target::of(&inst).unwrap().version_id(), "1.21.4");
+        inst.game.loader = Loader::Fabric { version: "0.17.2".into() };
+        assert_eq!(Target::of(&inst).unwrap().version_id(), "fabric-loader-0.17.2-1.21.4");
+        inst.game.loader = Loader::Quilt { version: "0.29.0-beta.3".into() };
+        assert_eq!(Target::of(&inst).unwrap().version_id(), "quilt-loader-0.29.0-beta.3-1.21.4");
+        inst.game.loader = Loader::Forge { version: "54.0.0".into() };
+        assert_eq!(Target::of(&inst).unwrap_err().code, "LOADER_UNSUPPORTED");
+    }
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use dbl_core::paths::DataDirs;
 use dbl_download::assets::AssetIndex;
+use dbl_download::install::read_merged;
 use dbl_download::plan::safe_id;
 use dbl_download::version::VersionJson;
 use dbl_download::Os;
@@ -16,22 +17,16 @@ fn unsafe_id(e: dbl_download::DownloadError) -> LaunchError {
     LaunchError::Unsafe(e.to_string())
 }
 
-/// The installed version file `versions/<id>/<id>.json`.
+/// The installed version file `versions/<id>/<id>.json`; a mod loader version comes back
+/// merged with its base version (see `dbl_download::install::read_merged`).
 pub fn read_version(dirs: &DataDirs, id: &str) -> LaunchResult<VersionJson> {
-    let id = safe_id(id).map_err(unsafe_id)?;
-    let path = dirs.versions().join(id).join(format!("{id}.json"));
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(LaunchError::NotInstalled { missing: 1, first: format!("{id}.json") });
-        }
-        Err(e) => return Err(LaunchError::io(&e)),
-    };
-    let v = VersionJson::parse(&text).map_err(|e| LaunchError::Parse(e.to_string()))?;
-    if v.id != id {
-        return Err(LaunchError::Unsafe("Versionsdatei gehört zu einer anderen Version".into()));
-    }
-    Ok(v)
+    use dbl_download::DownloadError as E;
+    read_merged(dirs, id).map_err(|e| match e {
+        E::UnknownVersion(v) => LaunchError::NotInstalled { missing: 1, first: format!("{v}.json") },
+        E::Parse { detail, .. } => LaunchError::Parse(detail),
+        E::Io { detail, .. } => LaunchError::Io(detail),
+        other => LaunchError::Unsafe(other.to_string()),
+    })
 }
 
 fn asset_index_path(v: &VersionJson, dirs: &DataDirs) -> LaunchResult<PathBuf> {

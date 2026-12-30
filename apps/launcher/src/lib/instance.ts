@@ -12,7 +12,7 @@ export interface Instance {
   group: string | null;
   tags: string[];
   favorite: boolean;
-  game: { minecraft: string; loader: { kind: string } };
+  game: { minecraft: string; loader: { kind: string; version?: string } };
   java: JavaChoice;
   memory: { minMb: number; maxMb: number };
   jvmArgs: string[];

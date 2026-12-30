@@ -17,7 +17,7 @@ mod copy;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use dbl_core::instance::Instance;
+use dbl_core::instance::{Instance, Loader};
 use dbl_core::paths::DataDirs;
 use dbl_core::CoreError;
 use thiserror::Error;
@@ -251,7 +251,19 @@ impl InstanceStore {
 
     /// New vanilla instance with its own game folder.
     pub fn create(&self, name: &str, minecraft: &str, now: i64) -> InstanceResult<Instance> {
-        let inst = Instance::new(name.trim(), minecraft.trim(), now);
+        self.create_with_loader(name, minecraft, Loader::Vanilla, now)
+    }
+
+    /// Like [`Self::create`], with a mod loader (checked like every other field).
+    pub fn create_with_loader(
+        &self,
+        name: &str,
+        minecraft: &str,
+        loader: Loader,
+        now: i64,
+    ) -> InstanceResult<Instance> {
+        let mut inst = Instance::new(name.trim(), minecraft.trim(), now);
+        inst.game.loader = loader;
         inst.validate()?;
         std::fs::create_dir_all(self.dir(&inst.id).join(".minecraft")).map_err(|e| io(&e))?;
         self.save(&inst)?;
@@ -630,6 +642,18 @@ mod tests {
         let (ok, broken) = s.list();
         assert_eq!(ok.len(), 1);
         assert_eq!(broken.len(), 2);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn create_with_a_loader() {
+        let (s, home) = store("loader");
+        let fabric = Loader::Fabric { version: "0.17.2".into() };
+        let a = s.create_with_loader("Mods", "1.21.4", fabric.clone(), 0).unwrap();
+        assert_eq!(s.load(&a.id).unwrap().game.loader, fabric);
+        let bad = Loader::Quilt { version: "../../x".into() };
+        assert!(matches!(s.create_with_loader("B", "1.21.4", bad, 0), Err(InstanceError::Invalid(_))));
+        assert_eq!(s.list().0.len(), 1);
         std::fs::remove_dir_all(&home).unwrap();
     }
 

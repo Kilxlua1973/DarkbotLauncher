@@ -31,6 +31,16 @@ pub struct VersionJson {
     /// Alte Versionen: Start-Argumente als ein Text.
     #[serde(default)]
     pub minecraft_arguments: Option<String>,
+    /// Whose client jar to use (a loader version runs its base version's jar).
+    #[serde(default)]
+    pub jar: Option<String>,
+}
+
+impl VersionJson {
+    /// Id of the version whose `versions/<id>/<id>.jar` is the game.
+    pub fn jar_id(&self) -> &str {
+        self.jar.as_deref().unwrap_or(&self.id)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -80,6 +90,11 @@ pub struct Library {
     /// Basisadresse eines Maven-Repos, falls keine `downloads` angegeben sind.
     #[serde(default)]
     pub url: Option<String>,
+    /// Checksum and size next to `url` (Fabric style).
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -107,6 +122,78 @@ pub struct LoggingFile {
     pub sha1: String,
     pub size: u64,
     pub url: String,
+}
+
+/// A mod loader's version file: only what it adds to its base version (`inheritsFrom`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoaderProfile {
+    pub id: String,
+    pub inherits_from: String,
+    pub main_class: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub libraries: Vec<Library>,
+    #[serde(default)]
+    pub arguments: Option<serde_json::Value>,
+    #[serde(default)]
+    pub minecraft_arguments: Option<String>,
+}
+
+impl LoaderProfile {
+    pub fn parse(json: &str) -> DownloadResult<Self> {
+        serde_json::from_str(json)
+            .map_err(|e| DownloadError::Parse { quelle: "Loader-Profil".into(), detail: e.to_string() })
+    }
+}
+
+/// `group:artifact[:classifier]` – the same library in another version counts as the same.
+fn library_key(name: &str) -> String {
+    let p: Vec<&str> = name.split(':').collect();
+    match p.as_slice() {
+        [g, a, _] => format!("{g}:{a}"),
+        [g, a, _, c] => format!("{g}:{a}:{c}"),
+        _ => name.to_string(),
+    }
+}
+
+/// The loader's version on top of its base version, like the official launcher does it:
+/// the loader's main class, its libraries first (a library both list, in any version, is
+/// taken from the loader), JVM and game arguments appended. Very old base versions (only
+/// `minecraftArguments`) keep their arguments.
+pub fn merge(base: &VersionJson, loader: &LoaderProfile) -> VersionJson {
+    let mut v = base.clone();
+    v.jar = Some(base.jar_id().to_string());
+    v.id = loader.id.clone();
+    v.main_class = loader.main_class.clone();
+    if !loader.kind.is_empty() {
+        v.kind = loader.kind.clone();
+    }
+    let own: std::collections::HashSet<String> = loader.libraries.iter().map(|l| library_key(&l.name)).collect();
+    v.libraries = loader
+        .libraries
+        .iter()
+        .cloned()
+        .chain(base.libraries.iter().filter(|l| !own.contains(&library_key(&l.name))).cloned())
+        .collect();
+    if let (Some(serde_json::Value::Object(b)), Some(serde_json::Value::Object(l))) =
+        (&base.arguments, &loader.arguments)
+    {
+        let mut merged = b.clone();
+        for key in ["jvm", "game"] {
+            let mut list = b.get(key).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            list.extend(l.get(key).and_then(|x| x.as_array()).cloned().unwrap_or_default());
+            merged.insert(key.to_string(), serde_json::Value::Array(list));
+        }
+        v.arguments = Some(serde_json::Value::Object(merged));
+    }
+    if base.arguments.is_none() {
+        if let Some(a) = &loader.minecraft_arguments {
+            v.minecraft_arguments = Some(a.clone());
+        }
+    }
+    v
 }
 
 impl VersionJson {
@@ -153,5 +240,72 @@ mod tests {
         assert_eq!(maven_path("de.x:y:1.0@zip").as_deref(), Some("de/x/y/1.0/y-1.0.zip"));
         assert_eq!(maven_path("kaputt"), None);
         assert_eq!(maven_path("a::1"), None);
+    }
+
+    fn base(arguments: bool) -> VersionJson {
+        let mut v = serde_json::json!({
+            "id": "1.21.4", "type": "release", "mainClass": "net.minecraft.client.main.Main",
+            "downloads": { "client": { "sha1": "0", "size": 1, "url": "https://x/c.jar" } },
+            "assetIndex": { "id": "19", "sha1": "0", "size": 1, "totalSize": 1, "url": "https://x/i.json" },
+            "assets": "19",
+            "libraries": [
+                { "name": "org.ow2.asm:asm:9.6" },
+                { "name": "org.lwjgl:lwjgl:3.3.3" },
+                { "name": "org.lwjgl:lwjgl:3.3.3:natives-linux" }
+            ]
+        });
+        if arguments {
+            v["arguments"] = serde_json::json!({ "game": ["--username"], "jvm": ["-cp"] });
+        } else {
+            v["minecraftArguments"] = serde_json::json!("--username ${auth_player_name}");
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn fabric() -> LoaderProfile {
+        LoaderProfile::parse(
+            r#"{ "id": "fabric-loader-0.17.2-1.21.4", "inheritsFrom": "1.21.4", "type": "release",
+                 "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                 "arguments": { "game": [], "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "] },
+                 "libraries": [
+                    { "name": "org.ow2.asm:asm:9.9", "url": "https://maven.fabricmc.net/", "sha1": "a" },
+                    { "name": "net.fabricmc:fabric-loader:0.17.2", "url": "https://maven.fabricmc.net/" }
+                 ] }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn loader_on_top_of_base() {
+        let v = merge(&base(true), &fabric());
+        assert_eq!(v.id, "fabric-loader-0.17.2-1.21.4");
+        assert_eq!(v.jar_id(), "1.21.4");
+        assert_eq!(v.main_class, "net.fabricmc.loader.impl.launch.knot.KnotClient");
+        assert_eq!(v.asset_index.id, "19");
+        let names: Vec<&str> = v.libraries.iter().map(|l| l.name.as_str()).collect();
+        // The loader's asm replaces the base's asm; natives stay next to the plain lwjgl.
+        assert_eq!(
+            names,
+            [
+                "org.ow2.asm:asm:9.9",
+                "net.fabricmc:fabric-loader:0.17.2",
+                "org.lwjgl:lwjgl:3.3.3",
+                "org.lwjgl:lwjgl:3.3.3:natives-linux"
+            ]
+        );
+        let args = v.arguments.unwrap();
+        assert_eq!(args["jvm"], serde_json::json!(["-cp", "-DFabricMcEmu= net.minecraft.client.main.Main "]));
+        assert_eq!(args["game"], serde_json::json!(["--username"]));
+        assert!(v.minecraft_arguments.is_none());
+    }
+
+    #[test]
+    fn old_base_keeps_its_arguments() {
+        let v = merge(&base(false), &fabric());
+        assert!(v.arguments.is_none());
+        assert_eq!(v.minecraft_arguments.as_deref(), Some("--username ${auth_player_name}"));
+        assert_eq!(v.jar_id(), "1.21.4");
+        // A version without `jar` runs its own jar.
+        assert_eq!(base(true).jar_id(), "1.21.4");
     }
 }

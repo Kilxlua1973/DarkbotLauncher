@@ -41,6 +41,7 @@ crates/dbl-java/      Java: Mojang-Laufzeiten, Adoptium als Ersatz, Prüfen, Suc
 crates/dbl-instances/ Instanzen auf der Platte: anlegen, auflisten, speichern, löschen (docs/START.md)
 crates/dbl-import/    Instanzen anderer Launcher finden und lesen (docs/IMPORT.md)
 crates/dbl-launch/    Spielstart: Startbefehl, Natives, Prozess, Live-Log, Crash-Analyse, mclo.gs (docs/START.md)
+crates/dbl-loaders/   Modloader: Fabric und Quilt (docs/LOADER.md)
 resources/themes/     eingebaute Themes (darkbot, hell, amoled, nether, end, ozean, wald; „system“ folgt dem OS)
 branding/             logo.svg (vorgegeben, unverändert), scripts/ (Erzeugung + Tests), out/ (erzeugt)
 server/               Backend (Phase 3)

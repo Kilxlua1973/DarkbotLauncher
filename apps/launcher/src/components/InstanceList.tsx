@@ -1,12 +1,12 @@
-// Instances: create (the version is installed right away), play/stop, delete (to the trash).
+// Instances: create (version and mod loader are installed right away), play/stop, delete (to the trash).
 // Detailed settings (RAM, JVM arguments, account …) come with the instance module.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useT } from '../i18n';
 import { activeAccount, isCommandError, listAccounts } from '../lib/accounts';
-import { createInstance, deleteInstance, INSTANCES_KEY, listInstances, type InstanceView } from '../lib/game';
+import { createInstance, deleteInstance, INSTANCES_KEY, listInstances, LOADER_NAMES, type InstanceView, type LoaderKind } from '../lib/game';
 import { isTauri } from '../lib/tauri';
-import { listVersions } from '../lib/versions';
+import { defaultLoaderVersion, listLoaderVersions, listVersions } from '../lib/versions';
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
@@ -22,34 +22,54 @@ export function useSignedIn(): boolean {
   return Boolean(accounts.data && activeAccount(accounts.data.accounts));
 }
 
+type LoaderChoice = 'vanilla' | LoaderKind;
+
 function CreateForm() {
   const t = useT();
   const nameId = useId();
   const versionId = useId();
+  const loaderId = useId();
+  const loaderVersionId = useId();
   const qc = useQueryClient();
   const dl = useDownloads();
   const [name, setName] = useState('');
   const [version, setVersion] = useState('');
+  const [loader, setLoader] = useState<LoaderChoice>('vanilla');
+  const [loaderVersion, setLoaderVersion] = useState('');
   const versions = useQuery({ queryKey: ['versions', false, false], queryFn: () => listVersions(false, false), staleTime: 10 * 60 * 1000 });
   const list = versions.data?.versions ?? [];
   const chosen = list.some((v) => v.id === version) ? version : (versions.data?.latestRelease ?? '');
+  const withLoader = loader !== 'vanilla';
+  const loaderVersions = useQuery({
+    queryKey: ['loaderVersions', loader, chosen],
+    queryFn: () => listLoaderVersions(loader as LoaderKind, chosen),
+    enabled: withLoader && chosen !== '',
+    staleTime: 10 * 60 * 1000,
+  });
+  const loaderList = withLoader ? (loaderVersions.data ?? []) : [];
+  const chosenLoader = loaderList.some((v) => v.version === loaderVersion) ? loaderVersion : defaultLoaderVersion(loaderList);
+  const loaderMissing = withLoader && loaderVersions.isSuccess && loaderList.length === 0;
+  const ready = chosen !== '' && (!withLoader || chosenLoader !== '');
+  const defaultName = withLoader ? `${LOADER_NAMES[loader]} ${chosen}` : `Minecraft ${chosen}`;
   const errText = useGameErrorText();
   const create = useMutation({
-    mutationFn: () => createInstance(name.trim() || `Minecraft ${chosen}`, chosen),
+    mutationFn: () =>
+      createInstance(name.trim() || defaultName, chosen, withLoader ? { kind: loader, version: chosenLoader } : undefined),
     onSuccess: async (inst) => {
       setName('');
       await qc.invalidateQueries({ queryKey: INSTANCES_KEY });
-      // Load the game files right away (skips what is there already).
-      void dl.start(inst.minecraft);
+      // Load the game files (and the loader) right away; skips what is there already.
+      void dl.startInstance(inst.id, inst.name);
     },
   });
+  const select = 'rounded-dbl border border-border bg-bg px-3 py-2 text-text';
 
   return (
     <form
       className="flex flex-wrap items-end gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (chosen) create.mutate();
+        if (ready) create.mutate();
       }}
     >
       <label htmlFor={nameId} className="flex flex-col gap-1 text-sm text-text">
@@ -58,19 +78,14 @@ function CreateForm() {
           id={nameId}
           value={name}
           maxLength={64}
-          placeholder={chosen ? `Minecraft ${chosen}` : ''}
+          placeholder={chosen ? defaultName : ''}
           onChange={(e) => setName(e.target.value)}
           className="w-56 rounded-dbl border border-border bg-bg px-3 py-2 text-text"
         />
       </label>
       <label htmlFor={versionId} className="flex flex-col gap-1 text-sm text-text">
         {t('instances.version')}
-        <select
-          id={versionId}
-          value={chosen}
-          onChange={(e) => setVersion(e.target.value)}
-          className="w-40 rounded-dbl border border-border bg-bg px-3 py-2 text-text"
-        >
+        <select id={versionId} value={chosen} onChange={(e) => setVersion(e.target.value)} className={`w-40 ${select}`}>
           {list.map((v) => (
             <option key={v.id} value={v.id}>
               {v.id}
@@ -78,13 +93,51 @@ function CreateForm() {
           ))}
         </select>
       </label>
+      <label htmlFor={loaderId} className="flex flex-col gap-1 text-sm text-text">
+        {t('instances.loader')}
+        <select
+          id={loaderId}
+          value={loader}
+          // Fabric and Quilt share version numbers: a new loader starts from its newest stable one.
+          onChange={(e) => {
+            setLoader(e.target.value as LoaderChoice);
+            setLoaderVersion('');
+          }}
+          className={`w-40 ${select}`}
+        >
+          <option value="vanilla">{t('instances.loaderNone')}</option>
+          <option value="fabric">Fabric</option>
+          <option value="quilt">Quilt</option>
+        </select>
+      </label>
+      {withLoader && loaderList.length > 0 && (
+        <label htmlFor={loaderVersionId} className="flex flex-col gap-1 text-sm text-text">
+          {t('instances.loaderVersion')}
+          <select id={loaderVersionId} value={chosenLoader} onChange={(e) => setLoaderVersion(e.target.value)} className={`w-48 ${select}`}>
+            {loaderList.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.stable ? v.version : `${v.version} (${t('instances.loaderBeta')})`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button
         type="submit"
-        disabled={!chosen || create.isPending || dl.running}
+        disabled={!ready || create.isPending || dl.running}
         className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
         {t('instances.create')}
       </button>
+      {withLoader && loaderVersions.isLoading && <p className="w-full text-sm text-text-muted">{t('instances.loaderLoading')}</p>}
+      {loaderMissing && (
+        <p className="w-full text-sm text-text-muted">{t('instances.loaderMissing', { loader: LOADER_NAMES[loader] ?? loader, version: chosen })}</p>
+      )}
+      {withLoader && loaderVersions.error != null && (
+        <p role="alert" className="w-full text-sm text-danger">
+          {errText(loaderVersions.error)}
+        </p>
+      )}
       {create.error != null && (
         <p role="alert" className="w-full text-sm text-danger">
           {errText(create.error)}
@@ -110,7 +163,10 @@ function Row({ inst }: { inst: InstanceView }) {
     mutationFn: () => deleteInstance(inst.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
   });
-  const notInstalled = isCommandError(slot?.error) && slot.error.code === 'LAUNCH_NOT_INSTALLED';
+  // Missing files, or a version file that is broken or does not belong there: installing the
+  // instance again (version, loader profile, Java) repairs all of them.
+  const notInstalled =
+    isCommandError(slot?.error) && ['LAUNCH_NOT_INSTALLED', 'LAUNCH_BAD_VERSION', 'LAUNCH_UNSAFE'].includes(slot.error.code);
 
   return (
     <li className="flex flex-col gap-2 rounded-dbl border border-border bg-bg p-4">
@@ -122,7 +178,7 @@ function Row({ inst }: { inst: InstanceView }) {
           </span>
           <span className="block text-xs text-text-muted">
             {inst.minecraft}
-            {inst.loader !== 'vanilla' && ` · ${inst.loader}`}
+            {inst.loader !== 'vanilla' && ` · ${LOADER_NAMES[inst.loader] ?? inst.loader} ${inst.loaderVersion ?? ''}`.trimEnd()}
             {inst.playtimeSecs > 0 && ` · ${t('instances.playtime', { hours: (inst.playtimeSecs / 3600).toFixed(1) })}`}
           </span>
         </button>
@@ -174,7 +230,7 @@ function Row({ inst }: { inst: InstanceView }) {
         <p role="alert" className="text-sm text-danger">
           {errText(slot.error)}{' '}
           {notInstalled && (
-            <button type="button" disabled={dl.running} onClick={() => void dl.start(inst.minecraft)} className="underline">
+            <button type="button" disabled={dl.running} onClick={() => void dl.startInstance(inst.id, inst.name)} className="underline">
               {t('versions.install')}
             </button>
           )}
