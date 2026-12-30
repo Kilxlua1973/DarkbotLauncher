@@ -101,7 +101,8 @@ impl<T> From<DarkbotResult<T>> for Part<T> {
     }
 }
 
-/// Alles für die DarkBot-Seite. Jeder Teil steht für sich: Fällt einer aus, bleiben die anderen.
+/// Der Stand für die DarkBot-Seite. Jeder Teil steht für sich: Fällt einer aus, bleiben die anderen.
+/// Ungelesene Meldungen zählt [`DarkbotService::messages`] mit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
@@ -110,8 +111,6 @@ pub struct Overview {
     pub profile: Part<Profile>,
     pub platforms: Part<BotStatus>,
     pub bots: Part<Bots>,
-    /// Zahl der ungelesenen Meldungen.
-    pub unread: Part<u32>,
     pub fetched_at: i64,
 }
 
@@ -440,16 +439,15 @@ impl<S: TokenStore> DarkbotService<S> {
             Ok(p) => p.gate.map(DarkbotError::from),
             Err(e) => Some(e.clone()),
         };
-        let (platforms, bots, unread) = match missing {
-            Some(e) => (Err(e.clone()), Err(e.clone()), Err(e)),
-            None => tokio::join!(self.platforms(), self.bots(), self.unread()),
+        let (platforms, bots) = match missing {
+            Some(e) => (Err(e.clone()), Err(e)),
+            None => tokio::join!(self.platforms(), self.bots()),
         };
         Overview {
             service,
             profile: profile.into(),
             platforms: platforms.into(),
             bots: bots.into(),
-            unread: unread.into(),
             fetched_at: self.now(),
         }
     }
@@ -466,11 +464,6 @@ impl<S: TokenStore> DarkbotService<S> {
             Err(DarkbotError::Forbidden) => Ok(Bots::none_assigned()),
             Err(e) => Err(e),
         }
-    }
-
-    async fn unread(&self) -> DarkbotResult<u32> {
-        let (r, _): (UnreadReply, _) = self.read("/mitteilungen/ungelesen").await?;
-        Ok(r.ungelesen)
     }
 
     /// Eine Seite Meldungen, neueste zuerst. `before`: ID der ältesten schon gezeigten.

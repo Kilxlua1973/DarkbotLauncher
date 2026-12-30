@@ -498,7 +498,7 @@ impl From<MessagesReply> for MessagePage {
     }
 }
 
-/// `GET /mitteilungen/ungelesen` und `POST /mitteilungen/gelesen`
+/// `POST /mitteilungen/gelesen`
 #[derive(Deserialize)]
 pub(crate) struct UnreadReply {
     pub ungelesen: u32,

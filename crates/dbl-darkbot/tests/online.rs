@@ -68,7 +68,7 @@ async fn a_whole_visit_to_a_real_api() {
     let o = service.overview().await;
     println!("{}", serde_json::to_string_pretty(&o).unwrap());
     assert!(o.service.value.is_some() && o.profile.value.is_some());
-    for e in [o.platforms.error, o.bots.error, o.unread.error].into_iter().flatten() {
+    for e in [o.platforms.error, o.bots.error].into_iter().flatten() {
         assert_ne!(e.code, "UNEXPECTED_RESPONSE", "{e:?}");
     }
     if me.gate.is_none() {

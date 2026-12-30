@@ -353,7 +353,6 @@ async fn mount_overview(w: &World) {
     let bots = json!({ "ok": true, "umfang": "zugeordnet", "sessions": [ { "sitzung": "DarkBot", "nummer": "•••95",
         "verbindung": { "zustand": "verbunden", "text": "Verbunden", "seit": "2026-12-30T10:00:00.000Z" }, "grund": null } ] });
     w.on("GET", "/bot-antraege/sessions", ok(bots)).await;
-    w.on("GET", "/mitteilungen/ungelesen", ok(json!({ "ok": true, "ungelesen": 4 }))).await;
 }
 
 #[tokio::test]
@@ -379,7 +378,6 @@ async fn the_overview_shows_what_the_server_says() {
         (bots.scope, bots.bots[0].name.as_str(), bots.bots[0].state),
         (BotScope::Assigned, "DarkBot", BotState::Connected)
     );
-    assert_eq!(o.unread.value, Some(4));
     assert_eq!(o.fetched_at, NOW);
 }
 
@@ -395,7 +393,7 @@ async fn no_assigned_bot_and_a_silent_bot_are_two_different_things() {
     w.once("GET", "/bot-antraege/sessions", refuse(503, "darkbot_nicht_erreichbar")).await;
     let o = w.service.overview().await;
     assert_eq!(o.bots.error.unwrap().code, "BOT_UNREACHABLE");
-    assert_eq!(o.unread.value, Some(4), "der Rest bleibt stehen");
+    assert!(o.platforms.value.is_some(), "der Rest bleibt stehen");
 }
 
 #[tokio::test]
@@ -406,7 +404,7 @@ async fn an_unconfirmed_mail_address_is_named_as_such() {
     w.sign_in(1).await;
     let o = w.service.overview().await;
     assert_eq!(o.profile.value.unwrap().name, "Nyx", "das Konto selbst sieht man trotzdem");
-    for e in [o.platforms.error, o.bots.error, o.unread.error] {
+    for e in [o.platforms.error, o.bots.error] {
         assert_eq!(e.unwrap().code, "EMAIL_UNCONFIRMED");
     }
     assert_eq!(w.count("/bot-antraege/sessions").await, 0, "DarkBot lehnte ohnehin ab");

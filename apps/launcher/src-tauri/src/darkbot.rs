@@ -193,8 +193,7 @@ pub async fn darkbot_logout(app: AppHandle, state: State<'_, DarkbotState>) -> R
     Ok(state.service(&app).await?.logout().await?)
 }
 
-/// Status, Konto, Plattformen, Bots und ungelesene Meldungen, frisch von DarkBot. Was gerade fehlt,
-/// trägt seinen Grund selbst.
+/// Status, Konto, Plattformen und Bots, frisch von DarkBot. Was gerade fehlt, trägt seinen Grund selbst.
 #[tauri::command]
 pub async fn darkbot_overview(app: AppHandle, state: State<'_, DarkbotState>) -> Result<Overview, Problem> {
     Ok(state.service(&app).await?.overview().await)
