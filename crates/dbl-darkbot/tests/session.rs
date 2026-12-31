@@ -373,7 +373,9 @@ async fn a_sign_in_from_memory_moves_into_the_keychain_once_it_is_back() {
     let state = service.state().await.unwrap();
     assert!(state.persistent && state.account.unwrap().kept);
     assert_eq!(stored(&w), Some(refresh(1)));
-    // Der nächste Start findet sie dort.
+    // Beim Schließen bleibt sie jetzt, und der nächste Start findet sie dort.
+    service.shut_down().await;
+    assert_eq!(w.count("/abmeldung").await, 0);
     w.restart();
     w.on("POST", "/sitzung/erneuern", renewed(2)).await;
     w.on("GET", "/ich", me(json!({}))).await;
@@ -435,13 +437,79 @@ async fn signing_out_here_anyway_works_without_the_keychain() {
 async fn without_any_keychain_the_sign_in_lasts_until_the_launcher_closes() {
     let w = World::new("volatile").await;
     w.on("GET", "/ich", me(json!({}))).await;
+    w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
     let (service, _) = sign_in_locked(&w, 1).await;
     service.profile().await.unwrap();
-    // Neustart: Das Token ist sicher weg. Kein Dauerfehler, sondern ein klares „bitte neu anmelden“.
+    // Beim Schließen endet sie auch bei DarkBot, sonst stünde dort ein Gerät, das es nicht gibt.
+    service.shut_down().await;
+    assert_eq!(w.bearers("/abmeldung").await, [access(1)]);
+    // Das war angekündigt, also braucht der nächste Start keinen Hinweis.
+    let (service, _) = start_locked(&w);
+    let state = service.state().await.unwrap();
+    assert!(state.account.is_none() && state.signed_out.is_none() && !w.files().contains("Nyx"));
+}
+
+#[tokio::test]
+async fn closing_the_launcher_also_ends_a_sign_in_nobody_said_yes_to() {
+    let w = World::new("closing-unconfirmed").await;
+    w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
+    let (service, _) = sign_in_locked(&w, 1).await;
+    w.once("POST", "/anmeldung/bot", issued(2, json!({}))).await;
+    service.login_code(CODE, true).await.unwrap();
+    service.shut_down().await;
+    let mut ended = w.bearers("/abmeldung").await;
+    ended.sort();
+    assert_eq!(ended, [access(1), access(2)]);
+}
+
+#[tokio::test]
+async fn if_darkbot_does_not_confirm_the_end_the_next_start_says_so() {
+    let w = World::new("volatile-offline").await;
+    w.on("POST", "/abmeldung", refuse(503, "wartung")).await;
+    let (service, _) = sign_in_locked(&w, 1).await;
+    service.shut_down().await;
+    assert!(w.count("/abmeldung").await > 0);
+    // Das Token ist sicher weg. Kein Dauerfehler, sondern ein klares „bitte neu anmelden“.
     let (service, _) = start_locked(&w);
     assert_eq!(service.profile().await.unwrap_err(), DarkbotError::SessionEnded(EndReason::TokenMissing));
     let state = service.state().await.unwrap();
     assert_eq!((state.account, state.signed_out.unwrap().reason), (None, EndReason::TokenMissing));
+}
+
+#[tokio::test]
+async fn closing_the_launcher_keeps_a_sign_in_that_is_in_the_keychain() {
+    let w = World::new("closing").await;
+    w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
+    w.sign_in(1).await;
+    w.service.shut_down().await;
+    // Auch, wenn der Schlüsselbund gerade gesperrt ist.
+    let (service, _) = start_locked(&w);
+    service.shut_down().await;
+    // Oder wenn sie dorthin umgezogen ist, aber das in der Datei nicht mehr vermerkt werden konnte.
+    let mut file = DarkbotFile::load_or_recover(&w.path, NOW).unwrap();
+    file.account.as_mut().unwrap().in_keychain = false;
+    file.save(&w.path).unwrap();
+    w.service.shut_down().await;
+    assert_eq!(w.count("/abmeldung").await, 0);
+    assert_eq!(stored(&w), Some(refresh(1)));
+}
+
+#[tokio::test]
+async fn closing_the_launcher_lets_a_sign_out_finish() {
+    let w = World::new("closing-logout").await;
+    w.sign_in(1).await;
+    w.on("POST", "/abmeldung", ok(json!({ "ok": true })).set_delay(Duration::from_millis(300))).await;
+    let service = w.service.clone();
+    let signing_out = tokio::spawn(async move { service.logout(false).await });
+    for _ in 0..100 {
+        if w.count("/abmeldung").await > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    w.service.shut_down().await;
+    assert!(w.store.0.is_empty() && !w.files().contains("Nyx"), "sonst wäre man beim nächsten Start noch angemeldet");
+    assert!(signing_out.await.unwrap().unwrap().confirmed);
 }
 
 #[tokio::test]

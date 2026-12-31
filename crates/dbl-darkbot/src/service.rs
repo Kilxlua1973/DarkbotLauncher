@@ -405,6 +405,28 @@ impl<S: TokenStore> DarkbotService<S> {
         Ok(LoggedOut { confirmed })
     }
 
+    /// Beim Beenden: Was nur im Arbeitsspeicher liegt, auch bei DarkBot beenden. Das sind eine Anmeldung,
+    /// zu der noch niemand Ja gesagt hat, und ein Konto ohne Schlüsselbund. Sonst stünde dort ein Gerät,
+    /// das es nicht gibt.
+    pub async fn shut_down(&self) {
+        tokio::join!(self.login_cancel(None), self.end_unsaved());
+    }
+
+    async fn end_unsaved(&self) {
+        // Zuerst die Sperre: So wird auch ein Abmelden noch fertig, das gerade läuft.
+        let mut slot = self.access.lock().await;
+        if !self.store.volatile_fallback() {
+            return; // Im Schlüsselbund bleibt die Anmeldung erhalten.
+        }
+        let Ok(DarkbotFile { account: Some(account), .. }) = self.file().await else { return };
+        let Ok(Some(refresh)) = self.load_token(&account).await else { return };
+        let access = slot.take().filter(|a| a.account == account.id).map(|a| a.token);
+        // Ohne Bestätigung bleibt der Eintrag: Der nächste Start findet kein Token dazu und sagt es.
+        if self.client.revoke(access.as_ref(), Some(&refresh)).await {
+            let _ = self.edit(|file| file.account = None).await;
+        }
+    }
+
     // ── Lesen ───────────────────────────────────────────────────────────────────────────────────
 
     /// Merkt sich, was der Server über dieses Konto sagt. `true`, wenn es neu ist.

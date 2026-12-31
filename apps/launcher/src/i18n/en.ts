@@ -406,7 +406,7 @@ export const en: Record<MessageKey, string> = {
   'darkbot.ended.ended': 'DarkBot signed this launcher out. That happens when you end it on another device or change your password. Just sign in again.',
   'darkbot.ended.security': 'DarkBot ended this sign-in for safety. Sign in again. If something looks wrong to you, change your DarkBot password.',
   'darkbot.ended.expired': 'You have not been here for a long time, so your sign-in has expired. Just sign in again.',
-  'darkbot.ended.tokenMissing': 'Your sign-in is no longer in the system keychain. Just sign in again.',
+  'darkbot.ended.tokenMissing': 'Your sign-in is no longer saved in this launcher. Just sign in again. The old entry may still be in the device list at DarkBot.',
   'darkbot.browser.title': 'Confirm in the browser',
   'darkbot.browser.text': 'Your browser opens DarkBot’s page. If you are signed in there, you only type in a number.',
   'darkbot.browser.start': 'Open browser',

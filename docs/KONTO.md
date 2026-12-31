@@ -21,15 +21,14 @@ DarkBot-App; ein eigenes Backend oder eine eigene Datenbank gibt es nicht. Zum S
   bei einem neuen Gerät, ein Code per E-Mail bzw. die Freigabe auf einem bekannten Gerät. Verlangt DarkBot etwas, das
   der Launcher nicht kennt, sagt er das, statt ein leeres Formular zu zeigen.
 - Zuletzt zeigt der Launcher das Konto: „Bist du das?“ **Erst nach dem Ja wird es gespeichert.** Bei Nein, Abbrechen
-  oder Schließen des Launchers beendet er die Sitzung bei DarkBot gleich wieder. Bestätigt DarkBot das nicht (z. B. ohne
-  Netz), sagt der Launcher, dass dieses Gerät dort noch in der Liste stehen kann. Beim Schließen wartet er höchstens
-  3 Sekunden.
+  oder Schließen des Launchers beendet er die Sitzung bei DarkBot gleich wieder. Bestätigt DarkBot das bei Nein oder
+  Abbrechen nicht (z. B. ohne Netz), sagt der Launcher, dass dieses Gerät dort noch in der Liste stehen kann.
 
 ## Was wo gespeichert wird
 
 | Was | Wo |
 |---|---|
-| Erneuerungstoken | Nur im Schlüsselbund des Systems (`de.darkbot.launcher`, `<id>:darkbot-refresh`). Gibt es keinen, nur im Arbeitsspeicher: Dann gilt die Anmeldung bis zum Schließen. |
+| Erneuerungstoken | Nur im Schlüsselbund des Systems (`de.darkbot.launcher`, `<id>:darkbot-refresh`). Gibt es keinen, nur im Arbeitsspeicher: Dann gilt die Anmeldung bis zum Schließen und endet dabei auch bei DarkBot. |
 | Zugriffstoken (15 Minuten gültig) | Nur im Arbeitsspeicher |
 | Name, Benutzername, DarkBot-ID, Zeitpunkt der Anmeldung | `darkbot.json` im Datenordner |
 | Gerätekennung (zufällige UUID) | `darkbot.json`. Bleibt beim Abmelden, damit DarkBot den Rechner wiedererkennt. Allein öffnet sie nichts. |
@@ -48,6 +47,7 @@ und Passwörter werden nur weitergereicht, nie gespeichert.
 | Angemeldet, beim Start | Eine Abfrage des eigenen Kontos (Name, Rolle) |
 | Angemeldet, solange die Seite „DarkBot“ offen und das Fenster zu sehen ist | Alle 30 Sekunden Konto, Status und Bots, alle 60 Sekunden die Meldungen, beim Öffnen und Zurückkommen die Geräte |
 | Auf Klick | „Gelesen“ markieren, ein Gerät abmelden |
+| Beim Schließen, nur ohne Schlüsselbund oder mitten in der Anmeldung | Die Abmeldung |
 | Etwa alle 15 Minuten, nur bei Benutzung | Tausch des Erneuerungstokens gegen ein neues |
 
 Dazu wie bei jeder Verbindung die IP-Adresse und der User-Agent `DarkbotLauncher/<version>`. Ohne Anmeldung sendet der
@@ -76,6 +76,9 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
   allein sieht der Launcher nicht nach, denn dabei kann ein Dialog zum Entsperren aufgehen.
 - Bleibt der Schlüsselbund weg, geht „Hier trotzdem abmelden“. Das Token bleibt dann darin liegen, und das Gerät kann bei
   DarkBot in der Liste stehen bleiben. Das sagt der Launcher vorher.
+- Beim Schließen meldet der Launcher bei DarkBot ab, was nur im Arbeitsspeicher liegt: ein Konto ohne Schlüsselbund und
+  eine Anmeldung ohne Ja. Darauf wartet er höchstens 3 Sekunden. Bestätigt DarkBot das Ende des Kontos nicht, sagt der
+  nächste Start, dass es dort noch in der Geräteliste stehen kann. Was im Schlüsselbund liegt, bleibt angemeldet.
 - Rollen vergibt nur der Server: `nutzer` → user, `team` → moderator, `owner` → owner. Sie steuern hier nur die Anzeige.
 - Ein Konto ohne bestätigte E-Mail oder ohne verlangte zweistufige Anmeldung bleibt angemeldet, sieht aber keine Daten,
   bis das nachgeholt ist. Der Knopf „Zu deinem DarkBot-Konto“ öffnet dafür `https://dark-bot.eu/app/konto.html`. „Kein

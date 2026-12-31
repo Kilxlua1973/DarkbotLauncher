@@ -248,14 +248,13 @@ pub fn refresh_in_background(app: AppHandle) {
     });
 }
 
-/// Beim Beenden: eine Anmeldung, zu der noch niemand Ja gesagt hat, auch beim Server beenden. Sonst
-/// stünde dort ein Gerät, das es nicht gibt.
+/// Beim Beenden: Was dann weg ist, auch bei DarkBot abmelden, aber niemanden lange warten lassen.
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
     let RunEvent::Exit = event else { return };
     let Some(state) = app.try_state::<DarkbotState>() else { return };
     if let Some(service) = state.service.get() {
         tauri::async_runtime::block_on(async {
-            let _ = tokio::time::timeout(Duration::from_secs(3), service.login_cancel(None)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(3), service.shut_down()).await;
         });
     }
 }
@@ -272,14 +271,22 @@ mod tests {
         assert_eq!((&v["retryAfter"], &v["retryable"]), (&30.into(), &true.into()));
     }
 
-    /// Im Tray ist das Fenster versteckt, und den Fokus zu setzen ändert daran nichts. Ein echtes Fenster
-    /// gibt es im Test nicht, deshalb am Quelltext geprüft.
+    /// Ein echtes Fenster und ein echtes Beenden gibt es im Test nicht, deshalb am Quelltext geprüft.
+    fn body(source: &str, start: &str) -> String {
+        source.lines().skip_while(|l| !l.starts_with(start)).take_while(|l| *l != "}").collect()
+    }
+
+    /// Im Tray ist das Fenster versteckt, und den Fokus zu setzen ändert daran nichts.
     #[test]
     fn the_next_step_brings_the_window_back_from_the_tray() {
-        let body = |source: &str, start: &str| -> String {
-            source.lines().skip_while(|l| !l.starts_with(start)).take_while(|l| *l != "}").collect()
-        };
         assert!(body(include_str!("darkbot.rs"), "fn follow(").contains("show_main(&app)"));
         assert!(body(include_str!("shell.rs"), "pub fn show_main(").contains(".show()"));
+    }
+
+    #[test]
+    fn closing_the_launcher_ends_what_is_only_in_memory() {
+        let end = body(include_str!("darkbot.rs"), "pub fn on_run_event(");
+        assert!(end.contains("timeout(Duration::from_secs(3), service.shut_down())"));
+        assert!(include_str!("lib.rs").contains("darkbot::on_run_event(handle, &event)"));
     }
 }

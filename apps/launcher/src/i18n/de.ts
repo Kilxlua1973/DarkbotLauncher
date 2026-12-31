@@ -404,7 +404,7 @@ export const de = {
   'darkbot.ended.ended': 'DarkBot hat diesen Launcher abgemeldet. Das passiert, wenn du ihn auf einem anderen Gerät beendest oder dein Passwort änderst. Melde dich einfach neu an.',
   'darkbot.ended.security': 'DarkBot hat diese Anmeldung zur Sicherheit beendet. Melde dich neu an. Kommt dir etwas seltsam vor, ändere dein DarkBot-Passwort.',
   'darkbot.ended.expired': 'Du warst lange nicht hier, darum ist deine Anmeldung abgelaufen. Melde dich einfach neu an.',
-  'darkbot.ended.tokenMissing': 'Deine Anmeldung ist im Schlüsselbund des Systems nicht mehr da. Melde dich einfach neu an.',
+  'darkbot.ended.tokenMissing': 'Deine Anmeldung ist in diesem Launcher nicht mehr gespeichert. Melde dich einfach neu an. In der Geräteliste bei DarkBot kann der alte Eintrag noch stehen.',
   'darkbot.browser.title': 'Im Browser bestätigen',
   'darkbot.browser.text': 'Dein Browser öffnet die Seite von DarkBot. Bist du dort angemeldet, tippst du nur noch eine Zahl ein.',
   'darkbot.browser.start': 'Browser öffnen',
