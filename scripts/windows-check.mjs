@@ -144,14 +144,20 @@ function desktopPicture(file) {
 }
 
 /**
- * Fernsteuerung der Oberfläche an oder aus. Mit Admin-Rechten (wie auf GitHub) übergeht WebView2 die Umgebungsvariable
- * WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS und achtet nur auf diese Einstellung des Geräts. Danach immer wieder aus.
+ * Zwei Einstellungen des Geräts, nur für die Dauer der Prüfung:
+ * Die Fernsteuerung der Oberfläche. Mit Admin-Rechten (wie auf GitHub) übergeht WebView2 die Umgebungsvariable
+ * WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS und achtet nur hierauf. Und Edge zeigt gleich die Seite statt seiner Ersteinrichtung.
  */
-function remote(on) {
-  const key = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
-  const value = ['/v', EXE, '/f', ...(on ? ['/d', `--remote-debugging-port=${PORT} --remote-allow-origins=*`] : [])];
-  const { status, stderr } = spawnSync('reg', [on ? 'add' : 'delete', key, ...value], { encoding: 'utf8' });
-  if (on && status !== 0) throw new Error(`Fernsteuerung nicht möglich, bitte als Administrator starten. ${stderr}`);
+function testSettings(on) {
+  const edge = 'HKLM\\Software\\Policies\\Microsoft\\Edge';
+  const all = [
+    [`${edge}\\WebView2\\AdditionalBrowserArguments`, EXE, 'REG_SZ', `--remote-debugging-port=${PORT} --remote-allow-origins=*`],
+    [edge, 'HideFirstRunExperience', 'REG_DWORD', '1'],
+  ];
+  for (const [key, name, type, value] of all) {
+    const { status, stderr } = spawnSync('reg', on ? ['add', key, '/v', name, '/t', type, '/d', value, '/f'] : ['delete', key, '/v', name, '/f'], { encoding: 'utf8' });
+    if (on && status !== 0) throw new Error(`Fernsteuerung nicht möglich, bitte als Administrator starten. ${stderr}`);
+  }
 }
 
 const start = (exe) => spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
@@ -192,7 +198,7 @@ async function use(ui, texts, out) {
   await ui.click(texts['account.signIn']);
   await ui.see(texts['login.step.waiting_for_browser']);
   const titles = () => powershell("(Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -match 'edge|chrome|firefox' }).MainWindowTitle -join ' | '");
-  const page = await until(() => /microsoft|sign in|anmelden/i.test(titles()) && titles(), 60);
+  const page = await until(() => /sign in|anmelden/i.test(titles()) && titles(), 60);
   await sleep(4000);
   desktopPicture(join(out, '3-anmeldung-im-browser.png'));
   check('Browser öffnet Microsofts Anmeldeseite', page && !(await ui.text()).includes(texts['login.browserFailed']), page || titles());
@@ -264,7 +270,7 @@ async function main([folder, out]) {
   const began = Date.now();
   let ui;
   try {
-    remote(true);
+    testSettings(true);
     start(exe);
     ui = await Ui.open();
     const texts = (await ui.see([en['nav.instances'], de['nav.instances']], 60)) === de['nav.instances'] ? de : en;
@@ -296,7 +302,7 @@ async function main([folder, out]) {
     }
     spawnSync('taskkill', ['/F', '/T', '/IM', EXE]);
   } finally {
-    remote(false);
+    testSettings(false);
   }
 
   const data = join(homedir(), '.darkbot-launcher');
