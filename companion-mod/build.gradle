@@ -1,0 +1,22 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+}
+
+// The mod comes with the launcher and has its version.
+def launcher = file('../Cargo.toml').text =~ /(?m)^version = "([^"]+)"/
+if (!launcher.find()) throw new GradleException('No version in ../Cargo.toml')
+
+subprojects {
+    group = 'eu.darkbot'
+    version = launcher.group(1)
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+    // The same input gives the same file.
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+}

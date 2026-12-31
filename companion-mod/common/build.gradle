@@ -1,0 +1,30 @@
+// Everything that does not know Minecraft: settings, displays, menu, editor, games, the line to the launcher.
+plugins {
+    id 'java-library'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Minecraft brings it along; the oldest one of the versions we build for.
+    compileOnly 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'com.google.code.gson:gson:2.11.0'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}
+
+// Plain Java without a test library: `eu.darkbot.mod.AllTests`.
+def allTests = tasks.register('allTests', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'eu.darkbot.mod.AllTests'
+    systemProperty 'java.awt.headless', 'true'
+}
+
+tasks.named('check') {
+    dependsOn allTests
+}

@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn what_the_menu_has_words_for() {
         let code = |e: AuthError| refusal(&CommandError::from(e)).code;
-        assert_eq!(code(AuthError::NetworkOffline { service: "Microsoft" }), "OFFLINE");
+        assert_eq!(code(AuthError::NetworkOffline { service: "Microsoft", detail: String::new() }), "OFFLINE");
         assert_eq!(code(AuthError::SessionExpired), "LOGIN_NEEDED");
         let other = refusal(&CommandError::from(AuthError::GameNotOwned));
         assert_eq!(other.code, "GAME_NOT_OWNED");
