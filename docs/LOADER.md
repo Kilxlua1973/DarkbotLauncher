@@ -83,7 +83,7 @@ es nie. Er lädt es mit Prüfsumme, liest darin nach, was zu tun ist, und tut da
 4. **Schritte** („Prozessoren“): kleine Java-Programme, die aus dem Minecraft-Jar das von Forge machen. Sie laufen
    mit dem Java des Spiels, ohne Shell und ohne Fenster.
    - Nur die für den Client. Was ein Schritt schon einmal richtig gemacht hat, macht er nicht noch einmal.
-   - Alles entsteht in `cache/loaders/work`. Erst wenn alle Schritte fertig sind und die Prüfsummen stimmen, kommen
+   - Alles entsteht in einem Arbeitsordner unter `cache/loaders/`. Erst wenn alle Schritte fertig sind und die Prüfsummen stimmen, kommen
      die Dateien nach `libraries/`. Ist dort schon eine richtige, bleibt sie (ein laufendes Spiel benutzt sie vielleicht).
    - Nennt der Installer keine Prüfsumme, liegt die der gemachten Datei daneben (`<datei>.sha1`).
    - Mojangs Liste der Klassennamen (`DOWNLOAD_MOJMAPS`) lädt der Launcher selbst, mit Prüfsumme.

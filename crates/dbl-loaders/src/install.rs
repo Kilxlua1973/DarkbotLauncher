@@ -96,11 +96,16 @@ impl Turn {
 struct WorkFolder(PathBuf);
 
 impl WorkFolder {
-    fn new(path: PathBuf) -> LoaderResult<Self> {
-        match std::fs::remove_dir_all(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => std::fs::create_dir_all(&path)?,
+    /// Below `folder`, with a name of its own: a step of a launcher that was killed may still run
+    /// and write into the old one.
+    fn new(folder: &Path) -> LoaderResult<Self> {
+        for old in std::fs::read_dir(folder)?.flatten() {
+            if old.file_name().to_string_lossy().starts_with("work") {
+                let _ = std::fs::remove_dir_all(old.path());
+            }
         }
+        let path = folder.join(format!("work-{}", std::process::id()));
+        std::fs::create_dir_all(&path)?;
         Ok(Self(path))
     }
 }
@@ -200,8 +205,8 @@ impl LoaderClient {
         if blocking(move || Ok(is_complete(&d, &i.id, &i.minecraft))).await? {
             return Ok(Report::default());
         }
-        let work = folder.join("work");
-        let work = blocking(move || WorkFolder::new(work)).await?;
+        let below = folder.clone();
+        let work = blocking(move || WorkFolder::new(&below)).await?;
         let mut run = Run { client: self, dirs, opts, progress, cancel, done: Report::default() };
         run.install(installer, java, &folder, &work.0).await?;
         Ok(run.done)

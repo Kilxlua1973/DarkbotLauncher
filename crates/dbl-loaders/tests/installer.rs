@@ -176,7 +176,7 @@ impl World {
         let left: Vec<_> = std::fs::read_dir(self.dirs.cache().join("loaders"))
             .map(|d| d.map(|e| e.unwrap().file_name().into_string().unwrap()).collect())
             .unwrap_or_default();
-        assert!(!left.contains(&"work".to_string()), "{left:?}");
+        assert!(left.iter().all(|name| !name.starts_with("work")), "{left:?}");
         std::fs::remove_dir_all(&self.home).unwrap();
     }
 }
@@ -290,6 +290,26 @@ async fn neoforge_with_steps() {
     let before = w.requests().await;
     assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_none());
     assert_eq!((w.requests().await, w.calls().len()), (before, 1));
+    w.end();
+}
+
+/// The launcher was killed during a step: its folder is still there, the file of the installer is
+/// half and a result has no note of its checksum yet.
+#[cfg(unix)]
+#[tokio::test]
+async fn after_a_killed_run_it_starts_again() {
+    let w = World::new("killed", NEO.1).await;
+    w.installer(NEO_JAR, &Modern::new(&w).await.jar()).await;
+    let old = w.dirs.cache().join("loaders/work-1/libraries");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("evil.jar"), "half").unwrap();
+    std::fs::write(w.dirs.cache().join("loaders/installer.jar"), "half").unwrap();
+    std::fs::create_dir_all(w.library(MORE).parent().unwrap()).unwrap();
+    std::fs::write(w.library(MORE), "half").unwrap();
+    w.install(NEO.0, NEO.1, NEO.2).await.unwrap().unwrap();
+    assert_eq!(std::fs::read(w.library(MORE)).unwrap(), PATCH);
+    assert!(!w.library("evil.jar").exists());
+    assert_eq!(w.missing("neoforge-21.1.5"), Vec::<PathBuf>::new());
     w.end();
 }
 
