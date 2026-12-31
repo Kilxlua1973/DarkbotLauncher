@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+## 0.1.1 – 2026-12-31
+
 - Eigene Akzentfarbe: 16 Vorlagen oder jede andere Farbe aus dem Farbwähler. Schrift und Rahmen bleiben mit jeder lesbar.
 - Einstellungen mit Bereichen, Suche über alles und einem Knopf, der den Ordner des Launchers öffnet.
 - „Jetzt prüfen“ lädt eine neue Version nur noch dann gleich mit, wenn automatische Updates an sind.
