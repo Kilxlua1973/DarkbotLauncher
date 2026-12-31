@@ -132,7 +132,7 @@ public final class Elements {
         public final Setting.Toggle nether = toggle("nether", false);
 
         Coordinates() {
-            super("coords", false, 0, 0.75f, (g, sample) -> Elements.COORDS.lines(g));
+            super("coords", false, 0, 0.86f, (g, sample) -> Elements.COORDS.lines(g));
         }
 
         private List<Line> lines(Game g) {
@@ -203,7 +203,7 @@ public final class Elements {
         return List.of(new Line(Texts.of("shieldstate.short"), broken ? Math.round(wait * 100) + " %" : Texts.of("shieldstate.ready"), broken ? 0xFFFF6B6B : 0xFF4ADE80));
     });
 
-    public static final LineElement PACKS = new LineElement("packs", false, 1, 0.75f, (g, sample) ->
+    public static final LineElement PACKS = new LineElement("packs", false, 1, 0.715f, (g, sample) ->
         g.packs().stream().limit(6).map(name -> new Line("", name)).toList());
 
     public static final Compass COMPASS = new Compass();

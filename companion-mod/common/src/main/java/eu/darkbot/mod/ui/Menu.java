@@ -353,7 +353,7 @@ public final class Menu implements View {
     private void sets(Ui ui, Theme t) {
         float cx = x + 8;
         float cw = w - 16;
-        ui.small(Texts.of("sets.hint"), cx, y + 30, t.soft());
+        ui.small(ui.fit(Texts.of("sets.hint"), cw, true), cx, y + 30, t.soft());
         ui.field("newset", newSet, Texts.of("sets.name"), 24, cx, y + 42, cw - 96, s -> newSet = s, this::addSet);
         ui.button(Texts.of("sets.add"), "plus", cx + cw - 92, y + 42, 92, 14, true, this::addSet);
         List<String> all = Core.config().sets();

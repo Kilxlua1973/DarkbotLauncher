@@ -605,15 +605,24 @@ public final class AllTests {
 
     private static final int[][] SIZES = {{480, 270}, {427, 240}, {640, 360}, {960, 540}, {320, 240}, {1920, 1080}};
 
+    /** Says which page it was. */
+    private static void page(String name, Runnable draws) {
+        try {
+            draws.run();
+        } catch (AssertionError e) {
+            throw new AssertionError(name + ": " + e.getMessage(), e);
+        }
+    }
+
     private static void windows() {
         test("Jede Seite des Menüs passt in jedes Fenster", () -> {
             FakeGame g = start();
             Core.waypoints().add(g, "Ein ziemlich langer Name für ein Haus", -29_999_984, 319, 29_999_984);
             Core.config().add("Zweite Vorlage mit Namen");
             for (int[] s : SIZES) {
-                for (Menu.Tab tab : Menu.Tab.values()) draw(new Menu(tab), new Ui(g), s[0], s[1], s[0] / 2.0, s[1] / 2.0);
+                for (Menu.Tab tab : Menu.Tab.values()) page("Reiter " + tab, () -> draw(new Menu(tab), new Ui(g), s[0], s[1], s[0] / 2.0, s[1] / 2.0));
                 draw(new Editor(), new Ui(g), s[0], s[1], 5, 5);
-                for (Feature f : Features.all()) draw(new Menu(f), new Ui(g), s[0], s[1], 100, 100);
+                for (Feature f : Features.all()) page("Einstellungen " + f.id, () -> draw(new Menu(f), new Ui(g), s[0], s[1], 100, 100));
             }
             for (boolean light : new boolean[] {true, false}) {
                 Core.config().light(light);

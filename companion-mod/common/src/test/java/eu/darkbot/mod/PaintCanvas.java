@@ -61,7 +61,7 @@ final class PaintCanvas implements Canvas {
         for (int r = 0; r < rows.size(); r++) {
             int[] line = rows.get(r).getAsString().codePoints().toArray();
             for (int c = 0; c < line.length; c++) {
-                if (line[c] == 0 || LETTERS.containsKey(line[c])) continue;
+                if (line[c] == 0 || line[c] == ' ' || LETTERS.containsKey(line[c])) continue;
                 int wide = 0;
                 for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) if (image.getRGB(c * w + x, r * h + y) >>> 24 != 0) wide = x + 1;
                 LETTERS.put(line[c], new Glyph(image, c * w, r * h, w, h, scale, p.get("ascent").getAsInt(), (int) (0.5 + wide * scale) + 1));
