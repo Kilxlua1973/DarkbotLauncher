@@ -245,6 +245,24 @@ describe('second step', () => {
     expect(await screen.findByRole('region', { name: 'Bist du das?' })).toHaveFocus();
   });
 
+  it('the password step also fits after the browser: nobody typed in a code there', async () => {
+    show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: () => step.browser() });
+    await click('Browser öffnen');
+    await screen.findByText('42');
+    act(() => useDarkbotLogin.getState().onStep(step.second('password')));
+    const ask = screen.getByRole('region', { name: 'Noch ein Schritt' });
+    expect(ask).toHaveTextContent('Der erste Schritt ist geschafft.');
+    for (const texts of [de, en]) expect(texts['darkbot.second.password']).not.toMatch(/code/i);
+  });
+
+  it('too many wrong codes: back to the start, with the reason from DarkBot', async () => {
+    const notice = 'Zu viele falsche Codes. Bitte melde dich neu an.';
+    await reach(() => step.second('app'), { darkbot_login_second: fail('LOGIN_REJECTED', { notice }) });
+    await userEvent.type(screen.getByLabelText('Code oder Reservecode'), '000000{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Die Anmeldung wurde abgelehnt.DarkBot schreibt dazu: ${notice}`);
+    expect(button('Browser öffnen')).toBeEnabled();
+  });
+
   it('expired: back to the start', async () => {
     await reach(() => step.second('app'), { darkbot_login_second: fail('LOGIN_EXPIRED') });
     await userEvent.type(screen.getByLabelText('Code oder Reservecode'), '123456{Enter}');

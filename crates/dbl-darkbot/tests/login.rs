@@ -279,13 +279,32 @@ async fn the_password_step_also_follows_the_browser() {
 async fn too_many_wrong_codes_end_the_attempt() {
     let w = World::new("too-many").await;
     w.on("POST", "/anmeldung/bot", second("totp", json!({}))).await;
-    w.on("POST", "/anmeldung/zweiter-faktor", refuse(401, "nicht_angemeldet")).await;
+    let reason = "Zu viele falsche Codes. Bitte melde dich neu an.";
+    w.on("POST", "/anmeldung/zweiter-faktor", refuse_saying(401, "nicht_angemeldet", reason)).await;
     let login = w.service.login_code(CODE, true).await.unwrap();
     let e = w.service.login_second(&login.attempt_id, &Secret::new("000000")).await.unwrap_err();
-    assert_eq!(e, DarkbotError::LoginExpired);
+    assert_eq!(e, DarkbotError::LoginRejected { notice: Some(reason.into()) }, "nicht „abgelaufen“");
     assert_eq!(w.service.state().await.unwrap().login, None);
     let e = w.service.login_second(&login.attempt_id, &Secret::new("000000")).await.unwrap_err();
     assert_eq!(e, DarkbotError::Cancelled, "diesen Versuch gibt es nicht mehr");
+}
+
+#[tokio::test]
+async fn a_second_step_darkbot_no_longer_knows_has_expired() {
+    // So sagen es `/anmeldung/bot/passwort` und `/anmeldung/zweiter-faktor`.
+    for (way, route, reason) in [
+        ("bot_passwort", "/anmeldung/bot/passwort", "Die Anmeldung ist abgelaufen."),
+        ("totp", "/anmeldung/zweiter-faktor", "Die Anmeldung ist abgelaufen. Bitte melde dich neu an."),
+        ("totp", "/anmeldung/zweiter-faktor", "Bitte melde dich an."),
+    ] {
+        let w = World::new("unknown-ticket").await;
+        w.on("POST", "/anmeldung/bot", second(way, json!({}))).await;
+        w.on("POST", route, refuse_saying(401, "nicht_angemeldet", reason)).await;
+        let login = w.service.login_code(CODE, true).await.unwrap();
+        let e = w.service.login_second(&login.attempt_id, &Secret::new("123456")).await.unwrap_err();
+        assert_eq!(e, DarkbotError::LoginExpired, "{reason}");
+        assert_eq!(w.service.state().await.unwrap().login, None);
+    }
 }
 
 fn new_device() -> ResponseTemplate {
@@ -341,7 +360,8 @@ async fn new_device_with_the_code_from_the_mail_while_waiting_for_approval() {
 async fn new_device_declined_on_the_known_one() {
     let w = World::new("declined").await;
     w.on("POST", "/anmeldung/bot", new_device()).await;
-    w.on("POST", "/anmeldung/freigabe", refuse(401, "nicht_angemeldet")).await;
+    let reason = "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Bitte melde dich neu an.";
+    w.on("POST", "/anmeldung/freigabe", refuse_saying(401, "nicht_angemeldet", reason)).await;
     let login = w.service.login_code(CODE, true).await.unwrap();
     let (_, on_step) = recorder();
     let e = w.service.login_wait(&login.attempt_id, &on_step).await.unwrap_err();

@@ -136,7 +136,11 @@ pub fn ok(body: Value) -> ResponseTemplate {
 
 /// Absage der API im einheitlichen Format.
 pub fn refuse(status: u16, code: &str) -> ResponseTemplate {
-    let body = json!({ "ok": false, "fehler": { "code": code, "text": "Satz von DarkBot" } });
+    refuse_saying(status, code, "Satz von DarkBot")
+}
+
+pub fn refuse_saying(status: u16, code: &str, text: &str) -> ResponseTemplate {
+    let body = json!({ "ok": false, "fehler": { "code": code, "text": text } });
     ResponseTemplate::new(status).set_body_json(body)
 }
 

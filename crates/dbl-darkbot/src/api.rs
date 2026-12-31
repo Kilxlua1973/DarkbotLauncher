@@ -59,7 +59,13 @@ struct ErrorInfo {
 }
 
 /// Allgemeine Sätze der API, die neben unserem eigenen Text nichts mehr sagen.
-const PLAIN_TEXTS: [&str; 2] = ["Bitte melde dich an.", "Dieses Konto ist gesperrt."];
+const PLAIN_TEXTS: [&str; 5] = [
+    "Bitte melde dich an.",
+    "Dieses Konto ist gesperrt.",
+    "Die Anmeldung ist abgelaufen.",
+    "Die Anmeldung ist abgelaufen. Bitte melde dich neu an.",
+    "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Bitte melde dich neu an.",
+];
 
 impl Refusal {
     fn read(r: &Resp) -> Self {
@@ -559,13 +565,12 @@ pub(crate) fn first_step_error(e: CallError) -> DarkbotError {
     }
 }
 
-/// `nicht_angemeldet` beim zweiten Schritt: Der Vorgang ist abgelaufen, abgelehnt oder nach zu vielen
-/// falschen Versuchen verfallen. In jedem Fall beginnt man neu.
+/// `nicht_angemeldet` beim zweiten Schritt: Der Vorgang ist abgelaufen oder abgelehnt. Nennt DarkBot
+/// einen anderen Grund (zu viele falsche Codes), gilt sein Satz. In jedem Fall beginnt man neu.
 pub(crate) fn second_step_error(e: CallError) -> DarkbotError {
-    if e.unknown_login() {
-        DarkbotError::LoginExpired
-    } else {
-        e.into()
+    match first_step_error(e) {
+        DarkbotError::LoginRejected { notice: None } => DarkbotError::LoginExpired,
+        other => other,
     }
 }
 

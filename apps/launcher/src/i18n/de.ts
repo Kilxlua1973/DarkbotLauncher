@@ -419,7 +419,7 @@ export const de = {
   'darkbot.privacy': 'Datenschutzerklärung lesen',
   'darkbot.terms': 'Nutzungsbedingungen lesen',
   'darkbot.second.title': 'Noch ein Schritt',
-  'darkbot.second.password': 'Dein Code war der erste Schritt. Bestätige jetzt noch mit dem Passwort, das du in der DarkBot-App benutzt.',
+  'darkbot.second.password': 'Der erste Schritt ist geschafft. Bestätige jetzt noch mit dem Passwort, das du in der DarkBot-App benutzt.',
   'darkbot.second.password.label': 'Passwort deines DarkBot-Kontos',
   'darkbot.second.app': 'Gib den Code aus deiner Authenticator-App ein. Ein Reservecode geht auch.',
   'darkbot.second.app.label': 'Code oder Reservecode',

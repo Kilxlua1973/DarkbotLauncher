@@ -421,7 +421,7 @@ export const en: Record<MessageKey, string> = {
   'darkbot.privacy': 'Read the privacy policy',
   'darkbot.terms': 'Read the terms of use',
   'darkbot.second.title': 'One more step',
-  'darkbot.second.password': 'Your code was the first step. Now confirm with the password you use in the DarkBot app.',
+  'darkbot.second.password': 'The first step is done. Now confirm with the password you use in the DarkBot app.',
   'darkbot.second.password.label': 'Password of your DarkBot account',
   'darkbot.second.app': 'Enter the code from your authenticator app. A backup code works, too.',
   'darkbot.second.app.label': 'Code or backup code',
