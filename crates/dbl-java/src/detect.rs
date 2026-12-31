@@ -15,7 +15,7 @@ pub fn candidates(os: &Os) -> Vec<PathBuf> {
     let mut add_home = |home: &Path| {
         for p in [home.join("bin").join(java), home.join("Contents/Home/bin").join(java)] {
             if p.is_file() {
-                out.insert(std::fs::canonicalize(&p).unwrap_or(p));
+                out.insert(without_prefix(std::fs::canonicalize(&p).unwrap_or(p)));
             }
         }
     };
@@ -55,6 +55,15 @@ pub fn candidates(os: &Os) -> Vec<PathBuf> {
     out.into_iter().collect()
 }
 
+/// Windows puts `\\?\` in front of a path when it resolves it. Shown to people and given to Java
+/// without it.
+fn without_prefix(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
 /// All Java installations found, checked by running them.
 pub async fn detect(os: &Os) -> Vec<JavaInfo> {
     let mut found = Vec::new();
@@ -65,4 +74,19 @@ pub async fn detect(os: &Os) -> Vec<JavaInfo> {
     }
     found.sort_by_key(|j| std::cmp::Reverse(j.major));
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_paths_look_like_people_write_them() {
+        let plain = |s: &str| without_prefix(PathBuf::from(s)).display().to_string();
+        assert_eq!(plain(r"\\?\C:\Program Files\Java\bin\java.exe"), r"C:\Program Files\Java\bin\java.exe");
+        // A network folder needs its long form, everything else stays as it is.
+        for same in [r"\\?\UNC\server\java\bin\java.exe", r"C:\Java\bin\java.exe", "/usr/lib/jvm/21/bin/java"] {
+            assert_eq!(plain(same), same);
+        }
+    }
 }

@@ -128,7 +128,8 @@ fn modern_version_command() {
     assert!(a.contains(&"-Djava.library.path=/home/u/.darkbot-launcher/instances/i/natives/java".to_string()));
     assert!(a.contains(&"-Dminecraft.launcher.brand=darkbot-launcher".to_string()));
 
-    let cp = after(a, "-cp");
+    // On Windows the same path is written with backslashes.
+    let cp = after(a, "-cp").replace('\\', "/");
     let parts: Vec<&str> = cp.split(':').collect();
     assert_eq!(parts.len(), 3, "brigadier once, linux natives jar, client jar: {cp}");
     assert!(parts[1].ends_with("lwjgl-3.3.3-natives-linux.jar"));
@@ -138,7 +139,7 @@ fn modern_version_command() {
     assert_eq!(after(a, "--uuid"), "069a79f444e94726a5befca90e38aaf5");
     assert_eq!(after(a, "--accessToken"), TOKEN);
     assert_eq!(after(a, "--gameDir"), game.display().to_string());
-    assert_eq!(after(a, "--assetsDir"), "/home/u/.darkbot-launcher/assets");
+    assert_eq!(after(a, "--assetsDir").replace('\\', "/"), "/home/u/.darkbot-launcher/assets");
     assert_eq!(after(a, "--assetIndex"), "36");
     assert_eq!(after(a, "--versionType"), "release");
     assert!(!a.iter().any(|x| x.contains("${")), "everything replaced: {a:?}");
@@ -478,7 +479,8 @@ fn fabric_version_runs_the_base_jar_with_the_loader_first() {
     assert!(!a.iter().any(|x| x == "net.minecraft.client.main.Main"));
     let emu = a.iter().position(|x| x == "-DFabricMcEmu= net.minecraft.client.main.Main ").unwrap();
     assert!(emu < main);
-    let cp = after(a, "-cp");
+    // On Windows the same path is written with backslashes.
+    let cp = after(a, "-cp").replace('\\', "/");
     let parts: Vec<&str> = cp.split(':').collect();
     assert!(parts[0].ends_with("libraries/net/fabricmc/intermediary/26.4.1/intermediary-26.4.1.jar"), "{cp}");
     assert!(parts[1].ends_with("fabric-loader-0.17.2.jar"));

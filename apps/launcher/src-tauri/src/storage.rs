@@ -131,6 +131,7 @@ mod tests {
         empty_dir(&d.join("a")).unwrap();
         assert!(d.join("a").is_dir());
         assert_eq!(dir_size(&d), 0);
+        #[cfg(unix)]
         assert!(std::path::Path::new("/usr").exists(), "a link's target is never touched");
         std::fs::remove_dir_all(&d).unwrap();
     }

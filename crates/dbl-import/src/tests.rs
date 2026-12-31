@@ -125,7 +125,8 @@ fn prism_polymc_and_multimc() {
     );
     h.write("mmc/alt/.minecraft/options.txt", "o");
     // PolyMC: its folder is on a drive that is not there.
-    h.write("data/PolyMC/polymc.cfg", "[General]\nConfigVersion=1.2\nInstanceDir=/gibt/es/nicht\n");
+    let gone = if cfg!(windows) { "C:/gibt/es/nicht" } else { "/gibt/es/nicht" };
+    h.write("data/PolyMC/polymc.cfg", format!("[General]\nConfigVersion=1.2\nInstanceDir={gone}\n"));
 
     let before = snapshot(&h.0);
     let s = scan_known(&h.places());
@@ -171,7 +172,7 @@ fn prism_polymc_and_multimc() {
             (Launcher::Prism, "Nie gestartet", Why::FolderMissing),
             (Launcher::Prism, "Ohne Version", Why::VersionUnknown),
             (Launcher::Prism, "kaputt", Why::Unreadable),
-            (Launcher::PolyMc, "/gibt/es/nicht", Why::FolderMissing),
+            (Launcher::PolyMc, gone, Why::FolderMissing),
         ]
     );
 }
@@ -329,8 +330,8 @@ fn modrinth_app_before_june_2026() {
 #[test]
 fn modrinth_app_since_june_2026() {
     let h = Home::new("modrinth-neu");
-    // Special characters in the path (it becomes part of an address for SQLite).
-    let root = h.0.join("data #1 100% ä?/ModrinthApp");
+    // Special characters in the path (it becomes part of an address for SQLite). Windows allows no `?`.
+    let root = h.0.join(if cfg!(windows) { "data #1 100% ä" } else { "data #1 100% ä?" }).join("ModrinthApp");
     let moved = h.0.join("anderswo");
     modrinth_db(&root.join("app.db"), NEW_TABLES);
     modrinth_db(&root.join("app.db"), &format!("INSERT INTO settings VALUES (0, '{}')", moved.display()));

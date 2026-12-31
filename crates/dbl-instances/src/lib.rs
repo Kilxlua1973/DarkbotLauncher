@@ -1241,7 +1241,7 @@ mod tests {
         let (s, home) = store("evil-import");
         let a = s.create("A", "1.21", 0).unwrap();
         let mut inst = s.load(&a.id).unwrap();
-        inst.linked_game_dir = Some("/etc".into());
+        inst.linked_game_dir = Some(if cfg!(windows) { "C:/Windows" } else { "/etc" }.into());
         let make = |entries: &[(&str, &str)]| {
             let p = home.join(format!("evil-{}.zip", entries.len()));
             let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
@@ -1278,7 +1278,7 @@ mod tests {
         std::fs::create_dir_all(home.join("x")).unwrap();
         let code = |dir: &str| s.update(&a.id, &serde_json::json!({ "linkedGameDir": dir })).unwrap_err().code();
         for bad in [
-            "/".to_string(),
+            if cfg!(windows) { "C:/" } else { "/" }.to_string(),
             home.join("x/../.darkbot-launcher").display().to_string(),
             home.join(".darkbot-launcher").display().to_string(),
             home.display().to_string(),
