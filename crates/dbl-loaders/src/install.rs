@@ -247,7 +247,9 @@ impl Run<'_> {
         let mut recipe =
             blocking(move || recipe::read(&mut InstallerJar::open(&path)?, &name, &mc, &b, &servers)).await?;
         self.libraries(&mut recipe, &jar).await?;
-        let made = self.steps(&recipe, installer, java, &jar, work).await?;
+        let realms = base.libraries.iter().find(|l| l.name.starts_with("com.mojang:realms:"));
+        let realms = realms.map(|l| recipe::library_path(&l.name)).transpose()?;
+        let made = self.steps(&recipe, realms, installer, java, &jar, work).await?;
         self.check_cancel()?;
 
         let (dirs, id) = (self.dirs.clone(), id.clone());
@@ -320,6 +322,7 @@ impl Run<'_> {
     async fn steps(
         &mut self,
         recipe: &Recipe,
+        realms: Option<String>,
         installer: &LoaderInstaller,
         java: &Path,
         jar: &Path,
@@ -337,7 +340,7 @@ impl Run<'_> {
 
         let given: HashSet<String> =
             recipe.libs.iter().filter(|l| !matches!(l.source, Source::Made { .. })).map(|l| l.path.clone()).collect();
-        let mut places = Places { libraries: self.dirs.libraries(), work: work.to_path_buf(), given };
+        let mut places = Places { libraries: self.dirs.libraries(), work: work.to_path_buf(), given, realms };
         let game = Game { minecraft, client_jar: &client_jar, installer: jar };
         let values = steps::values(recipe, &files, &places, &game)?;
         let (planned, mut results) = steps::plan(recipe, &mut places, &values)?;

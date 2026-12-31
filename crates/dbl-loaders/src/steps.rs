@@ -29,6 +29,8 @@ pub(crate) struct Places {
     pub work: PathBuf,
     /// Files in `libraries/` that the steps only read (paths below it).
     pub given: HashSet<String>,
+    /// Mojang's realms library (path below `libraries/`), for [`makes_realms`].
+    pub realms: Option<String>,
 }
 
 impl Places {
@@ -209,6 +211,13 @@ fn main_class(jar: &Path) -> LoaderResult<String> {
         .ok_or_else(|| LoaderError::Parse(format!("{} ist kein Programm", text(jar))))
 }
 
+/// Forge 1.14.3: a step that takes Mojang's realms library out of a `libraries/` folder and
+/// writes its result next to it. By itself it would use the real folder, and later it would take
+/// a half file for a finished one.
+fn makes_realms(step: &Step) -> bool {
+    step.args.iter().any(|a| a == "DEOBF_REALMS")
+}
+
 /// Program arguments of a step, everything filled in.
 pub(crate) fn arguments(step: &Step, places: &Places, values: &HashMap<String, String>) -> LoaderResult<Vec<String>> {
     let filled = step.args.iter().map(|a| match is_library(a) {
@@ -216,9 +225,7 @@ pub(crate) fn arguments(step: &Step, places: &Places, values: &HashMap<String, S
         None => fill_in(a, values),
     });
     let mut args = filled.collect::<LoaderResult<Vec<_>>>()?;
-    // Forge 1.14.3: looks for `libraries/` next to the Minecraft jar and writes there, and later
-    // it takes a half file for a finished one.
-    if args.iter().any(|a| a == "DEOBF_REALMS") && !args.iter().any(|a| a == "--libs") {
+    if makes_realms(step) {
         args.extend(["--libs".to_string(), text(&places.made())]);
     }
     Ok(args)
@@ -240,6 +247,27 @@ pub(crate) fn plain_mappings<'a>(args: &'a [String], minecraft: &str) -> Option<
 
 /// Runs a step and waits for its end. Its output goes to `log`.
 pub(crate) async fn run(
+    java: &Path,
+    step: &Step,
+    args: &[String],
+    places: &Places,
+    log: &Path,
+    cancel: &Cancel,
+) -> LoaderResult<()> {
+    let Some(realms) = places.realms.as_ref().filter(|_| makes_realms(step)) else {
+        return run_java(java, step, args, places, log, cancel).await;
+    };
+    // Only lent to the step: it is not a result.
+    let copy = places.made().join(realms);
+    if let Some(dir) = copy.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(places.libraries.join(realms), &copy)?;
+    run_java(java, step, args, places, log, cancel).await?;
+    Ok(std::fs::remove_file(&copy)?)
+}
+
+async fn run_java(
     java: &Path,
     step: &Step,
     args: &[String],
@@ -442,7 +470,7 @@ mod tests {
             .unwrap()
         };
         let given = HashSet::from(["a/given/1/given-1.zip".to_string()]);
-        let places = Places { libraries: "/lib".into(), work: "/work".into(), given };
+        let places = Places { libraries: "/lib".into(), work: "/work".into(), given, realms: None };
         let v = map(&[("MINECRAFT_JAR", "/versions/1.14.3/1.14.3.jar")]);
         let args = |text: &str| arguments(&step(text), &places, &v).unwrap().join(" ").replace('\\', "/");
         assert_eq!(

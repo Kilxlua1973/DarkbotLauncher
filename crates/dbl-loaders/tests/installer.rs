@@ -36,6 +36,14 @@ if [ "$main" = test.Fail ]; then
     echo 'Exception in thread "main" java.lang.IllegalStateException: no luck' >&2
     exit 3
 fi
+if [ "$main" = test.Realms ]; then
+    while [ $# -gt 2 ]; do shift; done
+    [ "$1" = --libs ] && cat "$2/com/mojang/realms/1.14.17/realms-1.14.17.jar" - \
+        > "$2/com/mojang/realms/1.14.17/realms-1.14.17-2019.jar" << END
+ with other names
+END
+    exit
+fi
 while [ $# -gt 1 ]; do
     case $1 in
         --in) in=$2 ;;
@@ -315,6 +323,42 @@ async fn repair_brings_back_what_a_step_made() {
     std::fs::write(w.version_file("neoforge-21.1.5"), other.to_string()).unwrap();
     assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_some());
     assert!(saved(&w, "neoforge-21.1.5").get("loaderFiles").is_some());
+    w.end();
+}
+
+/// Forge 1.14.3 has a step that reads a library of Minecraft and writes its result next to it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_step_that_writes_next_to_a_library_of_minecraft() {
+    let w = World::new("realms", NEO.1).await;
+    let mut modern = Modern::new(&w).await;
+    let tool = program("test.Realms");
+    w.file("/neoforge/test/realms/1/realms-1.jar", &tool).await;
+    modern.profile["libraries"].as_array_mut().unwrap().push(w.lib("test:realms:1", &tool, "/neoforge"));
+    let step = json!({ "jar": "test:realms:1", "args": ["--task", "DEOBF_REALMS", "--mc", "{MINECRAFT_JAR}"] });
+    modern.profile["processors"].as_array_mut().unwrap().push(step);
+    w.installer(NEO_JAR, &modern.jar()).await;
+    let mut base = saved(&w, NEO.1);
+    base["libraries"].as_array_mut().unwrap().push(w.lib("com.mojang:realms:1.14.17", b"realms", "/mojang"));
+    std::fs::write(w.version_file(NEO.1), base.to_string()).unwrap();
+    let (theirs, made) =
+        ("com/mojang/realms/1.14.17/realms-1.14.17.jar", "com/mojang/realms/1.14.17/realms-1.14.17-2019.jar");
+    std::fs::create_dir_all(w.library(theirs).parent().unwrap()).unwrap();
+    std::fs::write(w.library(theirs), b"realms").unwrap();
+
+    for _ in 0..2 {
+        assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_some());
+        assert_eq!(std::fs::read(w.library(made)).unwrap(), b"realms with other names\n");
+        // Only the result belongs to the loader, and only it has a note of its checksum.
+        let v = saved(&w, "neoforge-21.1.5");
+        let has = |p: &str| v["loaderFiles"].as_array().unwrap().iter().any(|f| f["path"] == p);
+        assert!(has(made) && !has(theirs), "{v}");
+        assert!(w.library(&format!("{made}.sha1")).exists() && !w.library(&format!("{theirs}.sha1")).exists());
+        assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_none());
+        std::fs::remove_file(w.library(made)).unwrap();
+        assert_eq!(w.missing("neoforge-21.1.5"), [w.library(made)]);
+    }
+    assert_eq!(std::fs::read(w.library(theirs)).unwrap(), b"realms");
     w.end();
 }
 
