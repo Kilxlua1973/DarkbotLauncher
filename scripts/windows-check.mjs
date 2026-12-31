@@ -110,14 +110,19 @@ class Ui {
     return found;
   }
 
-  /** Klickt einen Knopf nach seiner Aufschrift, bei einem offenen Dialog den Knopf darin. */
+  /** Klickt einen Knopf nach seiner Aufschrift, bei einem offenen Dialog den Knopf darin. Er muss sichtbar sein wie für die Maus. */
   async click(label, seconds = 20) {
     const clicked = await until(
       () =>
         this.run((wanted) => {
           const same = (b) => [b.innerText.trim(), b.getAttribute('aria-label')].includes(wanted);
           const dialog = document.querySelector('[role=dialog][aria-modal=true]');
-          const usable = [...(dialog ?? document).querySelectorAll('button')].filter((b) => same(b) && !b.disabled && b.getClientRects().length);
+          const reachable = (b) => {
+            b.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const { x, y, width, height } = b.getBoundingClientRect();
+            return b.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          };
+          const usable = [...(dialog ?? document).querySelectorAll('button')].filter((b) => same(b) && !b.disabled && reachable(b));
           const button = usable.at(-1);
           button?.click();
           return Boolean(button);

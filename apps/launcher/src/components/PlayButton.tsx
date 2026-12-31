@@ -21,7 +21,8 @@ export function PlayButton({ instances, selectedId, onSelect, onPlay }: Props) {
   const selected = instances.find((i) => i.id === selectedId) ?? instances[0] ?? null;
 
   return (
-    <div className="dbl-play inline-flex items-stretch overflow-hidden rounded-dbl border border-border bg-surface shadow-lg">
+    // shrink-0: Was überstehende Ecken abschneidet, drückt eine volle Seite sonst auf Strichhöhe zusammen.
+    <div className="dbl-play inline-flex shrink-0 items-stretch overflow-hidden rounded-dbl border border-border bg-surface shadow-lg">
       <button
         type="button"
         disabled={!selected}
