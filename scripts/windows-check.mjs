@@ -143,10 +143,18 @@ function desktopPicture(file) {
     $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $p.Save('${file}')`);
 }
 
-function start(exe) {
-  const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=*` };
-  spawn(exe, [], { env, detached: true, stdio: 'ignore' }).unref();
+/**
+ * Fernsteuerung der Oberfläche an oder aus. Mit Admin-Rechten (wie auf GitHub) übergeht WebView2 die Umgebungsvariable
+ * WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS und achtet nur auf diese Einstellung des Geräts. Danach immer wieder aus.
+ */
+function remote(on) {
+  const key = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+  const value = ['/v', EXE, '/f', ...(on ? ['/d', `--remote-debugging-port=${PORT} --remote-allow-origins=*`] : [])];
+  const { status, stderr } = spawnSync('reg', [on ? 'add' : 'delete', key, ...value], { encoding: 'utf8' });
+  if (on && status !== 0) throw new Error(`Fernsteuerung nicht möglich, bitte als Administrator starten. ${stderr}`);
 }
+
+const start = (exe) => spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
 
 /** Schließt das Fenster wie mit dem X und wartet, bis das Programm weg ist. */
 async function close() {
@@ -256,6 +264,7 @@ async function main([folder, out]) {
   const began = Date.now();
   let ui;
   try {
+    remote(true);
     start(exe);
     ui = await Ui.open();
     const texts = (await ui.see([en['nav.instances'], de['nav.instances']], 60)) === de['nav.instances'] ? de : en;
@@ -286,6 +295,8 @@ async function main([folder, out]) {
       console.log(String(f));
     }
     spawnSync('taskkill', ['/F', '/T', '/IM', EXE]);
+  } finally {
+    remote(false);
   }
 
   const data = join(homedir(), '.darkbot-launcher');
@@ -295,11 +306,12 @@ async function main([folder, out]) {
   check('Entfernen: Instanzen und Welten bleiben', existsSync(join(data, 'instances')));
 
   if (msi) {
-    const target = join(process.env.ProgramFiles, NAME, EXE);
+    // Er nimmt den Ordner einer früheren Installation, sonst „Programme“.
+    const where = () => [join(process.env.ProgramFiles, NAME, EXE), exe].find((f) => existsSync(f));
     const put = spawnSync('msiexec', ['/i', msi, '/qn', '/norestart'], { timeout: 240_000 });
-    const there = existsSync(target);
+    const there = where();
     const gone = spawnSync('msiexec', ['/x', msi, '/qn', '/norestart'], { timeout: 240_000 });
-    check('MSI: installieren und entfernen', put.status === 0 && there && gone.status === 0 && !existsSync(target), `Ende ${put.status} und ${gone.status}`);
+    check('MSI: installieren und entfernen', put.status === 0 && there && gone.status === 0 && !where(), `Ende ${put.status} und ${gone.status}, ${there ?? 'kein Programm gefunden'}`);
   }
 }
 

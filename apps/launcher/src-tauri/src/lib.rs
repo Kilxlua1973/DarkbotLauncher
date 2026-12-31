@@ -34,12 +34,7 @@ struct AppInfo {
 
 #[tauri::command]
 fn app_info() -> AppInfo {
-    AppInfo {
-        name: brand::APP_NAME,
-        id: brand::APP_ID,
-        version: brand::VERSION,
-        user_agent: brand::user_agent(),
-    }
+    AppInfo { name: brand::APP_NAME, id: brand::APP_ID, version: brand::VERSION, user_agent: brand::user_agent() }
 }
 
 /// Datenordner bestimmen: neben der ausführbaren Datei, wenn dort `portable.txt` liegt
