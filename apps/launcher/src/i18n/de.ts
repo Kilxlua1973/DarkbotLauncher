@@ -451,6 +451,8 @@ export const de = {
   'darkbot.signOutConfirm': 'Diesen Launcher von deinem DarkBot-Konto abmelden? Das Konto selbst bleibt, wie es ist.',
   'darkbot.signOutYes': 'Ja, abmelden',
   'darkbot.signingOut': 'Wird abgemeldet …',
+  'darkbot.signOutAnyway': 'Hier trotzdem abmelden',
+  'darkbot.signOutAnywayWhy': 'Geht das nicht, kannst du dich hier trotzdem abmelden. In der Geräteliste bei DarkBot kann dieses Gerät dann stehen bleiben.',
   'darkbot.gate.email': 'Bestätige deine E-Mail-Adresse',
   'darkbot.gate.secondFactor': 'Richte die zweistufige Anmeldung ein',
   'darkbot.trouble': 'Gerade nicht verfügbar',

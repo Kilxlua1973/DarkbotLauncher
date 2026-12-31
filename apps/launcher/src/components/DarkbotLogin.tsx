@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import { darkbotState, type AccountState, type LoginStep } from '../lib/darkbot';
 import { useDarkbotLogin } from '../stores/darkbotLogin';
 import { CopyButton } from './CopyButton';
-import { Card, Failure, LINK, PageButton, PRIMARY, SECONDARY, Waiting, Who } from './DarkbotParts';
+import { Card, Failure, LINK, NotKept, PageButton, PRIMARY, SECONDARY, Waiting, Who } from './DarkbotParts';
 import { mmss, useCountdown } from './useCountdown';
 import { useRefocus } from './useRefocus';
 
@@ -249,7 +249,7 @@ export function DarkbotLogin({ state }: { state: AccountState }) {
         )}
         <p className="text-text">{t('darkbot.intro')}</p>
         <p className="text-sm text-text-muted">{t('darkbot.optional')}</p>
-        {!state.persistent && <p className="text-sm text-warning">{t('account.notPersistent')}</p>}
+        {!state.persistent && <NotKept />}
       </div>
       {cancelled && (
         <p role="status" className="text-sm text-text">

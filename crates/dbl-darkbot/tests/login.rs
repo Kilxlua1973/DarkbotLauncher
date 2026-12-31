@@ -206,7 +206,7 @@ async fn signing_in_with_a_code_from_the_bot() {
     // Dieselbe Gerätekennung beim nächsten Mal, auch nach dem Abmelden.
     let id = sent["geraet"]["kennung"].as_str().unwrap().to_string();
     w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
-    w.service.logout().await.unwrap();
+    w.service.logout(false).await.unwrap();
     w.service.login_code(CODE, true).await.unwrap();
     assert_eq!(w.bodies("/anmeldung/bot").await[1]["geraet"]["kennung"], json!(id));
 }

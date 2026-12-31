@@ -83,6 +83,8 @@ pub struct AccountName {
     pub username: String,
     pub darkbot_id: Option<String>,
     pub signed_in_at: i64,
+    /// Liegt die Anmeldung im Schlüsselbund? Sonst gilt sie nur bis zum Schließen.
+    pub kept: bool,
 }
 
 /// Ein Teil der Übersicht: entweder der Wert oder warum er fehlt.
@@ -202,8 +204,10 @@ impl<S: TokenStore> DarkbotService<S> {
     }
 
     async fn load_token(&self, account: &SavedAccount) -> DarkbotResult<Option<Secret>> {
+        // Vor dem Lesen gefragt: Kommt der Schlüsselbund gerade zurück, hieße es sonst „abgemeldet“.
+        let missing = self.store.volatile_fallback();
         let token = self.with_store(&account.id, |s, id| s.load(id, TokenKind::DarkbotRefresh)).await?;
-        if token.is_none() && account.in_keychain && self.store.volatile_fallback() {
+        if token.is_none() && account.in_keychain && missing {
             // Der Schlüsselbund fehlt gerade, das Token liegt noch darin. Das heißt nicht „abgemeldet“.
             return Err(DarkbotError::KeychainUnavailable("Schlüsselbund nicht erreichbar".into()));
         }
@@ -217,6 +221,27 @@ impl<S: TokenStore> DarkbotService<S> {
 
     async fn delete_token(&self, id: &str) -> DarkbotResult<()> {
         self.with_store(id, |s, id| s.delete(id, TokenKind::DarkbotRefresh)).await
+    }
+
+    async fn recheck(&self) -> DarkbotResult<()> {
+        let store = self.store.clone();
+        Ok(blocking(move || store.recheck()).await?)
+    }
+
+    /// „Erneut versuchen“, wenn der Schlüsselbund fehlte. Ist er jetzt da, liegt danach auch dort, was
+    /// bisher nur im Arbeitsspeicher stand.
+    pub async fn retry_keychain(&self) -> DarkbotResult<()> {
+        self.recheck().await?;
+        // Wer gerade an- oder abmeldet, soll erst fertig sein.
+        let _slot = self.access.lock().await;
+        let noted = self.edit(|file| {
+            if let Some(account) = &mut file.account {
+                account.in_keychain = true;
+            }
+        });
+        let noted = noted.await;
+        self.changed();
+        noted
     }
 
     // ── Sitzung ─────────────────────────────────────────────────────────────────────────────────
@@ -351,16 +376,24 @@ impl<S: TokenStore> DarkbotService<S> {
     }
 
     /// Meldet dieses Gerät ab: beim Server, im Schlüsselbund und in der Datei. Ist DarkBot nicht
-    /// erreichbar, wird trotzdem hier abgemeldet.
-    pub async fn logout(&self) -> DarkbotResult<LoggedOut> {
+    /// erreichbar, wird trotzdem hier abgemeldet. `anyway`: auch ohne Schlüsselbund; das Token bleibt
+    /// dann dort liegen, und DarkBot erfährt vielleicht nichts davon.
+    pub async fn logout(&self, anyway: bool) -> DarkbotResult<LoggedOut> {
         let mut slot = self.access.lock().await;
         let Some(account) = self.file().await?.account else { return Ok(LoggedOut { confirmed: true }) };
-        // Ohne Schlüsselbund bliebe das Token dort für immer liegen: dann lieber nicht abmelden.
-        let refresh = self.load_token(&account).await?;
+        let refresh = match self.load_token(&account).await {
+            Err(DarkbotError::KeychainUnavailable(_)) if anyway => None,
+            Err(DarkbotError::KeychainUnavailable(_)) => {
+                // Vielleicht ist er inzwischen da.
+                self.recheck().await?;
+                self.load_token(&account).await?
+            }
+            known => known?,
+        };
         let access = slot.take().filter(|a| a.account == account.id).map(|a| a.token);
         let confirmed = self.client.revoke(access.as_ref(), refresh.as_ref()).await;
         match self.delete_token(&account.id).await {
-            Err(e) if !confirmed => return Err(e),
+            Err(e) if !confirmed && !anyway => return Err(e),
             _ => {}
         }
         self.edit(|file| {
@@ -397,6 +430,7 @@ impl<S: TokenStore> DarkbotService<S> {
                 username: a.username,
                 darkbot_id: a.darkbot_id,
                 signed_in_at: a.signed_in_at,
+                kept: a.in_keychain,
             }),
             signed_out: file.signed_out,
             login: self.login_update(),

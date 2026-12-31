@@ -36,8 +36,8 @@ interface DarkbotLoginState {
   finish: () => void;
   cancel: () => void;
   openBrowser: () => Promise<void>;
-  /** Fertig erst, wenn `reread` den neuen Stand gelesen hat. */
-  signOut: (reread: () => Promise<unknown>) => Promise<void>;
+  /** Fertig erst, wenn `reread` den neuen Stand gelesen hat. `anyway`: auch ohne Schlüsselbund. */
+  signOut: (reread: () => Promise<unknown>, anyway: boolean) => Promise<void>;
   /** Doch nicht abmelden. */
   stay: () => void;
   /** Direkt nach dem Laden des Fensters: weiter, wo Rust gerade steht. */
@@ -147,11 +147,11 @@ export const useDarkbotLogin = create<DarkbotLoginState>()((set, get) => {
       const failure = await loginOpenBrowser(id).then(() => null, (e: unknown) => failed(toProblem(e)));
       if (id === current) set({ failure });
     },
-    signOut: async (reread) => {
+    signOut: async (reread, anyway) => {
       if (get().signingOut) return;
       set({ signingOut: true, signOutFailure: null });
       try {
-        const { confirmed } = await logout();
+        const { confirmed } = await logout(anyway);
         set({ leftBehind: !confirmed });
         await reread();
       } catch (e) {

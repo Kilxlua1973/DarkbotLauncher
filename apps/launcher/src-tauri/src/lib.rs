@@ -158,6 +158,7 @@ pub fn run() {
             darkbot::darkbot_login_open_browser,
             darkbot::darkbot_open_page,
             darkbot::darkbot_logout,
+            darkbot::darkbot_keychain_retry,
             darkbot::darkbot_overview,
             darkbot::darkbot_messages,
             darkbot::darkbot_messages_read,

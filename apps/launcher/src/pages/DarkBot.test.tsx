@@ -91,9 +91,17 @@ describe('signed out', () => {
     expect(await screen.findByText(de[`darkbot.ended.${reason}`])).toBeInTheDocument();
   });
 
-  it('warns before the login if it cannot be kept', async () => {
-    show({ darkbot_state: { ...SIGNED_OUT, persistent: false } });
+  it('warns before the login if it cannot be kept, and looks for the keychain again on a click', async () => {
+    const answers: Answers = { darkbot_state: { ...SIGNED_OUT, persistent: false }, darkbot_keychain_retry: fail('KEYCHAIN_UNAVAILABLE') };
+    const rust = show(answers);
     expect(await screen.findByText(de['account.notPersistent'])).toBeInTheDocument();
+    expect(rust.asked()).toEqual([]);
+    await click('Erneut versuchen');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Schlüsselbund/);
+    answers.darkbot_keychain_retry = null;
+    await click('Erneut versuchen');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(rust.asked()).toEqual(['darkbot_keychain_retry', 'darkbot_keychain_retry']);
   });
 
   it('an unreadable state can be tried again', async () => {
@@ -441,6 +449,26 @@ describe('signed in', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it.each([true, false])('"only until the launcher closes" stands there only if it is true (kept: %s)', async (kept) => {
+    // Dass der Schlüsselbund gerade fehlt, heißt noch nichts: Die Anmeldung kann trotzdem darin liegen.
+    show(signedIn({ darkbot_state: { ...SIGNED_IN, persistent: false, account: { ...SIGNED_IN.account, kept } } }));
+    await screen.findByRole('region', { name: 'Dein Konto' });
+    expect(screen.queryAllByText(de['account.notPersistent'])).toHaveLength(kept ? 0 : 1);
+  });
+
+  it('without the keychain "try again" looks for it first', async () => {
+    const locked = () => blocked(problem('KEYCHAIN_UNAVAILABLE'));
+    const answers = signedIn({ darkbot_overview: locked, darkbot_keychain_retry: fail('KEYCHAIN_UNAVAILABLE') });
+    const rust = show(answers);
+    await click('Erneut versuchen');
+    await waitFor(() => expect(rust.asked()).toEqual(['darkbot_overview', 'darkbot_keychain_retry', 'darkbot_overview']));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Schlüsselbund/);
+    answers.darkbot_keychain_retry = () => ((answers.darkbot_overview = () => overview()), null);
+    await waitFor(() => expect(button('Erneut versuchen')).toBeEnabled());
+    await click('Erneut versuchen');
+    expect(await screen.findByRole('region', { name: 'DarkBot-Status' })).toBeInTheDocument();
+  });
+
   it('opens the page where one manages the account', async () => {
     const rust = show(signedIn({ darkbot_open_page: null }));
     await click('Zu deinem DarkBot-Konto');
@@ -569,12 +597,27 @@ describe('signing out', () => {
   });
 
   it('if it fails, one is still signed in and knows why', async () => {
-    await signOut(signedIn({ darkbot_logout: fail('KEYCHAIN_UNAVAILABLE') }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Schlüsselbund/);
+    await signOut(signedIn({ darkbot_logout: fail('STORAGE_ERROR') }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(de['darkbotError.STORAGE_ERROR']);
     expect(button('Ja, abmelden')).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Hier trotzdem abmelden' })).toBeNull();
     await click('Abbrechen');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('region', { name: 'Dein Konto' })).toHaveFocus();
+  });
+
+  it('without the keychain one can sign out here anyway, knowing what may stay at DarkBot', async () => {
+    const answers = signedIn();
+    answers.darkbot_logout = ({ anyway }: { anyway: boolean }) => {
+      if (!anyway) throw problem('KEYCHAIN_UNAVAILABLE');
+      answers.darkbot_state = SIGNED_OUT;
+      return { confirmed: false };
+    };
+    const rust = await signOut(answers);
+    expect(await screen.findByText(de['darkbot.signOutAnywayWhy'])).toBeInTheDocument();
+    await click('Hier trotzdem abmelden');
+    expect(await screen.findByText(de['darkbot.leftBehind'])).toBeInTheDocument();
+    expect(rust.sent('darkbot_logout')).toEqual([{ anyway: false }, { anyway: true }]);
   });
 
   describe('while one looks at another page', () => {
@@ -673,6 +716,14 @@ describe('asking again', () => {
     await settle(6_000);
     expect(rust.sent('darkbot_overview')).toHaveLength(2);
     expect(screen.queryByRole('timer')).toBeNull();
+  });
+
+  it('never for the keychain, because that can open a dialog', async () => {
+    vi.useFakeTimers();
+    const rust = show(signedIn({ darkbot_overview: () => blocked(problem('KEYCHAIN_UNAVAILABLE')) }));
+    await settle(300_000);
+    expect(rust.sent('darkbot_overview').length).toBeGreaterThan(5);
+    expect(rust.sent('darkbot_keychain_retry')).toEqual([]);
   });
 
   it('messages and devices wait as well', async () => {

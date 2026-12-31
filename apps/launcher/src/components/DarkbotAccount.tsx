@@ -1,6 +1,6 @@
 // Angemeldet: das Konto, was DarkBot über Plattformen und Bots weiß, Meldungen und Geräte. Gefragt wird
 // nur, solange diese Seite offen und das Fenster zu sehen ist.
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { useT } from '../i18n';
 import {
@@ -8,6 +8,7 @@ import {
   loadOverview,
   PLATFORM_NAMES,
   pollIn,
+  retryKeychain,
   toProblem,
   unlessSlowedDown,
   type AccountState,
@@ -18,7 +19,7 @@ import {
 import { useDarkbotLogin } from '../stores/darkbotLogin';
 import { DarkbotDevices } from './DarkbotDevices';
 import { DarkbotMessages } from './DarkbotMessages';
-import { Card, ConfirmSignOut, Dot, Failure, PageButton, PRIMARY, SECONDARY, Waiting, Who } from './DarkbotParts';
+import { Card, ConfirmSignOut, Dot, Failure, NotKept, PageButton, PRIMARY, SECONDARY, Waiting, Who } from './DarkbotParts';
 import { useRefocus } from './useRefocus';
 import { useWhen } from './useWhen';
 
@@ -27,8 +28,8 @@ export type Account = NonNullable<AccountState['account']>;
 interface Props {
   state: AccountState;
   account: Account;
-  /** Meldet den Launcher ab; fertig, wenn diese Ansicht nicht mehr gilt. */
-  signOut: () => Promise<void>;
+  /** Meldet den Launcher ab; fertig, wenn diese Ansicht nicht mehr gilt. `anyway`: auch ohne Schlüsselbund. */
+  signOut: (anyway: boolean) => Promise<void>;
 }
 
 interface AskProps {
@@ -36,6 +37,8 @@ interface AskProps {
   asked: number;
   setAsked: Dispatch<SetStateAction<number>>;
 }
+
+const NO_KEYCHAIN = 'KEYCHAIN_UNAVAILABLE';
 
 function AccountCard({ state, account, signOut, asked, setAsked }: Props & AskProps) {
   const t = useT();
@@ -62,9 +65,9 @@ function AccountCard({ state, account, signOut, asked, setAsked }: Props & AskPr
           <dd className="text-text">{when(account.signedInAt)}</dd>
         </div>
       </dl>
-      {!state.persistent && <p className="text-sm text-warning">{t('account.notPersistent')}</p>}
+      {!account.kept && <NotKept />}
       {asking ? (
-        <ConfirmSignOut key={asked} text={t('darkbot.signOutConfirm')} busy={signingOut} onYes={() => void signOut()} onNo={cancel} />
+        <ConfirmSignOut key={asked} text={t('darkbot.signOutConfirm')} busy={signingOut} onYes={() => void signOut(false)} onNo={cancel} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <PageButton page="account" className={PRIMARY}>
@@ -76,6 +79,14 @@ function AccountCard({ state, account, signOut, asked, setAsked }: Props & AskPr
         </div>
       )}
       {signOutFailure && <Failure problem={signOutFailure} />}
+      {signOutFailure?.code === NO_KEYCHAIN && (
+        <div className="flex flex-col items-start gap-2 text-sm">
+          <p className="text-text">{t('darkbot.signOutAnywayWhy')}</p>
+          <button type="button" onClick={() => void signOut(true)} className={SECONDARY}>
+            {t('darkbot.signOutAnyway')}
+          </button>
+        </div>
+      )}
     </Card>
   );
 }
@@ -190,6 +201,8 @@ export function DarkbotAccount(props: Props) {
     refetchOnWindowFocus: unlessSlowedDown,
     retry: false, // Kurze Aussetzer hat Rust schon wiederholt.
   });
+  // Nur auf Klick: Dabei kann ein Entsperr-Dialog aufgehen.
+  const keychain = useMutation({ mutationFn: retryKeychain, onSettled: () => overview.refetch() });
   const { data } = overview;
   // Ohne das Konto geht auch alles andere nicht: ein Hinweis statt vier. Alte Werte stehen dann nicht
   // mehr da, sonst sähen sie aus wie der jetzige Stand.
@@ -211,7 +224,12 @@ export function DarkbotAccount(props: Props) {
           <Card title={t('darkbot.trouble')}>
             <Failure problem={blocked}>
               {(waiting) => (
-                <button type="button" disabled={waiting || overview.isFetching} onClick={() => void overview.refetch()} className={SECONDARY}>
+                <button
+                  type="button"
+                  disabled={waiting || overview.isFetching || keychain.isPending}
+                  onClick={() => (blocked.code === NO_KEYCHAIN ? keychain.mutate() : void overview.refetch())}
+                  className={SECONDARY}
+                >
                   {t('login.retry')}
                 </button>
               )}

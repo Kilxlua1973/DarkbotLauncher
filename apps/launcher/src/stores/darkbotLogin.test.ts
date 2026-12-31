@@ -201,8 +201,8 @@ describe('signing out', () => {
     const [answer, state] = [later<{ confirmed: boolean }>(), later<void>()];
     rust.logout.mockReturnValue(answer.promise);
     const reread = vi.fn(() => state.promise);
-    const done = s().signOut(reread);
-    void s().signOut(reread);
+    const done = s().signOut(reread, false);
+    void s().signOut(reread, false);
     expect(rust.logout).toHaveBeenCalledTimes(1);
     answer.resolve({ confirmed: true });
     await vi.waitFor(() => expect(reread).toHaveBeenCalledTimes(1));

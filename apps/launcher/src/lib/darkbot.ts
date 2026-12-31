@@ -71,7 +71,8 @@ export interface AccountState {
   desktop: boolean;
   /** Bleibt die Anmeldung nach dem Schließen erhalten (Schlüsselbund vorhanden)? */
   persistent: boolean;
-  account: { name: string; username: string; darkbotId: string | null; signedInAt: number } | null;
+  /** `kept`: Die Anmeldung liegt im Schlüsselbund. Sonst gilt sie nur bis zum Schließen. */
+  account: { name: string; username: string; darkbotId: string | null; signedInAt: number; kept: boolean } | null;
   /** In diesem Lauf vom Server bestätigt, vor allem die Rolle. */
   profile: Profile | null;
   signedOut: { reason: EndReason; at: number } | null;
@@ -172,7 +173,10 @@ export const loginOpenBrowser = (attemptId: string) => call<void>('darkbot_login
 /** Feste Seiten von DarkBot, geöffnet von Rust. Auf `account` verwaltet man sein Konto. */
 export const openPage = (page: 'privacy' | 'terms' | 'account') => call<void>('darkbot_open_page', { page });
 
-export const logout = () => call<LoggedOut>('darkbot_logout');
+/** `anyway`: auch, wenn der Schlüsselbund fehlt. */
+export const logout = (anyway: boolean) => call<LoggedOut>('darkbot_logout', { anyway });
+/** Noch einmal nach dem Schlüsselbund sehen. Gelingt es, kommt `darkbot-changed`. */
+export const retryKeychain = () => call<void>('darkbot_keychain_retry');
 export async function loadOverview(): Promise<Overview> {
   const o = await call<Overview>('darkbot_overview');
   const part = <T>({ value, error }: Part<T>): Part<T> => ({ value, error: error && dated(error, o.fetchedAt) });

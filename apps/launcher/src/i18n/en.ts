@@ -453,6 +453,8 @@ export const en: Record<MessageKey, string> = {
   'darkbot.signOutConfirm': 'Sign this launcher out of your DarkBot account? The account itself stays as it is.',
   'darkbot.signOutYes': 'Yes, sign out',
   'darkbot.signingOut': 'Signing out …',
+  'darkbot.signOutAnyway': 'Sign out here anyway',
+  'darkbot.signOutAnywayWhy': 'If that does not work, you can sign out here anyway. This device may then stay in the device list at DarkBot.',
   'darkbot.gate.email': 'Confirm your e-mail address',
   'darkbot.gate.secondFactor': 'Set up two-step sign-in',
   'darkbot.trouble': 'Not available right now',

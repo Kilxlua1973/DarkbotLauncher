@@ -34,7 +34,7 @@ export function DarkBot() {
       ) : !state.data.desktop ? (
         <p className="text-text">{t('darkbot.desktopOnly')}</p>
       ) : account ? (
-        <DarkbotAccount key={account.signedInAt} state={state.data} account={account} signOut={() => signOut(reread)} />
+        <DarkbotAccount key={account.signedInAt} state={state.data} account={account} signOut={(anyway) => signOut(reread, anyway)} />
       ) : (
         <DarkbotLogin state={state.data} />
       )}

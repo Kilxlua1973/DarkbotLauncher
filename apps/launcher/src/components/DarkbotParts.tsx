@@ -1,7 +1,8 @@
 // Bausteine, aus denen die DarkBot-Seite besteht.
+import { useMutation } from '@tanstack/react-query';
 import { useId, useState, type ReactNode, type Ref } from 'react';
 import { MESSAGES, useT, type MessageKey } from '../i18n';
-import { openPage, type Problem } from '../lib/darkbot';
+import { openPage, retryKeychain, toProblem, type Problem } from '../lib/darkbot';
 import { SkinHead } from './SkinHead';
 import { mmss, useCountdown } from './useCountdown';
 
@@ -83,6 +84,21 @@ export function Failure({ problem, children }: FailureProps) {
           </code>
         </details>
       )}
+    </div>
+  );
+}
+
+/** Die Anmeldung gilt nur bis zum Schließen. Vielleicht war der Schlüsselbund bloß gesperrt. */
+export function NotKept() {
+  const t = useT();
+  const again = useMutation({ mutationFn: retryKeychain });
+  return (
+    <div className="flex flex-col items-start gap-2 text-sm">
+      <p className="text-warning">{t('account.notPersistent')}</p>
+      {again.error && <Failure problem={toProblem(again.error)} />}
+      <button type="button" disabled={again.isPending} onClick={() => again.mutate()} className={SECONDARY}>
+        {t('login.retry')}
+      </button>
     </div>
   );
 }

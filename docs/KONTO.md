@@ -71,6 +71,11 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
   abgelaufen oder aus Sicherheitsgründen geschlossen) oder ein gelöschter Eintrag im Schlüsselbund. Der Launcher sagt,
   was es war.
 - Abmelden geht auch ohne Verbindung. Das Gerät steht dann bei DarkBot noch in der Liste und lässt sich dort beenden.
+- Ein gesperrter oder fehlender Schlüsselbund meldet niemanden ab. „Erneut versuchen“ sieht neu nach, ohne Neustart. Ist
+  er wieder da, zieht alles dorthin um, was bis dahin nur im Arbeitsspeicher lag, auch bei den Minecraft-Konten. Von
+  allein sieht der Launcher nicht nach, denn dabei kann ein Dialog zum Entsperren aufgehen.
+- Bleibt der Schlüsselbund weg, geht „Hier trotzdem abmelden“. Das Token bleibt dann darin liegen, und das Gerät kann bei
+  DarkBot in der Liste stehen bleiben. Das sagt der Launcher vorher.
 - Rollen vergibt nur der Server: `nutzer` → user, `team` → moderator, `owner` → owner. Sie steuern hier nur die Anzeige.
 - Ein Konto ohne bestätigte E-Mail oder ohne verlangte zweistufige Anmeldung bleibt angemeldet, sieht aber keine Daten,
   bis das nachgeholt ist. Der Knopf „Zu deinem DarkBot-Konto“ öffnet dafür `https://dark-bot.eu/app/konto.html`. „Kein
@@ -94,10 +99,11 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
 - **Anmelden:** `darkbot_login_browser()`, `darkbot_login_code(code, consent)`, `darkbot_login_second(attemptId, input)`
   liefern `{ attemptId, step }` mit `step.kind` = `browser`, `second` oder `confirm`. Dazu
   `darkbot_login_open_browser(attemptId)`, `darkbot_login_confirm(attemptId)` und `darkbot_login_cancel(attemptId?)`,
-  das wie `darkbot_logout()` mit `{ confirmed }` sagt, ob DarkBot das Ende bestätigt hat.
+  das wie `darkbot_logout` mit `{ confirmed }` sagt, ob DarkBot das Ende bestätigt hat.
 - **Konto:** `darkbot_state()` (ohne Netz), `darkbot_overview()`, `darkbot_messages(before?)`,
   `darkbot_messages_read(ids?)` (höchstens 100 IDs, ohne: alle), `darkbot_devices()`, `darkbot_device_end(deviceId)`,
-  `darkbot_logout()`, `darkbot_open_page(page)` mit `privacy`, `terms` oder `account`.
+  `darkbot_logout(anyway)` (`anyway`: auch ohne Schlüsselbund), `darkbot_keychain_retry()`, `darkbot_open_page(page)` mit
+  `privacy`, `terms` oder `account`.
 - **Ereignisse:** `darkbot-login` (nächster Schritt), `darkbot-login-failed` (Versuch vorbei), `darkbot-changed`
   (`darkbot_state` neu lesen).
 - Zeiten sind Unix-Sekunden. Fehler tragen `code`, `retryable`, `retryAfter` (Bremse), `notice` (Satz von DarkBot) und

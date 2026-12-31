@@ -63,7 +63,7 @@ type State = Omit<AccountState, 'desktop'>;
 export const SIGNED_OUT: State = { persistent: true, account: null, profile: null, signedOut: null, login: null };
 export const SIGNED_IN: State = {
   ...SIGNED_OUT,
-  account: { name: 'Nyx', username: 'nyx.dark', darkbotId: 'DB-4F7K', signedInAt: 1_798_000_000 },
+  account: { name: 'Nyx', username: 'nyx.dark', darkbotId: 'DB-4F7K', signedInAt: 1_798_000_000, kept: true },
   profile: PROFILE,
 };
 

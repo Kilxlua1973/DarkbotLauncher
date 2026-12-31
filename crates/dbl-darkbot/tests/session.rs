@@ -4,13 +4,13 @@
 
 mod common;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use dbl_auth::store::{AnyStore, MemoryStore, TokenStore};
-use dbl_auth::{AuthError, Secret};
+use dbl_auth::store::{AnyStore, TokenStore};
+use dbl_auth::{AuthError, AuthResult, Secret};
 use dbl_core::account::TokenKind;
 use dbl_core::role::Role;
 use dbl_darkbot::file::DarkbotFile;
@@ -272,11 +272,31 @@ async fn outages_never_sign_anybody_out() {
     assert!(w.service.state().await.unwrap().account.is_some());
 }
 
-/// Dienst mit Speicher-Ersatz, wie ihn der Launcher ohne Schlüsselbund benutzt.
-fn without_keychain(w: &World) -> DarkbotService<AnyStore> {
-    let store = AnyStore::open(MemoryStore::default(), || Err(AuthError::KeychainUnavailable("gesperrt".into())));
+/// Der nächste Start, mit anderem Schlüsselbund.
+fn start_with<S: TokenStore>(w: &World, store: S) -> DarkbotService<S> {
     let client = DarkbotClient::for_tests(&w.api.uri()).unwrap();
     DarkbotService::with_clock(client, store, w.path.clone(), Arc::new(|| {}), Arc::new(|| NOW))
+}
+
+fn unavailable() -> AuthError {
+    AuthError::KeychainUnavailable("gesperrt".into())
+}
+
+/// Der nächste Start, aber der Schlüsselbund ist gesperrt, bis der Schalter umgelegt wird.
+fn start_locked(w: &World) -> (DarkbotService<AnyStore>, Arc<AtomicBool>) {
+    let open = Arc::new(AtomicBool::new(false));
+    let unlocked = open.clone();
+    let probe = move || unlocked.load(Ordering::SeqCst).then_some(()).ok_or_else(unavailable);
+    (start_with(w, AnyStore::open(w.store.clone(), probe)), open)
+}
+
+/// Meldet sich an, solange der Schlüsselbund gesperrt ist: Das Token `n` liegt nur im Arbeitsspeicher.
+async fn sign_in_locked(w: &World, n: u32) -> (DarkbotService<AnyStore>, Arc<AtomicBool>) {
+    let (service, open) = start_locked(w);
+    w.once("POST", "/anmeldung/bot", issued(n, json!({}))).await;
+    let login = service.login_code(CODE, true).await.unwrap();
+    service.login_confirm(&login.attempt_id).await.unwrap();
+    (service, open)
 }
 
 #[tokio::test]
@@ -284,25 +304,141 @@ async fn a_missing_keychain_is_not_a_sign_out() {
     let w = World::new("no-keychain").await;
     w.sign_in(1).await;
     // Beim nächsten Start ist der Schlüsselbund gesperrt: Das Token liegt noch darin.
-    let service = without_keychain(&w);
+    let (service, _) = start_locked(&w);
     assert_eq!(service.profile().await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
-    assert_eq!(service.logout().await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE", "das Token bliebe sonst liegen");
+    assert_eq!(
+        service.logout(false).await.unwrap_err().code(),
+        "KEYCHAIN_UNAVAILABLE",
+        "das Token bliebe sonst liegen"
+    );
     let state = service.state().await.unwrap();
-    assert!(!state.persistent && state.account.is_some() && state.signed_out.is_none());
+    assert!(!state.persistent && state.signed_out.is_none());
+    assert!(state.account.unwrap().kept, "die Anmeldung überlebt das Schließen trotzdem");
     assert_eq!(w.count("/sitzung/erneuern").await, 0);
+}
+
+/// Der Schlüsselbund kommt genau dann zurück, wenn das Token gelesen wird.
+#[derive(Default)]
+struct ComesBack(AtomicBool);
+
+impl TokenStore for ComesBack {
+    fn save(&self, _: &str, _: TokenKind, _: &Secret) -> AuthResult<()> {
+        Ok(())
+    }
+    fn load(&self, _: &str, _: TokenKind) -> AuthResult<Option<Secret>> {
+        self.0.store(true, Ordering::SeqCst);
+        Ok(None)
+    }
+    fn delete(&self, _: &str, _: TokenKind) -> AuthResult<()> {
+        Ok(())
+    }
+    fn volatile_fallback(&self) -> bool {
+        !self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn a_keychain_that_comes_back_while_reading_is_not_a_sign_out() {
+    let w = World::new("comes-back").await;
+    w.sign_in(1).await;
+    let service = start_with(&w, ComesBack::default());
+    assert_eq!(service.profile().await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
+    assert!(service.state().await.unwrap().account.is_some());
+}
+
+#[tokio::test]
+async fn trying_again_finds_a_keychain_that_is_back() {
+    let w = World::new("keychain-back").await;
+    w.sign_in(1).await;
+    w.on("POST", "/sitzung/erneuern", renewed(2)).await;
+    w.on("GET", "/ich", me(json!({}))).await;
+    let (service, open) = start_locked(&w);
+    assert_eq!(service.retry_keychain().await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE", "noch gesperrt");
+    assert_eq!(service.profile().await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
+    open.store(true, Ordering::SeqCst);
+    service.retry_keychain().await.unwrap();
+    assert!(service.state().await.unwrap().persistent);
+    assert_eq!(service.profile().await.unwrap().username, "nyx");
+    assert_eq!(stored(&w), Some(refresh(2)));
+}
+
+#[tokio::test]
+async fn a_sign_in_from_memory_moves_into_the_keychain_once_it_is_back() {
+    let mut w = World::new("keychain-move").await;
+    let (service, open) = sign_in_locked(&w, 1).await;
+    let state = service.state().await.unwrap();
+    assert!(!state.persistent && !state.account.unwrap().kept);
+    open.store(true, Ordering::SeqCst);
+    service.retry_keychain().await.unwrap();
+    let state = service.state().await.unwrap();
+    assert!(state.persistent && state.account.unwrap().kept);
+    assert_eq!(stored(&w), Some(refresh(1)));
+    // Der nächste Start findet sie dort.
+    w.restart();
+    w.on("POST", "/sitzung/erneuern", renewed(2)).await;
+    w.on("GET", "/ich", me(json!({}))).await;
+    w.service.profile().await.unwrap();
+    assert_eq!(w.bodies("/sitzung/erneuern").await, [json!({ "erneuerungstoken": refresh(1) })]);
+}
+
+#[tokio::test]
+async fn signing_out_looks_for_the_keychain_again() {
+    let w = World::new("logout-keychain-back").await;
+    w.sign_in(1).await;
+    w.on("POST", "/sitzung/erneuern", renewed(2)).await;
+    w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
+    let (service, open) = start_locked(&w);
+    open.store(true, Ordering::SeqCst); // inzwischen entsperrt
+    assert!(service.logout(false).await.unwrap().confirmed);
+    assert_eq!(w.bearers("/abmeldung").await, [access(2)]);
+    assert!(service.state().await.unwrap().account.is_none() && w.store.0.is_empty());
+}
+
+/// Ein Schlüsselbund, der mitten im Betrieb ausfällt.
+struct Broken;
+
+impl TokenStore for Broken {
+    fn save(&self, _: &str, _: TokenKind, _: &Secret) -> AuthResult<()> {
+        Err(unavailable())
+    }
+    fn load(&self, _: &str, _: TokenKind) -> AuthResult<Option<Secret>> {
+        Err(unavailable())
+    }
+    fn delete(&self, _: &str, _: TokenKind) -> AuthResult<()> {
+        Err(unavailable())
+    }
+}
+
+#[tokio::test]
+async fn signing_out_here_anyway_works_without_the_keychain() {
+    let w = World::new("logout-anyway").await;
+    w.sign_in(1).await;
+    let (service, open) = start_locked(&w);
+    assert_eq!(service.logout(false).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
+    assert!(!service.logout(true).await.unwrap().confirmed, "ehrlich: DarkBot weiß nichts davon");
+    let state = service.state().await.unwrap();
+    assert!(state.account.is_none() && state.signed_out.is_none() && !w.files().contains("Nyx"));
+    // Kommt der Schlüsselbund noch in diesem Lauf zurück, verschwindet auch das Token darin.
+    assert!(!w.store.0.is_empty());
+    open.store(true, Ordering::SeqCst);
+    service.retry_keychain().await.unwrap();
+    assert!(w.store.0.is_empty());
+
+    w.sign_in(2).await;
+    let service = start_with(&w, Broken);
+    assert_eq!(service.logout(false).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
+    assert!(!service.logout(true).await.unwrap().confirmed);
+    assert!(service.state().await.unwrap().account.is_none());
 }
 
 #[tokio::test]
 async fn without_any_keychain_the_sign_in_lasts_until_the_launcher_closes() {
     let w = World::new("volatile").await;
-    w.on("POST", "/anmeldung/bot", issued(1, json!({}))).await;
     w.on("GET", "/ich", me(json!({}))).await;
-    let service = without_keychain(&w);
-    let login = service.login_code(CODE, true).await.unwrap();
-    service.login_confirm(&login.attempt_id).await.unwrap();
+    let (service, _) = sign_in_locked(&w, 1).await;
     service.profile().await.unwrap();
     // Neustart: Das Token ist sicher weg. Kein Dauerfehler, sondern ein klares „bitte neu anmelden“.
-    let service = without_keychain(&w);
+    let (service, _) = start_locked(&w);
     assert_eq!(service.profile().await.unwrap_err(), DarkbotError::SessionEnded(EndReason::TokenMissing));
     let state = service.state().await.unwrap();
     assert_eq!((state.account, state.signed_out.unwrap().reason), (None, EndReason::TokenMissing));
@@ -313,13 +449,13 @@ async fn signing_out() {
     let w = World::new("logout").await;
     w.sign_in(1).await;
     w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
-    assert!(w.service.logout().await.unwrap().confirmed);
+    assert!(w.service.logout(false).await.unwrap().confirmed);
     assert_eq!(w.bearers("/abmeldung").await, [access(1)]);
     let state = w.service.state().await.unwrap();
     assert!(state.account.is_none() && state.profile.is_none() && state.signed_out.is_none());
     assert!(w.store.0.is_empty() && !w.files().contains("Nyx"));
     // Zweimal abmelden schadet nicht.
-    assert!(w.service.logout().await.unwrap().confirmed);
+    assert!(w.service.logout(false).await.unwrap().confirmed);
     assert_eq!(w.count("/abmeldung").await, 1);
 }
 
@@ -330,7 +466,7 @@ async fn signing_out_after_a_restart_renews_first() {
     w.restart();
     w.on("POST", "/sitzung/erneuern", renewed(2)).await;
     w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
-    assert!(w.service.logout().await.unwrap().confirmed);
+    assert!(w.service.logout(false).await.unwrap().confirmed);
     assert_eq!(w.bearers("/abmeldung").await, [access(2)]);
 }
 
@@ -339,7 +475,7 @@ async fn signing_out_works_without_a_connection() {
     let mut w = World::new("logout-offline").await;
     w.sign_in(1).await;
     w.move_api("http://127.0.0.1:9");
-    assert!(!w.service.logout().await.unwrap().confirmed, "ehrlich: DarkBot weiß noch nichts davon");
+    assert!(!w.service.logout(false).await.unwrap().confirmed, "ehrlich: DarkBot weiß noch nichts davon");
     assert!(w.service.state().await.unwrap().account.is_none());
     assert!(w.store.0.is_empty());
 }
@@ -520,7 +656,7 @@ async fn an_answer_for_an_old_account_does_not_come_back_to_life() {
     let service = w.service.clone();
     let asking = tokio::spawn(async move { service.profile().await });
     tokio::time::sleep(Duration::from_millis(100)).await;
-    w.service.logout().await.unwrap();
+    w.service.logout(false).await.unwrap();
     assert_eq!(asking.await.unwrap().unwrap_err(), DarkbotError::SignedOut);
     let state = w.service.state().await.unwrap();
     assert!(state.account.is_none() && state.profile.is_none());

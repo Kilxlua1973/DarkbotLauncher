@@ -88,7 +88,7 @@ async fn a_whole_visit_to_a_real_api() {
     service.profile().await.unwrap();
     assert_ne!(saved(), first);
 
-    assert!(service.logout().await.unwrap().confirmed);
+    assert!(service.logout(false).await.unwrap().confirmed);
     assert!(service.state().await.unwrap().account.is_none() && store.0.is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -24,6 +24,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::OnceCell;
 
+use crate::accounts::emit_accounts_changed;
 use crate::keychain::Keychain;
 use crate::shell::show_main;
 
@@ -174,10 +175,23 @@ pub async fn darkbot_open_page(app: AppHandle, page: String) -> Result<(), Probl
     open_url(&app, url).map_err(|e| DarkbotError::BrowserOpenFailed(e).into())
 }
 
-/// Meldet den Launcher vom DarkBot-Konto ab.
+/// Meldet den Launcher vom DarkBot-Konto ab. `anyway`: auch, wenn der Schlüsselbund fehlt.
 #[tauri::command]
-pub async fn darkbot_logout(app: AppHandle, state: State<'_, DarkbotState>) -> Result<LoggedOut, Problem> {
-    Ok(state.service(&app).await?.logout().await?)
+pub async fn darkbot_logout(
+    app: AppHandle,
+    state: State<'_, DarkbotState>,
+    anyway: bool,
+) -> Result<LoggedOut, Problem> {
+    Ok(state.service(&app).await?.logout(anyway).await?)
+}
+
+/// „Erneut versuchen“, wenn der Schlüsselbund fehlt: noch einmal nachsehen.
+#[tauri::command]
+pub async fn darkbot_keychain_retry(app: AppHandle, state: State<'_, DarkbotState>) -> Result<(), Problem> {
+    state.service(&app).await?.retry_keychain().await?;
+    // Die Minecraft-Konten liegen im selben Schlüsselbund.
+    emit_accounts_changed(&app);
+    Ok(())
 }
 
 /// Status, Konto, Plattformen und Bots, frisch von DarkBot. Was gerade fehlt, trägt seinen Grund selbst.
