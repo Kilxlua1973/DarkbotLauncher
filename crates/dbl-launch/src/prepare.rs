@@ -51,7 +51,9 @@ fn missing_assets(v: &VersionJson, dirs: &DataDirs) -> LaunchResult<Vec<PathBuf>
     for hash in index.objects.values().map(|o| o.hash.as_str()) {
         let start = hash.get(..2).unwrap_or_default();
         let there = folders.entry(start).or_insert_with(|| {
-            std::fs::read_dir(objects.join(start)).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default()
+            std::fs::read_dir(objects.join(start))
+                .map(|d| d.flatten().map(|e| e.file_name()).collect())
+                .unwrap_or_default()
         });
         if !there.contains(std::ffi::OsStr::new(hash)) {
             missing.push(objects.join(start).join(hash));

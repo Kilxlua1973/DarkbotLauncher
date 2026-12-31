@@ -452,7 +452,7 @@ async fn prepare_launch(
     let d = dirs.clone();
     let (version, os) = tokio::task::spawn_blocking(move || installed_version(&d, &version_id))
         .await
-    .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
+        .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
 
     // Java: the matching one (downloaded if missing) or the instance's own path.
     let req = JavaRequirement::from_version_json(version.java_version.as_ref());
