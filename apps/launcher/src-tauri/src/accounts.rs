@@ -22,6 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::OnceCell;
 
 use crate::keychain::Keychain;
+use crate::shell::show_main;
 
 type Service = AccountService<Arc<AnyStore>>;
 
@@ -163,14 +164,6 @@ struct FailedEvent<'a> {
     error: CommandError,
 }
 
-/// Brings the launcher window to the front after the browser step.
-fn focus_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
-}
-
 pub(crate) fn emit_accounts_changed(app: &AppHandle) {
     let _ = app.emit("accounts-changed", ());
 }
@@ -225,7 +218,7 @@ pub async fn account_login_browser(
             LoginEvent::Step(step) => {
                 if step == Step::XboxLive {
                     // The browser step is over: show the launcher again.
-                    focus_main(&a);
+                    show_main(&a);
                 }
                 let _ = a.emit("auth-progress", ProgressEvent { attempt_id: &id2, step });
             }
@@ -293,7 +286,7 @@ pub async fn account_login_device(
         let result = service.login_device_finish(&device, &cancel, &on_event).await;
         app.state::<AccountsState>().end_attempt(&id);
         if result.is_ok() {
-            focus_main(&app);
+            show_main(&app);
         }
         finish(&app, &id, result);
     });
@@ -416,5 +409,14 @@ mod tests {
         open.store(true, Ordering::SeqCst);
         store.recheck().unwrap();
         assert!(state.service().await.unwrap().1);
+    }
+
+    /// There is no real window in a test, so this looks at the source: in the tray the window is hidden,
+    /// and focusing it alone does not bring it back.
+    #[test]
+    fn a_finished_sign_in_brings_the_window_back_from_the_tray() {
+        let flows = include_str!("accounts.rs").split("mod tests").next().unwrap();
+        assert_eq!(flows.matches("show_main(&").count(), 2);
+        assert!(!flows.contains("set_focus"));
     }
 }
