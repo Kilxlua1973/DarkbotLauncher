@@ -1,7 +1,7 @@
 // Running games and their logs, per instance. Global, so a page change keeps the live log.
 import { create } from 'zustand';
 import { isCommandError } from '../lib/accounts';
-import { endedBadly, launchGame, REPAIRABLE, stopGame, type Finding, type GameExit, type GameStatus, type LogLine } from '../lib/game';
+import { endedBadly, launchGame, REPAIRABLE, stopGame, type Finding, type GameExit, type GameStatus, type LaunchTarget, type LogLine } from '../lib/game';
 
 /** Lines kept per instance in the window (the full log is in the log file). */
 export const MAX_LINES = 5000;
@@ -9,24 +9,24 @@ export const MAX_LINES = 5000;
 export interface GameSlot {
   status: GameStatus | 'idle';
   offline: boolean;
+  /** Unix seconds: when the game began to run. */
+  since?: number | null;
   lines: LogLine[];
   exit: GameExit | null;
   /** Error of the start itself (before the game ran). */
   error: unknown;
 }
 
-const empty = (): GameSlot => ({ status: 'idle', offline: false, lines: [], exit: null, error: null });
+const empty = (): GameSlot => ({ status: 'idle', offline: false, since: null, lines: [], exit: null, error: null });
 
 interface GameState {
   slots: Record<string, GameSlot>;
-  /** The instance whose log is shown. */
-  selected: string | null;
   /** The instance the list has to scroll to. */
   reveal: string | null;
   /** An error that belongs to no instance in the list. */
   problem: unknown;
-  select: (id: string) => void;
-  launch: (id: string) => Promise<void>;
+  /** `target`: directly into this world or onto this server, only this time. */
+  launch: (id: string, target?: LaunchTarget) => Promise<void>;
   stop: (id: string) => void;
   onLog: (id: string, lines: LogLine[]) => void;
   onStatus: (id: string, status: GameStatus, offline: boolean) => void;
@@ -55,17 +55,15 @@ const without = (s: GameState, id: string, over: (e: unknown) => boolean) => {
 
 export const useGame = create<GameState>()((set, get) => ({
   slots: {},
-  selected: null,
   reveal: null,
   problem: null,
-  select: (id) => set({ selected: id }),
-  launch: async (id) => {
+  launch: async (id, target) => {
     const cur = slotOf(get(), id);
     if (cur.status !== 'idle') return;
     // A new start begins with an empty log.
-    set((s) => ({ selected: id, slots: { ...s.slots, [id]: { ...empty(), status: 'preparing' } } }));
+    set((s) => ({ slots: { ...s.slots, [id]: { ...empty(), status: 'preparing' } } }));
     try {
-      await launchGame(id);
+      await launchGame(id, target);
     } catch (error) {
       // "Cancel" during the preparation is no error.
       const cancelled = isCommandError(error) && error.code === 'cancelled';
@@ -87,16 +85,17 @@ export const useGame = create<GameState>()((set, get) => ({
       // It can come after the answer that this start has failed; then its end follows right away
       // and brings the error back (events keep their order).
       const slot = status === 'preparing' ? empty() : slotOf(s, id);
-      return { slots: { ...s.slots, [id]: { ...slot, status, offline } } };
+      const since = status === 'running' ? (slot.since ?? Math.floor(Date.now() / 1000)) : null;
+      return { slots: { ...s.slots, [id]: { ...slot, status, offline, since } } };
     }),
   onExited: (e) =>
     set((s) => ({
-      ...(endedBadly(e) ? { selected: e.instanceId, reveal: e.instanceId } : {}),
-      slots: { ...s.slots, [e.instanceId]: { ...slotOf(s, e.instanceId), status: 'idle', exit: e, error: e.error } },
+      ...(endedBadly(e) ? { reveal: e.instanceId } : {}),
+      slots: { ...s.slots, [e.instanceId]: { ...slotOf(s, e.instanceId), status: 'idle', since: null, exit: e, error: e.error } },
     })),
   showError: (id, error) =>
     set((s) =>
-      id === null ? { problem: error } : { selected: id, reveal: id, slots: { ...s.slots, [id]: { ...slotOf(s, id), error } } },
+      id === null ? { problem: error } : { reveal: id, slots: { ...s.slots, [id]: { ...slotOf(s, id), error } } },
     ),
   onInstalled: (id) => set((s) => without(s, id, repairable)),
   clearError: (id) => set((s) => without(s, id, () => true)),

@@ -24,6 +24,9 @@ interface DownloadState {
   /** Several one after the other. One that fails does not stop the rest, its error is shown at the
    * end. Tells whether all of them are ready. */
   startInstances: (list: { id: string; name: string }[]) => Promise<boolean>;
+  /** Loads something else with the same progress: mods for an instance, a modpack. Its answer, or
+   * null after "Cancel" or an error (shown where the progress was). */
+  work: <T>(label: string, load: () => Promise<T>, instance?: string) => Promise<T | null>;
   cancel: () => void;
   /** One install run at a time; `version` is the label shown meanwhile. Tells whether it worked. */
   run: (version: string, install: () => Promise<InstallResult>, instance?: string) => Promise<boolean>;
@@ -78,18 +81,24 @@ export const useDownloads = create<DownloadState>()((set, get) => ({
     return failed === null;
   },
   run: async (version, install, instance) => {
-    if (get().running) return false;
+    const result = await get().work(version, install, instance);
+    if (result === null) return false;
+    set({ result });
+    return true;
+  },
+  work: async (version, load, instance) => {
+    if (get().running) return null;
     set({ running: true, version, instance: instance ?? null, progress: null, result: null, error: null, cancelled: false });
     try {
-      const result = await install();
-      set({ running: false, result });
-      return true;
+      const answer = await load();
+      set({ running: false });
+      return answer;
     } catch (e) {
       // „busy“ (z. B. nach einem Neuladen der Oberfläche während eines Downloads) wird als
       // Fehler gezeigt; die Oberfläche bietet dann trotzdem „Abbrechen“ an.
       if (isCommandError(e) && e.code === 'cancelled') set({ running: false, cancelled: true });
       else set({ running: false, error: e });
-      return false;
+      return null;
     }
   },
   cancel: () => {

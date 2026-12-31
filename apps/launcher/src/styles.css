@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './design.css';
 
 /* Alle Farben kommen aus CSS-Variablen (--dbl-*), gesetzt von applyTheme().
    Die Startwerte hier sind das Darkbot-Theme, damit beim Start nichts aufblitzt. */
@@ -19,9 +20,21 @@
   --dbl-panel: #0c0103;
   --dbl-panel-head: #2e050c;
   --dbl-panel-active: #31050c;
+  --dbl-btn-light: #e03a55;
+  --dbl-btn-dark: #560916;
+  --dbl-btn2: #120608;
+  --dbl-btn2-light: #660b1a;
+  --dbl-btn2-side: #470812;
+  --dbl-btn2-dark: #2e050c;
+  --dbl-line: #2e080d;
+  --dbl-field-line: #363535;
+  --dbl-nav: #4a0813;
+  --dbl-nav-end: #1a0307;
+  --dbl-picture: #150205;
   --dbl-radius: 0px;
   --dbl-font-size: 14px;
   --dbl-font-family: 'Inter Variable';
+  --dbl-font-head: 'Darkblock';
   color-scheme: dark;
 }
 
@@ -43,7 +56,7 @@
   --color-panel-head: var(--dbl-panel-head);
   --color-panel-active: var(--dbl-panel-active);
   --radius-dbl: var(--dbl-radius);
-  --font-pixel: 'Silkscreen', ui-monospace, monospace;
+  --font-pixel: var(--dbl-font-head), var(--dbl-font-family), 'Inter', monospace;
   --font-sans: var(--dbl-font-family), 'Inter', system-ui, sans-serif;
 }
 
@@ -72,8 +85,8 @@ img.pixel {
   image-rendering: crisp-edges;
 }
 
-/* Sichtbarer Tastaturfokus überall. */
-:focus-visible {
+/* Sichtbarer Tastaturfokus überall, nur nicht um ein ganzes Fenster. */
+:focus-visible:not(.dbl-dialog) {
   outline: 2px solid var(--dbl-accent);
   outline-offset: 2px;
 }
@@ -90,7 +103,8 @@ img.pixel {
 }
 .dbl-sidebar {
   flex-direction: column;
-  width: 15rem;
+  width: calc(204 * var(--u));
+  padding: calc(14 * var(--u)) calc(12 * var(--u));
   overflow-y: auto; /* großer Text in einem kleinen Fenster */
   border-right-width: 1px;
 }
@@ -112,32 +126,24 @@ img.pixel {
   flex-direction: row;
   flex-wrap: wrap;
 }
-/* Minimal: nur Icons */
-:root[data-layout='minimal'] .dbl-sidebar {
+:root[data-sidebar='top'] .dbl-brand {
+  padding-bottom: 0;
+}
+/* Nur Bildchen: im Layout „minimal“ und auf Wunsch */
+:root:is([data-layout='minimal'], [data-sidebar-labels='false']) .dbl-sidebar {
   width: auto;
 }
-:root[data-layout='minimal'] .dbl-nav-item__label,
-:root[data-layout='minimal'] .dbl-sidebar__brand span {
+:root:is([data-layout='minimal'], [data-sidebar-labels='false']) :is(.dbl-nav-item__label, .dbl-brand span) {
   display: none;
-}
-
-/* ── Startseite: Standard-Hintergrund ───────────────────────────────── */
-.dbl-home-bg {
-  background-color: var(--dbl-background);
-  background-image:
-    radial-gradient(ellipse 70% 60% at 80% 10%, color-mix(in srgb, var(--dbl-primary) 28%, transparent), transparent 70%),
-    radial-gradient(ellipse 50% 40% at 10% 100%, color-mix(in srgb, var(--dbl-accent) 10%, transparent), transparent 70%),
-    linear-gradient(color-mix(in srgb, var(--dbl-primary) 9%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--dbl-primary) 9%, transparent) 1px, transparent 1px);
-  background-size: auto, auto, 16px 16px, 16px 16px;
 }
 
 /* ── Einstellungen: eckiger Schalter, Regler und Rollbalken in der Akzentfarbe ── */
 .dbl-switch {
   appearance: none;
   flex: none;
-  width: 3.5rem;
-  height: 1.75rem;
+  width: calc(44 * var(--u));
+  height: calc(24 * var(--u));
+  padding: calc(3 * var(--u));
   border: 1px solid var(--dbl-text-muted);
   background: var(--dbl-background);
   cursor: pointer;
@@ -145,7 +151,7 @@ img.pixel {
 .dbl-switch::before {
   content: '';
   display: block;
-  width: 1.25rem;
+  width: calc(14 * var(--u));
   height: 100%;
   background: var(--dbl-text-muted);
   transition: margin-left 120ms;
@@ -155,7 +161,7 @@ img.pixel {
   background: var(--dbl-primary);
 }
 .dbl-switch:checked::before {
-  margin-left: calc(100% - 1.25rem);
+  margin-left: calc(100% - 14 * var(--u));
   background: #fff;
   box-shadow: 0 0 0 1px #000; /* auch auf Weiß und Gelb zu sehen */
 }

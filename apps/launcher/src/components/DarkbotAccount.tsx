@@ -213,7 +213,7 @@ export function DarkbotAccount(props: Props) {
   return (
     <div className="flex max-w-6xl flex-col gap-6">
       {!blocked && service?.maintenance && (
-        <div role="status" className="rounded-dbl border border-warning p-4 text-sm text-text">
+        <div role="status" className="border border-warning p-4 text-sm">
           <p>{t('darkbot.maintenance')}</p>
           {service.notice && <p className="mt-1 whitespace-pre-line">{t('darkbot.notice', { text: service.notice })}</p>}
         </div>

@@ -3,6 +3,7 @@ import { useId, type ComponentProps, type ReactNode } from 'react';
 import { useT } from '../../i18n';
 import { isTauri } from '../../lib/tauri';
 import { sectionElementId, SECTIONS, type SectionId } from './sections';
+import { Icon } from '../Icon';
 import { SettingsIcon } from './SettingsIcon';
 
 export function Section({ id, children }: { id: SectionId; children: ReactNode }) {
@@ -12,7 +13,7 @@ export function Section({ id, children }: { id: SectionId; children: ReactNode }
   return (
     <section id={sectionElementId(id)} aria-labelledby={titleId} className="flex scroll-mt-6 flex-col">
       {/* Der Sprung aus der Liste links setzt den Fokus hierher, damit die Tastatur dort weitermacht. */}
-      <h2 id={titleId} tabIndex={-1} className="font-pixel flex items-center gap-3 border-b border-border pb-3 text-base text-accent uppercase outline-none">
+      <h2 id={titleId} tabIndex={-1} className="dbl-px flex items-center gap-3 border-b border-border pb-3 text-accent outline-none">
         <SettingsIcon name={icon} />
         <span className="min-w-0">{t(title)}</span>
       </h2>
@@ -64,26 +65,19 @@ export function SwitchRow({ label, hint, checked, onChange }: { label: string; h
 
 export function Select({ icon, className = '', children, ...props }: ComponentProps<'select'> & { icon?: ReactNode }) {
   return (
-    <span className="relative inline-flex max-w-full items-center">
+    <span className="dbl-select max-w-full">
       {icon && <span className="pointer-events-none absolute left-3">{icon}</span>}
-      <select
-        {...props}
-        className={`font-pixel min-h-11 w-full min-w-56 cursor-pointer appearance-none truncate border border-b-2 border-accent bg-panel-active py-2 pr-11 text-sm text-text uppercase ${icon ? 'pl-13' : 'pl-4'} ${className}`}
-      >
+      <select {...props} className={`dbl-input min-w-56 ${icon ? 'pl-13!' : ''} ${className}`}>
         {children}
       </select>
-      <SettingsIcon name="down" size={18} className="pointer-events-none absolute right-3 text-text" />
+      <Icon name="down" size={12} />
     </span>
   );
 }
 
 export function PanelButton({ icon, children, className = '', ...props }: ComponentProps<'button'> & { icon?: ReactNode }) {
   return (
-    <button
-      type="button"
-      {...props}
-      className={`font-pixel flex min-h-11 items-center justify-center gap-2 border border-b-2 border-accent bg-panel-active px-4 py-2 text-sm text-text uppercase hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-    >
+    <button type="button" {...props} className={`dbl-btn dbl-btn--second ${className}`}>
       {icon}
       {children}
     </button>

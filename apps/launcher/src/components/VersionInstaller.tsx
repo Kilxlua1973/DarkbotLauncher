@@ -9,6 +9,8 @@ import { isTauri } from '../lib/tauri';
 import { listVersions } from '../lib/versions';
 import { useDownloads } from '../stores/downloads';
 import { DownloadStatus } from './DownloadStatus';
+import { DesktopOnly, Section } from './settings/parts';
+import { Select } from './ui';
 
 export function VersionInstaller() {
   const t = useT();
@@ -30,14 +32,10 @@ export function VersionInstaller() {
   // unsichtbare Version installiert.
   const selected = list.some((v) => v.id === choice) ? choice : (versions.data?.latestRelease ?? list[0]?.id ?? '');
 
-  if (!isTauri()) {
-    return <p className="text-text-muted">{t('versions.desktopOnly')}</p>;
-  }
-
   return (
-    <section className="flex max-w-2xl flex-col gap-4 rounded-dbl border border-border bg-surface p-6" aria-label={t('versions.title')}>
-      <h2 className="font-pixel text-lg text-text">{t('versions.title')}</h2>
-
+    <Section id="versions">
+      <DesktopOnly>
+        <div className="flex max-w-2xl flex-col gap-4 py-4">
       <div className="flex flex-wrap items-center gap-4 text-sm text-text">
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={snapshots} onChange={(e) => setSnapshots(e.target.checked)} />
@@ -53,25 +51,19 @@ export function VersionInstaller() {
         <label htmlFor={selectId} className="sr-only">
           {t('versions.choose')}
         </label>
-        <select
-          id={selectId}
-          value={selected}
-          onChange={(e) => setChoice(e.target.value)}
-          disabled={versions.isLoading || dl.running}
-          className="min-w-56 rounded-dbl border border-border bg-bg px-3 py-2 text-text"
-        >
+        <Select id={selectId} value={selected} onChange={(e) => setChoice(e.target.value)} disabled={versions.isLoading || dl.running} className="w-64">
           {list.map((v) => (
             <option key={v.id} value={v.id}>
               {v.id}
               {v.kind !== 'release' ? ` (${t(`versions.kind.${v.kind}` as 'versions.kind.snapshot')})` : ''}
             </option>
           ))}
-        </select>
+        </Select>
         <button
           type="button"
           disabled={!selected || dl.running}
           onClick={() => void dl.start(selected)}
-          className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="dbl-btn"
         >
           {t('versions.install')}
         </button>
@@ -83,6 +75,8 @@ export function VersionInstaller() {
           {errorMessage(versions.error)}
         </p>
       )}
-    </section>
+        </div>
+      </DesktopOnly>
+    </Section>
   );
 }

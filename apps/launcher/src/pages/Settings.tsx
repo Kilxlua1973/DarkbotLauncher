@@ -2,17 +2,19 @@
 import { useMutation } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { useGameErrorText } from '../components/gameText';
+import { Header } from '../components/Header';
+import { Icon } from '../components/Icon';
 import { AboutSection, LicensesSection } from '../components/settings/about';
-import { AccentSection, AccessibilitySection, LanguageSection, ThemeSection } from '../components/settings/display';
+import { AccentSection, AccessibilitySection, LanguageSection, LookSection, ThemeSection } from '../components/settings/display';
 import { JavaSettings } from '../components/settings/JavaSettings';
 import { BehaviorSection, DownloadsSection } from '../components/settings/launcher';
 import { CATEGORIES, findSections, sectionElementId, SECTIONS, type CategoryId, type SectionId } from '../components/settings/sections';
 import { SettingsIcon } from '../components/settings/SettingsIcon';
 import { StorageSettings } from '../components/settings/StorageSettings';
+import { VersionInstaller } from '../components/VersionInstaller';
 import { useT } from '../i18n';
 import { openDataFolder } from '../lib/storage';
 import { isTauri } from '../lib/tauri';
-import { useNav } from '../stores/navigation';
 
 const CONTENT: Record<SectionId, ComponentType> = {
   language: LanguageSection,
@@ -20,8 +22,10 @@ const CONTENT: Record<SectionId, ComponentType> = {
   behavior: BehaviorSection,
   downloads: DownloadsSection,
   theme: ThemeSection,
+  look: LookSection,
   accessibility: AccessibilitySection,
   java: JavaSettings,
+  versions: VersionInstaller,
   storage: StorageSettings,
   about: AboutSection,
   licenses: LicensesSection,
@@ -30,7 +34,6 @@ const CONTENT: Record<SectionId, ComponentType> = {
 export function Settings() {
   const t = useT();
   const errText = useGameErrorText();
-  const { go, previous } = useNav();
   const [category, setCategory] = useState<CategoryId>('general');
   const [query, setQuery] = useState('');
   const [reached, setReached] = useState<SectionId | null>(null);
@@ -75,34 +78,19 @@ export function Settings() {
   };
 
   return (
-    <div className="dbl-home-bg @container h-full p-4">
-      <section aria-labelledby="settings-title" className="flex h-full flex-col border border-b-2 border-accent bg-panel text-text">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-accent bg-panel-head px-5 py-3">
-          <h1 id="settings-title" className="font-pixel mr-auto flex items-center gap-3 text-lg uppercase">
-            <SettingsIcon name="gear" />
-            {t('nav.settings')}
-          </h1>
-          {isTauri() && (
-            <button
-              type="button"
-              disabled={folder.isPending}
-              onClick={() => folder.mutate()}
-              className="font-pixel flex min-h-10 items-center gap-2 px-3 text-xs text-accent uppercase hover:underline disabled:opacity-50"
-            >
-              <SettingsIcon name="folder" size={12} />
-              {t('settings.openFolder')}
+    <>
+      <Header
+        title={t('nav.settings')}
+        actions={
+          isTauri() && (
+            <button type="button" disabled={folder.isPending} onClick={() => folder.mutate()} className="dbl-btn dbl-btn--second">
+              <Icon name="folder" size={13} />
+              <span className="hidden @[56rem]/main:inline">{t('settings.openFolder')}</span>
             </button>
-          )}
-          <button
-            type="button"
-            aria-label={t('settings.close')}
-            title={t('settings.close')}
-            onClick={() => go(previous)}
-            className="flex size-10 items-center justify-center bg-panel-active hover:brightness-125"
-          >
-            <SettingsIcon name="close" size={12} />
-          </button>
-        </header>
+          )
+        }
+      />
+      <section aria-label={t('nav.settings')} className="@container flex min-h-0 flex-1 flex-col">
         {folder.error != null && (
           <p role="alert" className="border-b border-border px-5 py-3 text-sm text-danger">
             {errText(folder.error)}
@@ -153,7 +141,7 @@ export function Settings() {
                         setQuery('');
                         setCategory(id);
                       }}
-                      className={`font-pixel flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm uppercase ${
+                      className={`dbl-px flex min-h-10 w-full cursor-pointer items-center gap-3 px-3 py-2 text-left ${
                         open ? 'bg-panel-active text-text' : 'text-text-muted hover:text-text'
                       }`}
                     >
@@ -168,7 +156,7 @@ export function Settings() {
                               type="button"
                               aria-current={section === current ? 'location' : undefined}
                               onClick={() => jump(section)}
-                              className={`font-pixel -ml-px w-full border-l-2 py-2 pr-2 pl-4 text-left text-xs uppercase ${
+                              className={`-ml-px w-full cursor-pointer border-l-2 py-1.5 pr-2 pl-4 text-left text-sm ${
                                 section === current ? 'border-accent text-text' : 'border-transparent text-text-muted hover:text-text'
                               }`}
                             >
@@ -200,6 +188,6 @@ export function Settings() {
           </div>
         </div>
       </section>
-    </div>
+    </>
   );
 }

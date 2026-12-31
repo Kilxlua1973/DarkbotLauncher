@@ -128,7 +128,7 @@ describe('signed out', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText(de['darkbot.desktopOnly'])).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Browser öffnen' })).toBeNull();
   });
 });
 

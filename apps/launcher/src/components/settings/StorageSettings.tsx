@@ -53,10 +53,10 @@ export function StorageSettings() {
             ) : (
               <>
                 <span className="text-text">{t('storage.emptyTrashConfirm')}</span>
-                <button type="button" onClick={() => trash.mutate()} className="font-pixel min-h-11 border-2 border-danger px-4 text-sm text-text uppercase hover:bg-panel-active">
+                <button type="button" onClick={() => trash.mutate()} className="dbl-btn">
                   {t('storage.emptyTrashYes')}
                 </button>
-                <button type="button" onClick={() => setConfirmTrash(false)} className="text-text-muted underline">
+                <button type="button" onClick={() => setConfirmTrash(false)} className="dbl-link text-text-muted">
                   {t('versions.cancel')}
                 </button>
               </>

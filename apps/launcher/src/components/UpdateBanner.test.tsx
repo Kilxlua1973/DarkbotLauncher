@@ -33,7 +33,7 @@ async function show(status: UpdateStatus) {
 beforeEach(() => {
   vi.clearAllMocks();
   useSettings.setState({ language: 'de' });
-  useGame.setState({ slots: {}, selected: null });
+  useGame.setState({ slots: {}, reveal: null });
   useUpdate.setState(useUpdate.getInitialState());
   up.whatsNew.mockResolvedValue(null);
   up.installUpdate.mockResolvedValue(undefined);

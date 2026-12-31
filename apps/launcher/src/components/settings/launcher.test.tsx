@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LauncherSettings } from '../../lib/settings';
-import { useSettings } from '../../stores/settings';
+import { APPEARANCE, useSettings } from '../../stores/settings';
 import { resetSettingsSync, startSettingsSync } from '../../stores/settingsSync';
 import { useGame } from '../../stores/game';
 import { useUpdate } from '../../stores/update';
@@ -20,6 +20,7 @@ const base: LauncherSettings = {
   language: 'en',
   theme: 'nether',
   accentColor: '#EC4899',
+  appearance: { font: 'mono', ownFont: '', background: '', effect: 'snow', figureMoves: false, sidebarLabels: true },
   updates: { channel: 'stable', mode: 'autoInstall', checkIntervalMin: 30 },
   downloads: { parallel: 8, speedLimitKbps: null, useMirrors: true },
   launchBehavior: 'keepOpen',
@@ -44,13 +45,14 @@ describe('settings sync', () => {
     resetSettingsSync();
     useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null, highContrast: false, reducedMotion: false, fontScale: 1 });
     await startSettingsSync();
-    expect(useSettings.getState()).toMatchObject({ language: 'en', themeId: 'nether', accentColor: '#EC4899', highContrast: true, fontScale: 1.2 });
+    expect(useSettings.getState()).toMatchObject({ language: 'en', themeId: 'nether', accentColor: '#EC4899', appearance: base.appearance, highContrast: true, fontScale: 1.2 });
     expect(api.updateSettings).not.toHaveBeenCalled();
     useSettings.getState().setTheme('ozean');
     expect(api.updateSettings).toHaveBeenCalledWith({
       language: 'en',
       theme: 'ozean',
       accentColor: '#EC4899',
+      appearance: base.appearance,
       accessibility: { highContrast: true, reducedMotion: false, fontScale: 1.2 },
     });
     // Back to the colors of the theme: Rust has to hear about that as well.
@@ -63,7 +65,7 @@ describe('first start with settings.json', () => {
   it('takes the values chosen before instead of resetting them', async () => {
     resetSettingsSync();
     api.settingsFileExisted.mockResolvedValue(false);
-    useSettings.setState({ language: 'en', themeId: 'ozean', accentColor: '#14B8A6', highContrast: false, reducedMotion: true, fontScale: 1.1 });
+    useSettings.setState({ language: 'en', themeId: 'ozean', accentColor: '#14B8A6', appearance: APPEARANCE, highContrast: false, reducedMotion: true, fontScale: 1.1 });
     await startSettingsSync();
     expect(api.getSettings).not.toHaveBeenCalled();
     expect(useSettings.getState().language).toBe('en');
@@ -71,6 +73,7 @@ describe('first start with settings.json', () => {
       language: 'en',
       theme: 'ozean',
       accentColor: '#14B8A6',
+      appearance: APPEARANCE,
       accessibility: { highContrast: false, reducedMotion: true, fontScale: 1.1 },
     });
   });

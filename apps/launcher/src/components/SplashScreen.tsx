@@ -1,4 +1,4 @@
-// Ladebildschirm: animiertes Logo, Schriftzug in Silkscreen.
+// Ladebildschirm: animiertes Logo und Schriftzug.
 import { useT } from '../i18n';
 import { Logo } from './Logo';
 
@@ -11,10 +11,10 @@ export function SplashScreen({ leaving = false }: { leaving?: boolean }) {
       aria-live="polite"
     >
       <Logo size={128} animated />
-      <h1 className="font-pixel text-3xl tracking-wide text-[#F5F1F2]">
+      <h1 className="dbl-px dbl-px-48 text-[#F5F1F2]">
         DARKBOT <span className="text-[#FF2D46]">LAUNCHER</span>
       </h1>
-      <p className="dbl-splash__dots font-pixel text-sm text-[#ADA2A5]">{t('app.loading')}</p>
+      <p className="dbl-splash__dots dbl-px text-[#ADA2A5]">{t('app.loading')}</p>
     </div>
   );
 }

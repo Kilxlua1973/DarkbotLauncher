@@ -146,3 +146,38 @@ export function panelColors(c: Record<ColorRole, string>, highContrast = false):
     panelActive: tint(panel, c.primary, 0.24, [c.text], c.accent),
   };
 }
+
+/** Kanten der Pixel-Knöpfe, feine Linien und getönte Flächen, ausgerechnet aus den Farben des Themes. */
+export const PIXEL_ROLES = [
+  'btn-light',
+  'btn-dark',
+  'btn2',
+  'btn2-light',
+  'btn2-side',
+  'btn2-dark',
+  'line',
+  'field-line',
+  'nav',
+  'nav-end',
+  'picture',
+] as const;
+export type PixelRole = (typeof PIXEL_ROLES)[number];
+
+export function pixelColors(c: Record<ColorRole, string>, highContrast = false): Record<PixelRole, string> {
+  const { h, s, v } = rgbToHsv(rgb(c.primary));
+  const share = (part: number) => mix(c.background, c.primary, part);
+  const edge = (color: string) => (highContrast ? c.border : color);
+  return {
+    'btn-light': edge(toHex(hsvToRgb({ h, s: s * 0.83, v: Math.min(1, v + 0.23) }))),
+    'btn-dark': edge(toHex(hsvToRgb({ h, s, v: v * 0.52 }))),
+    btn2: highContrast ? c.background : tint(c.surface, c.primary, 0.05, [c.text]),
+    'btn2-light': edge(share(0.62)),
+    'btn2-side': edge(share(0.43)),
+    'btn2-dark': edge(share(0.28)),
+    line: edge(mix(c.background, c.accent, 0.18)),
+    'field-line': edge(mix(c.background, c.text, 0.22)),
+    nav: highContrast ? c.surfaceHover : tint(c.background, c.primary, 0.45, [c.text]),
+    'nav-end': highContrast ? c.surfaceHover : tint(c.background, c.primary, 0.16, [c.text]),
+    picture: highContrast ? c.background : share(0.13),
+  };
+}

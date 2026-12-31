@@ -49,10 +49,10 @@ describe('FirstRun', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Mit Microsoft anmelden' }));
     expect(open).toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Zu den Instanzen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Zu den Profilen' }));
     expect(useNav.getState().page).toBe('instances');
     // There already: a button that does nothing would only confuse.
-    expect(screen.queryByRole('button', { name: 'Zu den Instanzen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Zu den Profilen' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
     await userEvent.click(screen.getByRole('button', { name: 'Los geht’s' }));
     expect(screen.queryByRole('dialog')).toBeNull();

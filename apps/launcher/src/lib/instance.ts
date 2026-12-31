@@ -20,6 +20,8 @@ export interface Instance {
   resolution: { width: number; height: number; fullscreen: boolean } | null;
   account: string | null;
   linkedGameDir: string | null;
+  /** Like `InstanceView.icon`. */
+  icon?: string | null;
   launchBehavior: LaunchBehaviorOverride;
   quickPlay: QuickPlayTarget | null;
   playtimeSecs: number;

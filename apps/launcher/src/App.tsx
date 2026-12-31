@@ -1,13 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { ACCOUNTS_KEY } from './components/AccountMenu';
 import { LoginDialog } from './components/LoginDialog';
 import { Sidebar } from './components/Sidebar';
 import { SplashScreen } from './components/SplashScreen';
 import { DarkBot } from './pages/DarkBot';
+import { Gallery } from './pages/Gallery';
 import { Home } from './pages/Home';
-import { Instances } from './pages/Instances';
+import { Mods } from './pages/Mods';
+import { Profile } from './pages/Profile';
+import { Profiles } from './pages/Profiles';
 import { Settings } from './pages/Settings';
+import { Skins } from './pages/Skins';
 import { listenAuthEvents } from './lib/accounts';
 import { darkbotData, darkbotState, listenDarkbotEvents } from './lib/darkbot';
 import { listenImportEvents } from './lib/importer';
@@ -16,6 +20,7 @@ import { onFinished, onProgress } from './lib/versions';
 import { endedBadly, failedStart, INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
 import { useGame } from './stores/game';
 import { startSettingsSync } from './stores/settingsSync';
+import { Toasts } from './components/Toasts';
 import { UpdateBanner } from './components/UpdateBanner';
 import { FirstRun } from './components/FirstRun';
 import { useAuth } from './stores/auth';
@@ -23,7 +28,7 @@ import { isTauri } from './lib/tauri';
 import { useDarkbotLogin } from './stores/darkbotLogin';
 import { useDownloads } from './stores/downloads';
 import { useImporter } from './stores/importer';
-import { useNav } from './stores/navigation';
+import { useNav, type PageId } from './stores/navigation';
 import { useSettings } from './stores/settings';
 import { applyTheme } from './theme/applyTheme';
 import { resolveTheme } from './theme/themes';
@@ -56,13 +61,25 @@ function useDownloadEvents() {
   }, [setProgress, finished, qc]);
 }
 
+const PAGE: Record<PageId, ComponentType> = {
+  home: Home,
+  instances: Profiles,
+  profile: Profile,
+  mods: Mods,
+  skins: Skins,
+  gallery: Gallery,
+  darkbot: DarkBot,
+  settings: Settings,
+};
+
 /** A start from the tray or a shortcut failed: open the page that tells why and can help. */
 function showFailedStart() {
   failedStart()
     .then((f) => {
       if (!f) return;
       useGame.getState().showError(f.instanceId, f.error);
-      useNav.getState().go('instances');
+      const { page, profile, go } = useNav.getState();
+      if (page !== 'profile' || profile !== f.instanceId) go('instances');
     })
     .catch(() => undefined);
 }
@@ -82,7 +99,7 @@ function useGameEvents() {
         if (!alive) return;
         g().onExited(e);
         // The window comes back for this (see on_game_ended): with the page that tells why.
-        if (endedBadly(e)) useNav.getState().go('instances');
+        if (endedBadly(e)) useNav.getState().go('profile', { profile: e.instanceId, tab: 'logs' });
       },
       startFailed: showFailedStart,
       instancesChanged: () => void reread(qc, INSTANCES_KEY),
@@ -194,12 +211,12 @@ function useDarkbot() {
 }
 
 export function useAppliedTheme() {
-  const { themeId, accentColor, highContrast, fontScale, reducedMotion, language } = useSettings();
+  const { themeId, accentColor, highContrast, fontScale, reducedMotion, appearance, language } = useSettings();
   const systemDark = useSystemDark();
   useEffect(() => {
-    applyTheme(resolveTheme(themeId, systemDark), { accentColor, highContrast, fontScale, reducedMotion });
+    applyTheme(resolveTheme(themeId, systemDark), { accentColor, highContrast, fontScale, reducedMotion, appearance });
     document.documentElement.lang = language;
-  }, [themeId, systemDark, accentColor, highContrast, fontScale, reducedMotion, language]);
+  }, [themeId, systemDark, accentColor, highContrast, fontScale, reducedMotion, appearance, language]);
 }
 
 interface AppProps {
@@ -218,7 +235,7 @@ export function App({ splashMs = 900 }: AppProps) {
     void startSettingsSync();
   }, []);
   const loginOpen = useAuth((s) => s.dialogOpen);
-  const page = useNav((s) => s.page);
+  const Page = PAGE[useNav((s) => s.page)];
   const [phase, setPhase] = useState<'splash' | 'leaving' | 'ready'>(splashMs > 0 ? 'splash' : 'ready');
 
   useEffect(() => {
@@ -238,21 +255,14 @@ export function App({ splashMs = 900 }: AppProps) {
       {phase === 'ready' && <FirstRun />}
       <div className="dbl-shell flex h-full bg-bg text-text">
         <Sidebar />
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="dbl-main flex min-w-0 flex-1 flex-col">
           <UpdateBanner />
-          <div className="min-h-0 flex-1">
-          {page === 'home' ? (
-            <Home />
-          ) : page === 'settings' ? (
-            <Settings />
-          ) : page === 'instances' ? (
-            <Instances />
-          ) : (
-            <DarkBot />
-          )}
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Page />
           </div>
         </main>
       </div>
+      <Toasts />
     </>
   );
 }

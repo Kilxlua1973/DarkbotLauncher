@@ -116,7 +116,7 @@ export function ColorPicker({ color, onApply, onClose }: { color: string; onAppl
       aria-labelledby={titleId}
       // Escape schließt das Fenster von selbst, die Seite muss es nur erfahren.
       onClose={(e) => !e.currentTarget.open && onClose()}
-      className="m-auto max-h-[calc(100vh-2rem)] w-[min(46rem,calc(100vw-2rem))] overflow-auto border border-b-2 border-accent bg-panel text-text backdrop:bg-black/70"
+      className="fixed inset-0 m-auto max-h-[calc(100vh-2rem)] w-[min(46rem,calc(100vw-2rem))] overflow-auto border border-b-2 border-accent bg-panel text-text backdrop:bg-black/70"
     >
       <form
         onSubmit={(e) => {
@@ -127,7 +127,7 @@ export function ColorPicker({ color, onApply, onClose }: { color: string; onAppl
         }}
       >
         <div className="flex items-center justify-between gap-4 border-b-2 border-accent bg-panel-head px-5 py-3">
-          <h2 id={titleId} className="font-pixel text-base uppercase">
+          <h2 id={titleId} className="dbl-px">
             {t('picker.title')}
           </h2>
           <button type="button" aria-label={t('picker.close')} onClick={onClose} className="flex size-10 items-center justify-center bg-panel-active hover:brightness-125">
@@ -202,10 +202,10 @@ export function ColorPicker({ color, onApply, onClose }: { color: string; onAppl
           <div className="flex flex-wrap items-center gap-4 border border-border p-4">
             <span className="size-12 border border-text" style={{ background: hex }} aria-hidden="true" />
             <p className="min-w-0 flex-1 text-sm">
-              <span className="font-pixel block text-xs uppercase">{t('picker.selected')}</span>
+              <span className="dbl-px block">{t('picker.selected')}</span>
               <span className="text-base text-text-muted">{hex}</span>
             </p>
-            <button type="button" onClick={onClose} className="font-pixel min-h-11 px-4 text-sm uppercase hover:underline">
+            <button type="button" onClick={onClose} className="dbl-btn dbl-btn--second">
               {t('picker.cancel')}
             </button>
             <PanelButton type="submit" icon={<SettingsIcon name="check" size={12} />}>

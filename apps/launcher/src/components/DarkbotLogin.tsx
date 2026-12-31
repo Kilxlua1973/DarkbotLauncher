@@ -10,10 +10,10 @@ import { Card, Failure, LINK, NotKept, PageButton, PRIMARY, SECONDARY, Waiting, 
 import { mmss, useCountdown } from './useCountdown';
 import { useRefocus } from './useRefocus';
 
-const INPUT = 'rounded-dbl border border-border bg-bg px-3 py-2 text-text';
+const INPUT = 'dbl-input';
 
 function BigNumber({ children }: { children: string }) {
-  return <p className="select-all text-center font-pixel text-7xl tracking-widest text-accent">{children}</p>;
+  return <p className="select-all dbl-px dbl-px-48 text-center tracking-widest text-accent">{children}</p>;
 }
 
 function Expires({ at }: { at: number }) {
@@ -73,7 +73,7 @@ function CodeWay({ field }: { field: Ref<HTMLInputElement> }) {
             autoCapitalize="characters"
             spellCheck={false}
             onChange={(e) => setCode(e.target.value)}
-            className={`w-56 font-pixel uppercase ${INPUT}`}
+            className={`w-56 dbl-px uppercase ${INPUT}`}
           />
         </label>
         <div className="flex flex-col gap-1">

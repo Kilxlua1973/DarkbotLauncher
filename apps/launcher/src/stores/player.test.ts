@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   steps = [];
   usePlayer.setState({ pending: null, error: null });
-  useGame.setState({ slots: {}, selected: null });
+  useGame.setState({ slots: {}, reveal: null });
   useDownloads.setState({ running: false, version: null, instance: null, progress: null, result: null, error: null, cancelled: false });
   game.needsFiles.mockResolvedValue(false);
   game.launchGame.mockImplementation(async (id: string) => void steps.push(`start ${id}`));

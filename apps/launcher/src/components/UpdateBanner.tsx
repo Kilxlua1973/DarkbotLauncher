@@ -64,7 +64,7 @@ export function UpdateBanner() {
     return (
       <Bar>
         <div role="status" className="min-w-0 flex-1">
-          <p className="font-pixel text-lg">{t('update.title')}</p>
+          <p className="dbl-px">{t('update.title')}</p>
           <p className="text-text-muted">
             {t(status.state === 'ready' ? 'update.ready' : 'update.available', { version })} {playing && t('update.afterGame')}
           </p>
@@ -73,7 +73,7 @@ export function UpdateBanner() {
           type="button"
           disabled={playing}
           onClick={() => void update()}
-          className="font-pixel min-h-11 rounded-dbl bg-primary px-6 py-2 text-base text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="dbl-btn"
         >
           {t('update.now')}
         </button>

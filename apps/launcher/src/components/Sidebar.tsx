@@ -1,23 +1,32 @@
-// Navigation: oben das Logo, darunter die Seiten, unten das Konto.
+// Navigation: oben das Logo, darunter die Seiten.
+import logo from '../assets/logo-96.webp';
 import { useT, type MessageKey } from '../i18n';
-import { PAGES, useNav } from '../stores/navigation';
-import { AccountMenu } from './AccountMenu';
-import { Logo } from './Logo';
-import { PixelIcon } from './PixelIcon';
+import { areaOf, PAGES, useNav } from '../stores/navigation';
+import { useSettings } from '../stores/settings';
+import { Icon, type IconName } from './Icon';
+
+const ICONS: Record<(typeof PAGES)[number], IconName> = {
+  home: 'home',
+  instances: 'grid',
+  mods: 'mods',
+  skins: 'head',
+  darkbot: 'robot',
+  settings: 'gear',
+};
 
 export function Sidebar() {
   const t = useT();
-  const page = useNav((s) => s.page);
+  const area = areaOf(useNav((s) => s.page));
   const go = useNav((s) => s.go);
+  const labels = useSettings((s) => s.appearance.sidebarLabels);
 
   return (
-    <nav aria-label={t('nav.main')} className="dbl-sidebar flex shrink-0 gap-1 border-border bg-surface p-3">
-      <div className="dbl-sidebar__brand flex items-center gap-2 px-2 py-2">
-        <Logo size={32} />
-        <span className="font-pixel text-sm leading-tight text-text">
-          DARKBOT
-          <br />
-          <span className="text-accent">LAUNCHER</span>
+    <nav aria-label={t('nav.main')} className="dbl-sidebar flex shrink-0 gap-1 border-border bg-panel">
+      <div className="dbl-brand">
+        <img src={logo} alt="" />
+        <span className="dbl-px">
+          Dark<span className="text-accent">Bot</span>
+          <span className="block text-text-muted">Launcher</span>
         </span>
       </div>
       <ul className="dbl-sidebar__list flex gap-1">
@@ -26,18 +35,17 @@ export function Sidebar() {
             <button
               type="button"
               onClick={() => go(p)}
-              aria-current={page === p ? 'page' : undefined}
-              className={`dbl-nav-item flex w-full items-center gap-3 rounded-dbl px-3 py-2 text-left transition-colors ${
-                page === p ? 'bg-primary text-primary-text' : 'text-text-muted hover:bg-surface-hover hover:text-text'
-              }`}
+              aria-current={area === p ? 'page' : undefined}
+              aria-label={t(`nav.${p}` as MessageKey)}
+              title={labels ? undefined : t(`nav.${p}` as MessageKey)}
+              className="dbl-nav-item dbl-px"
             >
-              <PixelIcon name={p} />
+              <Icon name={ICONS[p]} size={16} />
               <span className="dbl-nav-item__label">{t(`nav.${p}` as MessageKey)}</span>
             </button>
           </li>
         ))}
       </ul>
-      <AccountMenu />
     </nav>
   );
 }

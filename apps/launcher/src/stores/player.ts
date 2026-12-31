@@ -1,7 +1,7 @@
 // „Spielen“ heißt spielen: Was fehlt, wird zuerst geladen. Ohne Instanz entsteht eine mit der neuesten
 // Version. Global wie der Download, damit es nach einem Seitenwechsel weitergeht.
 import { create } from 'zustand';
-import { createInstance, needsFiles, type InstanceView } from '../lib/game';
+import { createInstance, needsFiles, type InstanceView, type LaunchTarget } from '../lib/game';
 import { listVersions } from '../lib/versions';
 import { useDownloads } from './downloads';
 import { useGame } from './game';
@@ -12,8 +12,9 @@ interface PlayerState {
   pending: string | null;
   /** Why the first instance could not be created. */
   error: unknown;
-  /** Loads what is missing and starts the instance. */
-  play: (inst: Pick<InstanceView, 'id' | 'name'>) => Promise<void>;
+  /** Loads what is missing and starts the instance; `target`: directly into a world or onto a
+   * server, only this time. */
+  play: (inst: Pick<InstanceView, 'id' | 'name'>, target?: LaunchTarget) => Promise<void>;
   /** Creates an instance with the newest version and plays it. */
   playNewest: () => Promise<void>;
 }
@@ -23,7 +24,7 @@ export const usePlayer = create<PlayerState>()((set, get) => {
   return {
     pending: null,
     error: null,
-    play: async ({ id, name }) => {
+    play: async ({ id, name }, target) => {
       if (busy()) return;
       set({ pending: id, error: null });
       useGame.getState().clearError(id);
@@ -35,7 +36,7 @@ export const usePlayer = create<PlayerState>()((set, get) => {
         if (!(await useDownloads.getState().startInstance(id, name))) return;
         useDownloads.setState({ result: null });
       }
-      await useGame.getState().launch(id);
+      await useGame.getState().launch(id, target);
     },
     playNewest: async () => {
       if (busy()) return;

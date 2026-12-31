@@ -19,6 +19,15 @@ export interface InstanceView {
   /** Uses the game folder of another launcher. */
   linked?: boolean;
   running: boolean;
+  /** Unix seconds; null while it does not run. */
+  runningSince?: number | null;
+  createdAt?: number;
+  /** `builtin:<name>` or the file name of an own picture (see Picture.tsx). */
+  icon?: string | null;
+  /** It starts directly on this server. */
+  server?: string | null;
+  /** The modpack it came from. */
+  pack?: { platform: string; projectId: string; versionId: string } | null;
 }
 
 export interface InstancesView {
@@ -60,8 +69,9 @@ export async function listInstances(): Promise<InstancesView> {
   return invoke<InstancesView>('instances_list');
 }
 
-/** Mod loaders that can be chosen for a new instance (more come later). */
-export type LoaderKind = 'fabric' | 'quilt';
+/** Mod loaders that can be chosen. */
+export const LOADER_KINDS = ['fabric', 'quilt', 'forge', 'neo-forge'] as const;
+export type LoaderKind = (typeof LOADER_KINDS)[number];
 export interface NewLoader {
   kind: LoaderKind;
   version: string;
@@ -82,15 +92,33 @@ export const LOADER_NAMES: Record<string, string> = {
 };
 
 /** Loaders that start already. Instances with another one only come from an import. */
-export const STARTABLE_LOADERS = ['vanilla', 'fabric', 'quilt'];
+export const STARTABLE_LOADERS: string[] = ['vanilla', ...LOADER_KINDS];
 export const canStart = (i: { loader: string }) => STARTABLE_LOADERS.includes(i.loader);
 
-export const createInstance = (name: string, version: string, loader?: NewLoader) =>
-  invoke<InstanceView>('instance_create', { name, version, loader: loader ?? null });
-export const deleteInstance = (id: string) => invoke<void>('instance_delete', { id });
+export interface NewExtras {
+  icon?: string;
+  group?: string;
+  server?: string;
+}
+export const createInstance = (name: string, version: string, loader?: NewLoader, extras?: NewExtras) =>
+  invoke<InstanceView>('instance_create', { name, version, loader: loader ?? null, extras: extras ?? null });
+/** Into the trash. Its key brings it back. */
+export const deleteInstance = (id: string) => invoke<string>('instance_delete', { id });
+export const restoreInstance = (key: string) => invoke<InstanceView>('trash_restore', { key });
+export interface TrashEntry {
+  key: string;
+  deletedAt: number;
+  name: string;
+  minecraft: string;
+  loader: string;
+}
+export const listTrash = () => invoke<TrashEntry[]>('trash_list');
+export const purgeTrash = (key: string) => invoke<void>('trash_purge', { key });
 /** Files are missing: it is new, or its download was cancelled. */
 export const needsFiles = (id: string) => invoke<boolean>('instance_needs_files', { id });
-export const launchGame = (id: string) => invoke<void>('game_launch', { id });
+/** Where the game goes right after the start, instead of what the profile says. */
+export type LaunchTarget = { kind: 'world'; name: string } | { kind: 'server'; address: string };
+export const launchGame = (id: string, target?: LaunchTarget) => invoke<void>('game_launch', { id, target: target ?? null });
 export const stopGame = (id: string) => invoke<void>('game_stop', { id });
 export const runningGames = () => invoke<string[]>('game_running');
 /** A start from the tray or a shortcut that failed (given out once); no id: the instance is gone. */
@@ -176,4 +204,16 @@ export const LAUNCH_ERROR_CODES = [
   'DELETE_FAILED',
   'IMPORT_RUNNING',
   'IMPORT_COPY_ONLY',
+  'PICTURE_INVALID',
+  'MODRINTH_DOWN',
+  'MODRINTH_LIMITED',
+  'MODRINTH_UNKNOWN',
+  'CONTENT_NOT_FOUND',
+  'CONTENT_EXISTS',
+  'CONTENT_BAD_FILE',
+  'CONTENT_NO_VERSION',
+  'CONTENT_IO',
+  'PACK_INVALID',
+  'SKIN_INVALID',
+  'SKIN_REJECTED',
 ] as const;

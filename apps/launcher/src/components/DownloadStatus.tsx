@@ -17,7 +17,7 @@ export function DownloadStatus({ named = false }: Props) {
   const errText = useInstallErrorText();
   const name = version ?? '';
   const stop = (
-    <button type="button" onClick={cancel} className="text-sm text-text-muted underline">
+    <button type="button" onClick={cancel} className="dbl-link text-sm text-text-muted">
       {t('versions.cancel')}
     </button>
   );
@@ -29,14 +29,14 @@ export function DownloadStatus({ named = false }: Props) {
       <div className="flex flex-col gap-1" role="status">
         {counted && (
           <div
-            className="h-3 overflow-hidden rounded bg-surface-hover"
+            className="dbl-bar"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent(progress)}
             aria-label={t('versions.progress')}
           >
-            <div className="h-full bg-accent transition-[width]" style={{ width: `${percent(progress)}%` }} />
+            <div style={{ width: `${percent(progress)}%` }} />
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3">
@@ -44,7 +44,7 @@ export function DownloadStatus({ named = false }: Props) {
             {counted ? (
               <>
                 {named && `${name}: `}
-                {progress.phase === 'java' && `${t('versions.javaPhase')} `}
+                {progress.phase && progress.phase !== 'game' && `${t(`versions.phase.${progress.phase}`)} `}
                 {t('versions.progressText', {
                   percent: percent(progress),
                   files: progress.doneFiles,

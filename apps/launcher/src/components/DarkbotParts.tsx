@@ -6,15 +6,15 @@ import { openPage, retryKeychain, toProblem, type Problem } from '../lib/darkbot
 import { SkinHead } from './SkinHead';
 import { mmss, useCountdown } from './useCountdown';
 
-export const PRIMARY = 'rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50';
-export const SECONDARY = 'rounded-dbl border border-border px-3 py-2 text-sm text-text hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
+export const PRIMARY = 'dbl-btn';
+export const SECONDARY = 'dbl-btn dbl-btn--second';
 export const LINK = 'text-sm text-text-muted underline hover:text-text disabled:cursor-not-allowed disabled:opacity-50';
 
 /** Karte mit Überschrift; `ref` für `useRefocus`. */
 export function Card({ title, ref, children }: { title: string; ref?: Ref<HTMLElement>; children: ReactNode }) {
   return (
-    <section ref={ref} tabIndex={-1} aria-label={title} className="flex min-w-0 flex-col gap-4 rounded-dbl border border-border bg-surface p-6">
-      <h2 className="font-pixel text-lg text-text">{title}</h2>
+    <section ref={ref} tabIndex={-1} aria-label={title} className="dbl-row flex min-w-0 flex-col gap-4 p-5">
+      <h2 className="dbl-px">{title}</h2>
       {children}
     </section>
   );
@@ -142,7 +142,7 @@ export function ConfirmSignOut({ text, busy, onYes, onNo }: { text: string; busy
       <span id={id} className="w-full text-text">
         {text}
       </span>
-      <button type="button" disabled={busy} onClick={onYes} className="rounded-dbl bg-danger px-3 py-1 text-primary-text disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" disabled={busy} onClick={onYes} className="dbl-btn dbl-btn--small">
         {t(busy ? 'darkbot.signingOut' : 'darkbot.signOutYes')}
       </button>
       <button type="button" autoFocus disabled={busy} onClick={onNo} className={LINK}>

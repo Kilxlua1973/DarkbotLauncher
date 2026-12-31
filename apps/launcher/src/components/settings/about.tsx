@@ -40,7 +40,7 @@ export function LicensesSection() {
             role="region"
             aria-label={t('settings.licenses')}
             tabIndex={0}
-            className="dbl-scroll mt-4 max-h-96 overflow-y-auto border border-border bg-bg p-4 text-xs break-words whitespace-pre-wrap text-text-muted"
+            className="dbl-scroll relative mt-4 max-h-96 overflow-y-auto border border-border bg-bg p-4 text-xs break-words whitespace-pre-wrap text-text-muted"
           >
             {text.data}
           </pre>

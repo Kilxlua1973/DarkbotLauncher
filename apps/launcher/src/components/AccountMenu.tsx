@@ -1,13 +1,15 @@
-// Account menu at the bottom of the sidebar: active account, switching, adding, removing,
+// Account menu in the header: active account with its head, switching, adding, removing,
 // "sign in again" for expired accounts. Login itself happens in the LoginDialog.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { activeAccount, isCommandError, listAccounts, removeAccount, setActiveAccount, type AccountSummary } from '../lib/accounts';
 import { retryKeychain } from '../lib/darkbot';
 import { useAuth } from '../stores/auth';
+import { Icon } from './Icon';
 import { useAuthErrorText } from './LoginDialog';
 import { SkinHead } from './SkinHead';
+import { useDismiss } from './ui';
 
 export const ACCOUNTS_KEY = ['accounts'] as const;
 
@@ -17,6 +19,8 @@ export function AccountMenu() {
   const qc = useQueryClient();
   const auth = useAuth();
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(box, open, () => setOpen(false));
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const accounts = useQuery({ queryKey: ACCOUNTS_KEY, queryFn: listAccounts });
@@ -44,33 +48,26 @@ export function AccountMenu() {
   const listError = accounts.error ? (isCommandError(accounts.error) ? accounts.error.code : 'UNKNOWN_ERROR') : null;
 
   return (
-    <div className="dbl-account mt-auto flex flex-col gap-2 border-t border-border pt-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex min-h-12 items-center gap-3 rounded-dbl px-2 py-2 text-left hover:bg-surface-hover"
-      >
-        {/* fixed height: no layout jump while accounts load */}
+    <div ref={box} className="relative">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="dbl-box max-w-60 cursor-pointer pr-3 pl-1.5 font-semibold hover:bg-surface-hover">
         {active ? (
           <>
-            <SkinHead skinUrl={active.skinUrl} name={active.name} />
-            <span className="min-w-0 flex-1 truncate text-text">{active.name}</span>
-            {active.status === 'needs_login' && <span className="text-xs text-warning">!</span>}
+            <SkinHead skinUrl={active.skinUrl} name={active.name} size={30} />
+            <span className="hidden min-w-0 flex-1 truncate @[52rem]/main:inline">{active.name}</span>
+            {(active.status === 'needs_login' || listError) && <Icon name="warn" size={14} className="text-warning" />}
           </>
         ) : (
-          <span className="text-text-muted">{t('account.none')}</span>
+          <span className="flex items-center gap-2 pl-1.5 whitespace-nowrap">
+            <Icon name="person" size={16} className="text-text-muted" />
+            {t('account.none')}
+          </span>
         )}
         <span className="sr-only">{t('account.menu')}</span>
+        <Icon name="down" size={12} className="text-text-muted" />
       </button>
-      {listError && !open && (
-        <p role="alert" className="px-2 text-xs text-danger">
-          {errText(listError)}
-        </p>
-      )}
 
       {open && (
-        <div role="region" aria-label={t('account.menu')} className="flex flex-col gap-2 rounded-dbl border border-border bg-bg p-2">
+        <div role="region" aria-label={t('account.menu')} className="dbl-popup top-full right-0 mt-1 flex w-80 flex-col gap-3 p-3">
           {view && !view.persistent && (
             <p className="text-xs text-warning">
               {t('account.notPersistent')}{' '}
@@ -148,7 +145,7 @@ export function AccountMenu() {
                 type="button"
                 disabled={!view || auth.starting}
                 onClick={() => void auth.startBrowser()}
-                className="rounded-dbl bg-primary px-3 py-2 text-sm text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                className="dbl-btn"
               >
                 {list.length === 0 ? t('account.signIn') : t('account.add')}
               </button>

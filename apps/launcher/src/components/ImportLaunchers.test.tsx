@@ -54,6 +54,7 @@ beforeEach(() => {
       found('Survival'),
       found('Schon da'),
       found('Technik', { launcher: 'curseforge', loader: 'forge', hints: ['gameModified'] }),
+      found('Alt', { launcher: 'curseforge', loader: 'liteloader' }),
     ],
     problems: [{ launcher: 'modrinth', name: '', why: 'openOnce' }],
   });
@@ -67,7 +68,8 @@ describe('ImportLaunchers', () => {
     expect(within(prism).getAllByRole('checkbox')).toHaveLength(2);
     expect(within(prism).getByRole('checkbox', { name: /Schon da/ })).toHaveAccessibleName(/schon da/);
     expect(screen.getByRole('checkbox', { name: /Technik/ })).toHaveAccessibleName(/1\.21 · Forge · Änderungen am Spiel selbst/);
-    expect(screen.getByText(/Forge, NeoForge und anderen .* erst nach einem späteren Update/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Alt/ })).toHaveAccessibleName(/1\.21 · LiteLoader/);
+    expect(screen.getByText(/Bei manchen kennt der Launcher den Mod-Loader nicht/)).toBeInTheDocument();
     expect(screen.getByText(/^Modrinth App: Nicht alles ist lesbar/)).toBeInTheDocument();
 
     // Nothing is chosen at first; "all" leaves out what is there already.
@@ -75,12 +77,13 @@ describe('ImportLaunchers', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Alle auswählen' }));
     expect(screen.getByRole('checkbox', { name: /Schon da/ })).not.toBeChecked();
     await userEvent.click(screen.getByRole('checkbox', { name: /Technik/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Alt/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /Schon da/ }));
     expect(screen.getByRole('radio', { name: /^Kopieren/ })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Importieren (2)' }));
     expect(api.runImport).toHaveBeenCalledWith(['Survival-id', 'Schon da-id'], false);
     // The button is gone; the keyboard goes on right here, not at the top of the page.
-    const panel = screen.getByRole('region', { name: 'Aus einem anderen Launcher holen' });
+    const panel = screen.getByRole('region', { name: 'Aus einem anderen Launcher' });
     expect(panel).toHaveFocus();
 
     // The command is answered; it is only over with the event.
@@ -129,14 +132,14 @@ describe('ImportLaunchers', () => {
       () => new Promise((yes, no) => ends.push((ok) => (ok ? yes({}) : no({ code: 'LOADER_NOT_AVAILABLE', message: 'x' })))),
     );
     const load = () => screen.queryByRole('button', { name: 'Spieldateien jetzt laden' });
-    useImporter.setState({ result: result({ imported: [taken('Technik', 'forge')] }) });
+    useImporter.setState({ result: result({ imported: [taken('Technik', 'liteloader')] }) });
     renderIt();
-    expect(load()).toBeNull(); // Forge does not start yet, so nothing is missing for it.
-    act(() => useImporter.setState({ result: result({ imported: [taken('A', 'fabric'), taken('Technik', 'forge'), taken('B')] }) }));
+    expect(load()).toBeNull(); // The launcher cannot start this one, so nothing is missing for it.
+    act(() => useImporter.setState({ result: result({ imported: [taken('A', 'fabric'), taken('Technik', 'liteloader'), taken('B')] }) }));
 
     await userEvent.click(load()!);
     expect(versions.installInstance.mock.calls).toEqual([['neu-A']]);
-    expect(screen.getByText(/^Spieldateien werden geladen: A\./)).toBeInTheDocument();
+    expect(screen.getByText('Spieldateien werden geladen: A …')).toBeInTheDocument();
     // One that fails does not stop the rest, but it is told at the end.
     await act(async () => ends[0]!(false));
     expect(versions.installInstance.mock.calls).toEqual([['neu-A'], ['neu-B']]);
@@ -214,7 +217,7 @@ describe('ImportLaunchers', () => {
     expect(api.scanImports).toHaveBeenCalledTimes(1);
     dialog.open.mockResolvedValue('/usb/MultiMC');
     await userEvent.click(screen.getByRole('button', { name: 'Ordner auswählen …' }));
-    expect(await screen.findByText(/In diesem Ordner sind keine Instanzen/)).toBeInTheDocument();
+    expect(await screen.findByText(/In diesem Ordner ist nichts, was der Launcher kennt/)).toBeInTheDocument();
     expect(api.scanImports).toHaveBeenLastCalledWith('/usb/MultiMC');
     expect(screen.getByText('Gesucht in: /usb/MultiMC')).toBeInTheDocument();
     // The same folder again: searched again, not taken from memory.

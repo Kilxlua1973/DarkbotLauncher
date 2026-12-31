@@ -16,6 +16,7 @@ export async function startSettingsSync(): Promise<void> {
       language: now.language,
       theme: now.themeId,
       accentColor: now.accentColor,
+      appearance: now.appearance,
       accessibility: { highContrast: now.highContrast, reducedMotion: now.reducedMotion, fontScale: now.fontScale },
     }).catch(() => undefined);
   try {
@@ -31,6 +32,7 @@ export async function startSettingsSync(): Promise<void> {
       st.setHighContrast(s.accessibility.highContrast);
       st.setReducedMotion(s.accessibility.reducedMotion);
       st.setFontScale(s.accessibility.fontScale);
+      st.setAppearance(s.appearance);
     }
   } catch {
     // Not reachable: the browser values stay.
@@ -42,7 +44,8 @@ export async function startSettingsSync(): Promise<void> {
       now.accentColor === before.accentColor &&
       now.highContrast === before.highContrast &&
       now.reducedMotion === before.reducedMotion &&
-      now.fontScale === before.fontScale
+      now.fontScale === before.fontScale &&
+      now.appearance === before.appearance
     )
       return;
     void push(now);

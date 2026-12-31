@@ -1,5 +1,5 @@
 // Nachgestelltes Rust für das DarkBot-Konto: eine Antwort je Befehl und ein Protokoll aller Aufrufe.
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { cleanup } from '@testing-library/react';
 import type { AccountState, LoginStep, LoginUpdate, Overview, Part, Problem, Profile } from '../lib/darkbot';
 
@@ -9,6 +9,8 @@ export type Answers = Record<string, unknown>;
 /** Beantwortet Befehle aus `answers` (auch später noch änderbar); alles andere ist ein Fehler. */
 export function mockRust(answers: Answers) {
   const calls: { cmd: string; args: unknown }[] = [];
+  // Auch das Ziehen von Dateien ins Fenster fragt, welches Fenster das ist.
+  mockWindows('main');
   mockIPC(
     (cmd, args) => {
       calls.push({ cmd, args });

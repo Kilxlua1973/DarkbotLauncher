@@ -81,15 +81,15 @@ export function FirstRun() {
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center p-4" role="dialog" aria-labelledby={titleId}>
-      <div className="pointer-events-auto flex w-full max-w-lg flex-col gap-3 rounded-dbl border border-border bg-surface p-5 shadow-xl">
+      <div className="pointer-events-auto flex w-full max-w-lg flex-col gap-3 border border-border bg-panel p-5 shadow-xl">
         <p className="text-xs text-text-muted">{t('tutorial.step', { n: step + 1, total: steps.length })}</p>
-        <h2 id={titleId} className="font-pixel text-lg text-text">
+        <h2 id={titleId} className="dbl-px">
           {s.title}
         </h2>
         <p className="text-sm text-text">{s.text}</p>
         <div className="flex flex-wrap items-center gap-3">
           {s.action && (
-            <button type="button" onClick={s.action.run} className="rounded-dbl border border-border px-3 py-1 text-sm text-text">
+            <button type="button" onClick={s.action.run} className="dbl-btn dbl-btn--second dbl-btn--small">
               {s.action.label}
             </button>
           )}
@@ -105,7 +105,7 @@ export function FirstRun() {
           <button
             type="button"
             onClick={() => (last ? finish() : setStep(step + 1))}
-            className="rounded-dbl bg-primary px-4 py-1.5 text-sm text-primary-text hover:bg-primary-hover"
+            className="dbl-btn"
           >
             {last ? t('tutorial.finish') : t('tutorial.next')}
           </button>

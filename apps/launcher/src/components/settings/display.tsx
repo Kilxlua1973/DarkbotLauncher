@@ -1,12 +1,16 @@
 // Abschnitte, die das Aussehen betreffen: Sprache, Akzentfarbe, Theme, Barrierefreiheit.
+import { open as pickFile } from '@tauri-apps/plugin-dialog';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../i18n';
-import { useSettings, type Language } from '../../stores/settings';
+import { setBackground } from '../../lib/settings';
+import { isTauri } from '../../lib/tauri';
+import { EFFECTS, FONTS, useSettings, type Effect, type FontChoice, type Language } from '../../stores/settings';
 import { ACCENT_PRESETS, contrast, withAccent } from '../../theme/accent';
 import { BUILTIN_THEMES, THEME_ORDER, resolveTheme } from '../../theme/themes';
 import { useSystemDark } from '../../theme/useSystemDark';
+import { useProfileActions } from '../profiles/useProfiles';
 import { ColorPicker } from './ColorPicker';
-import { Row, Section, Select, SwitchRow } from './parts';
+import { PanelButton, Row, Section, Select, SwitchRow } from './parts';
 import { Flag, SettingsIcon } from './SettingsIcon';
 
 export function LanguageSection() {
@@ -131,6 +135,75 @@ export function ThemeSection() {
           </button>
         </p>
       )}
+    </Section>
+  );
+}
+
+/** Schrift, eigenes Bild und Bewegung. */
+export function LookSection() {
+  const t = useT();
+  const id = useId();
+  const { run } = useProfileActions();
+  const { appearance: look, setAppearance } = useSettings();
+  const [own, setOwn] = useState(look.ownFont);
+  useEffect(() => setOwn(look.ownFont), [look.ownFont]);
+  const pickBackground = () =>
+    run(async () => {
+      const path = await pickFile({ filters: [{ name: t('settings.pictures'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
+      if (path) setAppearance({ background: await setBackground(path) });
+    });
+  return (
+    <Section id="look">
+      <Row label={t('settings.font')} hint={t('settings.fontHint')} hintId={`${id}-font-hint`} htmlFor={`${id}-font`}>
+        <Select id={`${id}-font`} aria-describedby={`${id}-font-hint`} value={look.font} onChange={(e) => setAppearance({ font: e.target.value as FontChoice })}>
+          {FONTS.map((f) => (
+            <option key={f} value={f}>
+              {t(`settings.font.${f}`)}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      {look.font === 'own' && (
+        <Row label={t('settings.ownFont')} hint={t('settings.ownFontHint')} hintId={`${id}-own-hint`} htmlFor={`${id}-own`}>
+          <input
+            id={`${id}-own`}
+            value={own}
+            maxLength={64}
+            spellCheck={false}
+            autoComplete="off"
+            aria-describedby={`${id}-own-hint`}
+            onChange={(e) => setOwn(e.target.value)}
+            onBlur={() => setAppearance({ ownFont: own })}
+            onKeyDown={(e) => e.key === 'Enter' && setAppearance({ ownFont: own })}
+            className="dbl-input max-w-64"
+          />
+        </Row>
+      )}
+      <Row label={t('settings.background')} hint={t(look.background ? 'settings.backgroundOwn' : 'settings.backgroundHint')}>
+        {isTauri() && (
+          <span className="flex flex-wrap gap-2">
+            {look.background && (
+              <PanelButton icon={<SettingsIcon name="close" size={12} />} onClick={() => setAppearance({ background: '' })}>
+                {t('settings.backgroundReset')}
+              </PanelButton>
+            )}
+            <PanelButton icon={<SettingsIcon name="folder" size={12} />} onClick={() => void pickBackground()}>
+              {t('settings.backgroundPick')}
+            </PanelButton>
+          </span>
+        )}
+      </Row>
+      <Row label={t('settings.effect')} hint={t('settings.effectHint')} hintId={`${id}-effect-hint`} htmlFor={`${id}-effect`}>
+        <Select id={`${id}-effect`} aria-describedby={`${id}-effect-hint`} value={look.effect} onChange={(e) => setAppearance({ effect: e.target.value as Effect })}>
+          {EFFECTS.map((e) => (
+            <option key={e} value={e}>
+              {t(`settings.effect.${e}`)}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      <SwitchRow label={t('settings.figureMoves')} hint={t('settings.figureMovesHint')} checked={look.figureMoves} onChange={(figureMoves) => setAppearance({ figureMoves })} />
+      <SwitchRow label={t('settings.sidebarLabels')} hint={t('settings.sidebarLabelsHint')} checked={look.sidebarLabels} onChange={(sidebarLabels) => setAppearance({ sidebarLabels })} />
     </Section>
   );
 }

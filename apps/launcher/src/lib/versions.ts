@@ -1,6 +1,7 @@
 // Minecraft-Versionen und Downloads über das Rust-Backend.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { LoaderKind } from './game';
 import type { JavaView } from './java';
 import { isTauri } from './tauri';
 
@@ -18,8 +19,9 @@ export interface VersionsView {
 }
 
 export interface DownloadProgress {
-  /** `game` = Minecraft files, `java` = the Java runtime afterwards */
-  phase?: 'game' | 'java';
+  /** `game` = Minecraft files, `java` = the Java runtime afterwards, `loader` = Forge or NeoForge
+   * builds its files on this computer, `mods` = mods and packs */
+  phase?: 'game' | 'java' | 'loader' | 'mods';
   totalFiles: number;
   doneFiles: number;
   failedFiles: number;
@@ -65,7 +67,7 @@ export function defaultLoaderVersion(list: LoaderVersion[]): string {
 }
 
 /** Loader versions for a Minecraft version, newest first. */
-export const listLoaderVersions = (kind: 'fabric' | 'quilt', minecraft: string) =>
+export const listLoaderVersions = (kind: LoaderKind, minecraft: string) =>
   invoke<LoaderVersion[]>('loader_versions', { kind, minecraft });
 export const cancelInstall = () => invoke<void>('version_install_cancel');
 

@@ -19,14 +19,14 @@ function Progress({ progress }: { progress: ImportProgress | null }) {
   return (
     <div className="flex flex-col gap-1">
       <div
-        className="h-3 overflow-hidden rounded bg-surface-hover"
+        className="dbl-bar"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
         aria-label={t('import.progress')}
       >
-        <div className="h-full bg-accent transition-[width]" style={{ width: `${percent}%` }} />
+        <div style={{ width: `${percent}%` }} />
       </div>
       {/* Read aloud only when the next instance begins, not with every number. */}
       <p role="status" className="text-xs text-text-muted">
@@ -44,7 +44,7 @@ function Progress({ progress }: { progress: ImportProgress | null }) {
       {!cancelling && (
         <p className="text-xs text-text-muted">
           {t('import.keepOpen')}{' '}
-          <button type="button" onClick={cancel} className="underline">
+          <button type="button" onClick={cancel} className="dbl-link">
             {t('versions.cancel')}
           </button>
         </p>
@@ -104,7 +104,7 @@ function LoadFiles({ imported }: { imported: ImportResult['imported'] }) {
               // Another import may have finished meanwhile: this says nothing about its files.
               void dl.startInstances(startable).then((filesReady) => useImporter.setState((s) => (s.result?.imported === imported ? { filesReady } : s)))
             }
-            className="underline"
+            className="dbl-link"
           >
             {t('import.loadFiles')}
           </button>
@@ -172,8 +172,8 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
   };
 
   return (
-    <section ref={panel} tabIndex={-1} className="flex flex-col gap-3 rounded-dbl border border-border bg-bg p-4" aria-label={t('import.title')}>
-      <h3 className="font-semibold text-text">{t('import.title')}</h3>
+    <section ref={panel} tabIndex={-1} className="flex flex-col gap-3 outline-none" aria-label={t('import.title')}>
+      <h3 className="dbl-px">{t('import.title')}</h3>
       <p className="text-sm text-text-muted">{t('import.intro')}</p>
       {imp.running ? (
         <Progress progress={imp.progress} />
@@ -247,7 +247,7 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
                     void imp.start(picked.map((f) => f.id), link);
                     setChosen(new Set());
                   }}
-                  className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="dbl-btn"
                 >
                   {t('import.start', { count: picked.length })}
                 </button>
@@ -255,16 +255,16 @@ export function ImportLaunchers({ instances }: { instances: InstanceView[] }) {
                   type="button"
                   disabled={picked.length === 0 && all.length === 0}
                   onClick={() => setChosen(new Set(picked.length > 0 ? [] : all.map((f) => f.id)))}
-                  className="text-sm text-text-muted underline disabled:cursor-not-allowed disabled:opacity-50"
+                  className="dbl-link text-sm text-text-muted disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {t(picked.length > 0 ? 'import.none' : 'import.all')}
                 </button>
               </>
             )}
-            <button type="button" onClick={() => void pick()} className="text-sm text-text-muted underline">
+            <button type="button" onClick={() => void pick()} className="dbl-link text-sm text-text-muted">
               {t('import.pick')}
             </button>
-            <button type="button" disabled={scan.isFetching} onClick={() => search(null)} className="text-sm text-text-muted underline">
+            <button type="button" disabled={scan.isFetching} onClick={() => search(null)} className="dbl-link text-sm text-text-muted">
               {t('import.again')}
             </button>
           </div>

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { emit } from '@tauri-apps/api/event';
-import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -30,7 +30,7 @@ describe('App', () => {
 
   it('zeigt zuerst den Ladebildschirm', () => {
     renderApp(900);
-    expect(screen.getByRole('status')).toHaveTextContent('DARKBOT LAUNCHER');
+    expect(screen.getAllByRole('status').map((s) => s.textContent)).toContainEqual(expect.stringContaining('DARKBOT LAUNCHER'));
   });
 
   it('startet auf der Startseite mit Darkbot-Theme', () => {
@@ -72,7 +72,8 @@ describe('in the desktop app', () => {
     localStorage.setItem(TUTORIAL_KEY, '1');
     useNav.setState({ page: 'home' });
     useSettings.setState({ language: 'de' });
-    useGame.setState({ slots: {}, selected: null, reveal: null, problem: null });
+    useGame.setState({ slots: {}, reveal: null, problem: null });
+    mockWindows('main');
     mockIPC(
       (cmd) => {
         if (cmd === 'game_failed_start') {
@@ -85,6 +86,10 @@ describe('in the desktop app', () => {
           instances_list: { instances: [survival], broken: 0 },
           accounts_list: { persistent: true, desktop: true, accounts: [] },
           darkbot_state: SIGNED_OUT,
+          content_list: { items: [], missing: [], unknown: 0, shaderModMissing: false },
+          worlds_list: [],
+          shots_list: [],
+          logs_list: [],
         };
         if (cmd in answers) return answers[cmd];
         throw new Error(`not part of this test: ${cmd}`);
@@ -121,15 +126,25 @@ describe('in the desktop app', () => {
     expect(scrolledTo).toHaveLength(2);
     // Once per failed start, not whenever the page is opened.
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Instanzen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Profile' }));
     expect(await screen.findByText(/^Der verknüpfte Ordner ist nicht da\./)).toBeInTheDocument();
     expect(scrolledTo).toHaveLength(2);
   });
 
-  it('a shortcut to an instance that was deleted says so', async () => {
+  it('a failed start stays on the page of its profile if that is open', async () => {
+    renderApp();
+    await screen.findByRole('option', { name: 'Survival · 1.21' });
+    act(() => useNav.getState().go('profile', { profile: 'a', tab: 'worlds' }));
+    failed = { instanceId: 'a', error: { code: 'INSTANCE_LINK_MISSING', message: 'x' } };
+    await act(() => emit('game-start-failed'));
+    expect(await screen.findByText(/^Der verknüpfte Ordner ist nicht da\./)).toBeInTheDocument();
+    expect(useNav.getState()).toMatchObject({ page: 'profile', profile: 'a', tab: 'worlds' });
+  });
+
+  it('a shortcut to a profile that was deleted says so', async () => {
     failed = { instanceId: null, error: { code: 'INSTANCE_NOT_FOUND', message: 'x' } };
     renderApp();
-    expect(await screen.findByText('Diese Instanz gibt es nicht mehr.')).toBeInTheDocument();
+    expect(await screen.findByText('Dieses Profil gibt es nicht mehr.')).toBeInTheDocument();
     expect(useNav.getState().page).toBe('instances');
   });
 
@@ -141,8 +156,10 @@ describe('in the desktop app', () => {
     await act(() => emit('game-exited', { ...ended, code: 0 }));
     expect(useNav.getState().page).toBe('settings');
     await act(() => emit('game-exited', { ...ended, code: 1, findings: [{ code: 'OUT_OF_MEMORY', detail: null }] }));
-    expect(useNav.getState().page).toBe('instances');
-    expect(await screen.findByRole('region', { name: 'Spiel-Log' })).toHaveTextContent('Das Spiel ist abgestürzt');
+    expect(useNav.getState()).toMatchObject({ page: 'profile', profile: 'a', tab: 'logs' });
+    const log = await screen.findByRole('region', { name: 'Protokoll' });
+    expect(log).toHaveTextContent('Das Spiel ist abgestürzt');
+    expect(within(log).getByText(/^Zu wenig Arbeitsspeicher/)).toBeInTheDocument();
   });
 
   it('stays on the first page if nothing failed', async () => {

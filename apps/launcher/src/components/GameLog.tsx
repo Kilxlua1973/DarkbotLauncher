@@ -1,11 +1,19 @@
-// Live log of the selected instance: filter, search, follows the end. After a crash: cause
-// and fix. Upload to mclo.gs only after the user confirmed (the log becomes public).
-import { useMutation } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+// Protokoll eines Profils: das laufende Spiel live, mit Filter und Suche, und es folgt dem Ende. Nach
+// einem Absturz stehen darunter Ursache und Abhilfe. Zu mclo.gs geht es erst nach einem Ja, denn dort
+// ist es öffentlich.
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT, type MessageKey } from '../i18n';
+import { listLogs, logsKey, readLog, type LogFile } from '../lib/content';
 import { openLogPage, uploadLog, type LogLine } from '../lib/game';
+import { formatBytes } from '../lib/profiles';
 import { findingsOf, useGame } from '../stores/game';
+import { useSettings } from '../stores/settings';
+import { CopyButton } from './CopyButton';
 import { useGameErrorText } from './gameText';
+import { Icon } from './Icon';
+import { Alert, Pick, SearchField, Waiting } from './ui';
+import { useWhen } from './useWhen';
 
 type Level = 'all' | 'warn' | 'error';
 
@@ -16,27 +24,18 @@ export function levelOf(l: LogLine): 'info' | 'warn' | 'error' {
   return 'info';
 }
 
-/** Lines drawn at most (the file has all). */
+/** So viele Zeilen werden höchstens gezeichnet (die Datei hat alle). */
 const SHOWN = 2000;
+const COLOR = { error: 'text-danger', warn: 'text-warning' } as const;
 
-export function GameLog() {
+function LogText({ lines: all, empty }: { lines: LogLine[]; empty: string }) {
   const t = useT();
-  const searchId = useId();
-  const filterId = useId();
-  const game = useGame();
-  const id = game.selected;
-  const slot = id ? game.slots[id] : undefined;
   const [level, setLevel] = useState<Level>('all');
   const [query, setQuery] = useState('');
-  const [confirmUpload, setConfirmUpload] = useState(false);
-  const errText = useGameErrorText();
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const upload = useMutation({ mutationFn: ({ instance, log }: { instance: string; log: string }) => uploadLog(instance, log) });
-
   const lines = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = slot?.lines ?? [];
     const filtered = all.filter((l) => {
       const lv = levelOf(l);
       if (level === 'error' && lv !== 'error') return false;
@@ -44,129 +43,168 @@ export function GameLog() {
       return !q || l.text.toLowerCase().includes(q);
     });
     return filtered.slice(-SHOWN);
-  }, [slot?.lines, level, query]);
-
-  // Another instance or a new run: the earlier upload no longer applies.
-  const exitKey = slot?.exit;
-  useEffect(() => {
-    upload.reset();
-    setConfirmUpload(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, exitKey]);
-
+  }, [all, level, query]);
   useEffect(() => {
     const el = box.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [lines]);
-
-  if (!id) return null;
-  const findings = findingsOf(slot);
-  const exit = slot?.exit;
-
   return (
-    <section className="flex max-w-5xl flex-col gap-3 rounded-dbl border border-border bg-surface p-6" aria-label={t('log.title')}>
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-pixel flex-1 text-lg text-text">{t('log.title')}</h2>
-        <label htmlFor={filterId} className="sr-only">
-          {t('log.filter')}
-        </label>
-        <select id={filterId} value={level} onChange={(e) => setLevel(e.target.value as Level)} className="rounded-dbl border border-border bg-bg px-2 py-1 text-sm text-text">
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField label={t('log.search')} value={query} onChange={setQuery} className="dbl-field--small min-w-40 flex-1" />
+        <Pick label={t('log.filter')} value={level} onChange={(e) => setLevel(e.target.value as Level)}>
           <option value="all">{t('log.all')}</option>
           <option value="warn">{t('log.warnings')}</option>
           <option value="error">{t('log.errors')}</option>
-        </select>
-        <label htmlFor={searchId} className="sr-only">
-          {t('log.search')}
-        </label>
-        <input
-          id={searchId}
-          type="search"
-          value={query}
-          placeholder={t('log.search')}
-          onChange={(e) => setQuery(e.target.value)}
-          className="w-48 rounded-dbl border border-border bg-bg px-2 py-1 text-sm text-text"
-        />
+        </Pick>
+        <CopyButton small text={() => lines.map((l) => l.text).join('\n')} label={t('log.copy')} />
       </div>
-
-      {slot?.offline && slot.status === 'running' && <p className="text-sm text-text-muted">{t('log.offline')}</p>}
-
       <div
         ref={box}
         role="log"
         aria-label={t('log.title')}
+        tabIndex={0}
         onScroll={(e) => {
           const el = e.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
-        className="h-80 overflow-auto rounded-dbl bg-bg p-3 font-mono text-xs leading-relaxed"
+        className="dbl-row dbl-scroll relative min-h-64 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed"
       >
         {lines.length === 0 ? (
-          <p className="text-text-muted">{t('log.empty')}</p>
+          <p className="text-text-muted">{empty}</p>
         ) : (
           lines.map((l, i) => {
             const lv = levelOf(l);
-            const color = lv === 'error' ? 'text-danger' : lv === 'warn' ? 'text-accent' : l.stream === 'launcher' ? 'text-primary' : 'text-text';
             return (
-              <div key={i} className={`whitespace-pre-wrap break-all ${color}`}>
+              <div key={i} className={`break-all whitespace-pre-wrap ${lv === 'info' ? (l.stream === 'launcher' ? 'text-accent' : 'text-text') : COLOR[lv]}`}>
                 {l.text}
               </div>
             );
           })
         )}
       </div>
+    </>
+  );
+}
 
+/** Hochladen, erst nach einem Ja. `log`: der Dateiname. */
+function Upload({ id, log }: { id: string; log: string }) {
+  const t = useT();
+  const errText = useGameErrorText();
+  const [asking, setAsking] = useState(false);
+  const upload = useMutation({ mutationFn: () => uploadLog(id, log) });
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      {upload.data ? (
+        <>
+          <span>{t('log.uploaded')}</span>
+          <code className="dbl-row px-2 py-1 select-all">{upload.data}</code>
+          <button type="button" onClick={() => void openLogPage(upload.data)} className="dbl-link">
+            {t('log.open')}
+          </button>
+        </>
+      ) : asking ? (
+        <>
+          <span className="min-w-56 flex-1">{t('log.uploadConfirm')}</span>
+          <button type="button" onClick={() => setAsking(false)} className="dbl-btn dbl-btn--second dbl-btn--small">
+            {t('versions.cancel')}
+          </button>
+          <button type="button" disabled={upload.isPending} onClick={() => upload.mutate()} className="dbl-btn dbl-btn--small">
+            {t('log.uploadYes')}
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={() => setAsking(true)} className="dbl-link text-text-muted">
+          {t('log.upload')}
+        </button>
+      )}
+      {upload.error != null && (
+        <div className="w-full">
+          <Alert>{errText(upload.error)}</Alert>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Das laufende oder zuletzt beendete Spiel dieses Launcher-Laufs. */
+export function GameLog({ id }: { id: string }) {
+  const t = useT();
+  const errText = useGameErrorText();
+  const slot = useGame((s) => s.slots[id]);
+  const exit = slot?.exit;
+  return (
+    <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label={t('log.title')}>
       {exit && !exit.stoppedByUser && (exit.code !== 0 || exit.error) && (
-        <div role="alert" className="flex flex-col gap-2 rounded-dbl border border-danger p-4">
-          <h3 className="font-semibold text-danger">{exit.error ? t('home.startFailed') : t('crash.title')}</h3>
-          {exit.error && <p className="text-sm text-text">{errText(exit.error)}</p>}
-          {findings.map((f) => (
+        <div role="alert" className="flex flex-col gap-2 border border-danger p-4">
+          <h3 className="dbl-px text-danger">{exit.error ? t('home.startFailed') : t('crash.title')}</h3>
+          {exit.error && <p className="text-sm">{errText(exit.error)}</p>}
+          {findingsOf(slot).map((f) => (
             <div key={f.code} className="text-sm">
-              <p className="text-text">{t(`crash.${f.code}.cause` as MessageKey, { detail: f.detail ?? '' })}</p>
+              <p>{t(`crash.${f.code}.cause` as MessageKey, { detail: f.detail ?? '' })}</p>
               <p className="text-text-muted">{t(`crash.${f.code}.fix` as MessageKey, { detail: f.detail ?? '' })}</p>
             </div>
           ))}
         </div>
       )}
-
-      {exit?.log && slot?.status === 'idle' && (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          {!confirmUpload && !upload.data && (
-            <button type="button" onClick={() => setConfirmUpload(true)} className="text-text-muted underline">
-              {t('log.upload')}
-            </button>
-          )}
-          {confirmUpload && !upload.data && (
-            <>
-              <span className="text-text">{t('log.uploadConfirm')}</span>
-              <button
-                type="button"
-                disabled={upload.isPending}
-                onClick={() => exit.log && upload.mutate({ instance: id, log: exit.log })}
-                className="rounded-dbl bg-primary px-3 py-1 text-primary-text disabled:opacity-50"
-              >
-                {t('log.uploadYes')}
-              </button>
-              <button type="button" onClick={() => setConfirmUpload(false)} className="text-text-muted underline">
-                {t('versions.cancel')}
-              </button>
-            </>
-          )}
-          {upload.data && (
-            <>
-              <span className="text-text">{t('log.uploaded')}</span>
-              <code className="rounded bg-bg px-2 py-1 text-text">{upload.data}</code>
-              <button type="button" onClick={() => void openLogPage(upload.data)} className="underline text-text">
-                {t('log.open')}
-              </button>
-            </>
-          )}
-          {upload.error != null && (
-            <p role="alert" className="w-full text-danger">
-              {errText(upload.error)}
-            </p>
-          )}
-        </div>
-      )}
+      {slot?.offline && slot.status === 'running' && <p className="text-sm text-text-muted">{t('log.offline')}</p>}
+      <LogText lines={slot?.lines ?? []} empty={t('log.empty')} />
+      {/* Ein neuer Lauf: Was vorher hochgeladen wurde, gilt nicht mehr. */}
+      {exit?.log && slot?.status === 'idle' && <Upload key={exit.log} id={id} log={exit.log} />}
     </section>
+  );
+}
+
+function OldLog({ id, log }: { id: string; log: LogFile }) {
+  const t = useT();
+  const errText = useGameErrorText();
+  const text = useQuery({ queryKey: ['log', id, log.kind, log.file, log.changed], queryFn: () => readLog(id, log), staleTime: Infinity, gcTime: 0 });
+  const lines = useMemo<LogLine[]>(() => (text.data ?? '').split(/\r?\n/).map((line) => ({ stream: 'out', text: line })), [text.data]);
+  return (
+    <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label={log.file}>
+      {text.isPending ? <Waiting /> : text.error ? <Alert>{errText(text.error)}</Alert> : <LogText lines={lines} empty={t('log.emptyFile')} />}
+      {log.kind === 'run' && <Upload key={log.file} id={id} log={log.file} />}
+    </section>
+  );
+}
+
+/** Reiter „Protokoll“: links die Läufe, rechts der Text. */
+export function LogsTab({ id }: { id: string }) {
+  const t = useT();
+  const when = useWhen();
+  const errText = useGameErrorText();
+  const language = useSettings((s) => s.language);
+  const slot = useGame((s) => s.slots[id]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  // Nach jedem Ende gibt es eine Datei mehr.
+  const list = useQuery({ queryKey: [...logsKey(id), slot?.exit?.log ?? null], queryFn: () => listLogs(id) });
+  const live = slot !== undefined && (slot.status !== 'idle' || slot.lines.length > 0 || slot.exit !== null);
+  // Der Lauf, der oben schon live dasteht, steht nicht noch einmal als Datei da.
+  const files = (list.data ?? []).filter((l) => !(live && l.kind === 'run' && l.file === slot?.exit?.log));
+  const key = (l: LogFile) => `${l.kind}/${l.file}`;
+  const old = files.find((l) => key(l) === chosen) ?? (live ? null : (files[0] ?? null));
+  const item = (id: string, label: string, detail: string, active: boolean, bad = false) => (
+    <li key={id}>
+      <button type="button" aria-pressed={active} onClick={() => setChosen(id)} className="dbl-group py-1.5">
+        <Icon name={bad ? 'warn' : 'page'} size={13} />
+        <span className="min-w-0">
+          <span className="block truncate">{label}</span>
+          <span className="block truncate text-xs text-text-muted">{detail}</span>
+        </span>
+      </button>
+    </li>
+  );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 pt-4 @[52rem]/main:flex-row">
+      <div className="dbl-scroll relative max-h-44 flex-none overflow-y-auto @[52rem]/main:max-h-none @[52rem]/main:w-60">
+        {list.error != null && <Alert>{errText(list.error)}</Alert>}
+        <ul>
+          {live && item('live', t(slot.status === 'idle' ? 'log.last' : 'log.now'), t(slot.status === 'running' ? 'profile.running' : 'log.thisRun'), old === null)}
+          {files.map((l) => item(key(l), when(l.changed), `${t(l.kind === 'crash' ? 'log.crashReport' : 'log.run')} · ${formatBytes(l.bytes, language)}`, l === old, l.kind === 'crash'))}
+        </ul>
+        {list.data && files.length === 0 && !live && <p className="px-2 text-sm text-text-muted">{t('log.none')}</p>}
+      </div>
+      {old ? <OldLog key={key(old)} id={id} log={old} /> : list.isPending && !live ? <Waiting /> : <GameLog id={id} />}
+    </div>
   );
 }

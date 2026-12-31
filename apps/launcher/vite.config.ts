@@ -17,7 +17,8 @@ export default defineConfig({
     // Eingebaute Themes liegen im Repo unter resources/ (gemeinsam mit Rust).
     fs: { allow: ['../..'] },
   },
-  build: { target: 'es2022', sourcemap: false },
+  // Nichts wird als data:-Adresse eingebaut: Schriften dürfen nur aus dem Programm selbst kommen (font-src).
+  build: { target: 'es2022', sourcemap: false, assetsInlineLimit: 0 },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

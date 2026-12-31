@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DarkbotAccount } from '../components/DarkbotAccount';
 import { DarkbotLogin } from '../components/DarkbotLogin';
 import { Failure, SECONDARY, Waiting } from '../components/DarkbotParts';
+import { Header } from '../components/Header';
 import { useRefocus } from '../components/useRefocus';
 import { useT } from '../i18n';
 import { darkbotState, toProblem } from '../lib/darkbot';
@@ -19,8 +20,9 @@ export function DarkBot() {
   const area = useRefocus(account !== null);
 
   return (
-    <section ref={area} tabIndex={-1} aria-label={t('nav.darkbot')} className="relative flex h-full flex-col gap-6 overflow-auto p-10">
-      <h1 className="font-pixel text-3xl text-text">{t('nav.darkbot')}</h1>
+    <>
+    <Header title={t('nav.darkbot')} />
+    <section ref={area} tabIndex={-1} aria-label={t('nav.darkbot')} className="dbl-scroll relative flex min-h-0 flex-1 flex-col gap-6 overflow-auto px-6 py-5">
       {state.isPending ? (
         <Waiting>{t('darkbot.loading')}</Waiting>
       ) : !state.data ? (
@@ -39,5 +41,6 @@ export function DarkBot() {
         <DarkbotLogin state={state.data} />
       )}
     </section>
+    </>
   );
 }

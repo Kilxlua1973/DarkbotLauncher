@@ -39,7 +39,7 @@ const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h
 
 beforeEach(() => {
   useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null, fontScale: 1 });
-  useNav.setState({ page: 'settings', previous: 'home' });
+  useNav.setState({ page: 'settings', profile: null, past: [], future: [] });
 });
 afterEach(endRust);
 
@@ -110,9 +110,9 @@ describe('Einstellungen', () => {
     await userEvent.clear(search());
     // Ein Klick auf einen Bereich beendet die Suche.
     await userEvent.type(search(), 'java');
-    await userEvent.click(within(screen.getByRole('navigation', { name: 'Bereiche' })).getByRole('button', { name: 'Java' }));
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Bereiche' })).getByRole('button', { name: 'Java und Versionen' }));
     expect(search()).toHaveValue('');
-    expect(headings()).toEqual(['Java']);
+    expect(headings()).toEqual(['Java', 'Minecraft-Versionen']);
   });
 
   it('die Suche findet jede Beschriftung, die auf der Seite steht, in beiden Sprachen', async () => {
@@ -145,13 +145,13 @@ describe('Einstellungen', () => {
     expect([...listed].sort()).toEqual(Object.keys(SECTIONS).sort());
   });
 
-  it('Schließen führt zurück zur Seite davor', async () => {
-    useNav.setState({ page: 'home', previous: 'home' });
+  it('„Zurück“ führt zur Seite davor', async () => {
+    useNav.setState({ page: 'home' });
     useNav.getState().go('instances');
     useNav.getState().go('settings');
     useNav.getState().go('settings');
     show();
-    await userEvent.click(screen.getByRole('button', { name: 'Einstellungen schließen' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Zurück' }));
     expect(useNav.getState().page).toBe('instances');
   });
 

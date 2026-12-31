@@ -1,141 +1,166 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NEWS } from '../lib/news';
-import type { InstanceView } from '../lib/game';
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
 import { useNav } from '../stores/navigation';
-import { usePlayer } from '../stores/player';
 import { useSettings } from '../stores/settings';
+import { endRust, mockRust } from '../test/darkbot';
+import { ACCOUNT, answers, profile, resetStores, show } from '../test/profiles';
 import { Home } from './Home';
 
-const inst = (name: string, loader: string): InstanceView => ({ id: name, name, minecraft: '1.21', loader, favorite: false, group: null, lastPlayedAt: null, playtimeSecs: 0, running: false });
-const api = vi.hoisted(() => ({ listInstances: vi.fn(), listAccounts: vi.fn(), play: vi.fn(), playNewest: vi.fn() }));
-vi.mock('../lib/game', async (orig) => ({ ...(await orig<typeof import('../lib/game')>()), listInstances: api.listInstances }));
-vi.mock('../lib/accounts', async (orig) => ({ ...(await orig<typeof import('../lib/accounts')>()), listAccounts: api.listAccounts }));
-
-const { open } = useAuth.getState();
+const { open: openLogin } = useAuth.getState();
 beforeEach(() => {
-  vi.clearAllMocks();
-  api.listInstances.mockResolvedValue({ instances: [inst('Mods', 'forge'), inst('Zuletzt', 'fabric'), inst('Davor', 'vanilla')], broken: 0 });
-  api.listAccounts.mockResolvedValue({ persistent: true, desktop: true, accounts: [{ id: 'a', name: 'DB_Tester', active: true, status: 'ready' }] });
-  useAuth.setState({ open });
-  useGame.setState({ slots: {}, selected: null });
-  usePlayer.setState({ pending: null, error: null, play: api.play, playNewest: api.playNewest });
-  useDownloads.setState({ running: false, version: null, instance: null, progress: null, result: null, error: null, cancelled: false });
+  resetStores();
+  useAuth.setState({ open: openLogin });
 });
+afterEach(endRust);
 
-const renderHome = () =>
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Home />
-    </QueryClientProvider>,
-  );
+const list = () => [profile('Unbekannt', { loader: 'liteloader' }), profile('Zuletzt', { loader: 'fabric', loaderVersion: '0.20.1' }), profile('Davor')];
+const NOBODY = { persistent: true, desktop: true, accounts: [] };
+const play = (name: string | RegExp = 'Spielen') => screen.getByRole('button', { name });
 
-it('"Show log" opens the log of the game that was started from the tray', async () => {
-  useGame.setState({ slots: {}, selected: 'Davor' });
-  renderHome();
+it('beginnt mit dem zuletzt gespielten Profil, das starten kann', async () => {
+  mockRust(answers(list()));
+  show(<Home />);
   await screen.findByRole('option', { name: /Zuletzt/ });
-  act(() => useGame.getState().onStatus('Zuletzt', 'running', false));
-  await userEvent.click(screen.getByRole('button', { name: 'Log anzeigen' }));
-  expect(useGame.getState().selected).toBe('Zuletzt');
-  expect(useNav.getState().page).toBe('instances');
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Zuletzt · 26.4.1', 'Davor · 26.4.1', 'Unbekannt · 26.4.1']);
+  expect(screen.getByRole('combobox')).toHaveValue('Zuletzt-id');
+  expect(screen.getByText('26.4.1 · Fabric 0.20.1')).toBeInTheDocument();
 });
 
-it('"Play" begins with the last played instance that can start', async () => {
-  renderHome();
-  await screen.findByRole('option', { name: /Zuletzt/ });
-  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Zuletzt · 1.21', 'Davor · 1.21', 'Mods · 1.21']);
-  expect(screen.getByRole('combobox')).toHaveValue('Zuletzt');
+it('zeigt die eigene Figur mit Namen, ohne Konto unsere', async () => {
+  mockRust(answers(list()));
+  const page = show(<Home />);
+  expect(await screen.findByRole('img', { name: 'Spielfigur: DB_Tester' })).toBeInTheDocument();
+  expect(screen.queryByText(/Melde dich an/)).toBeNull();
+  page.unmount();
+  mockRust(answers(list(), { accounts_list: NOBODY }));
+  show(<Home />);
+  expect(await screen.findByText('Melde dich an, um zu spielen.')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Spielfigur: DarkBot' })).toBeInTheDocument();
 });
 
-describe('"Play" on the start page', () => {
+describe('Spielen', () => {
   const progress = { totalFiles: 10, doneFiles: 4, failedFiles: 0, totalBytes: 200, doneBytes: 84 };
 
-  it('plays the newest version for somebody who has no instance yet', async () => {
-    api.listInstances.mockResolvedValue({ instances: [], broken: 0 });
-    renderHome();
-    // Nobody knows yet whether there is one.
-    expect(screen.getByRole('button', { name: 'Spielen' })).toBeDisabled();
+  it('ohne Profil die neueste Version', async () => {
+    const own: ReturnType<typeof profile>[] = [];
+    let ready: () => void = () => {};
+    let create: (p: unknown) => void = () => {};
+    const rust = mockRust(
+      answers(own, {
+        instances_list: () => new Promise((done) => (ready = () => done({ instances: own, broken: 0 }))),
+        instance_create: () => new Promise((done) => (create = done)),
+      }),
+    );
+    show(<Home />);
+    // Noch weiß niemand, ob es eins gibt.
+    await waitFor(() => expect(rust.sent('accounts_list')).not.toHaveLength(0));
+    expect(play()).toBeDisabled();
+    await act(async () => ready());
     expect(await screen.findByText(/Der Launcher lädt die neueste Minecraft-Version/)).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveDisplayValue('Neueste Version');
-    await waitFor(() => expect(screen.queryByText(/Melde dich an/)).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Spielen' }));
-    expect(api.playNewest).toHaveBeenCalled();
-    act(() => usePlayer.setState({ pending: 'new' }));
-    expect(screen.getByRole('button', { name: 'Wird vorbereitet …' })).toBeDisabled();
-    act(() => usePlayer.setState({ pending: null, error: { code: 'network', message: 'x' } }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Keine Verbindung');
+    await userEvent.click(play());
+    expect(play('Wird vorbereitet …')).toBeDisabled();
+    await waitFor(() => expect(rust.sent('instance_create')).toEqual([expect.objectContaining({ version: '26.4.1', loader: null })]));
+    await act(async () => create(profile('Minecraft 26.4.1')));
+    await waitFor(() => expect(rust.sent('game_launch')).toEqual([{ id: 'Minecraft 26.4.1-id', target: null }]));
   });
 
-  it('asks for the account first', async () => {
-    api.listAccounts.mockResolvedValue({ persistent: true, desktop: true, accounts: [] });
-    api.listInstances.mockResolvedValue({ instances: [], broken: 0 });
-    const openLogin = vi.fn();
-    useAuth.setState({ open: openLogin });
-    renderHome();
+  it('sagt, wenn das nicht ging', async () => {
+    mockRust(
+      answers([], {
+        versions_list: () => {
+          throw { code: 'network', message: 'x' };
+        },
+      }),
+    );
+    show(<Home />);
     await screen.findByText(/Der Launcher lädt die neueste/);
-    await userEvent.click(screen.getByRole('button', { name: 'Spielen' }));
-    expect(openLogin).toHaveBeenCalled();
-    expect(api.playNewest).not.toHaveBeenCalled();
+    await waitFor(() => expect(play()).toBeEnabled());
+    await userEvent.click(play());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung');
   });
 
-  it('plays the chosen instance and shows how far its files are', async () => {
-    renderHome();
+  it('fragt zuerst nach dem Konto', async () => {
+    const rust = mockRust(answers([], { accounts_list: NOBODY }));
+    const open = vi.fn();
+    useAuth.setState({ open });
+    show(<Home />);
+    await screen.findByText(/Der Launcher lädt die neueste/);
+    await userEvent.click(play());
+    expect(open).toHaveBeenCalled();
+    expect(rust.sent('instance_create')).toEqual([]);
+  });
+
+  it('startet das gewählte Profil und zeigt, wie weit seine Dateien sind', async () => {
+    let done: (r: unknown) => void = () => {};
+    const rust = mockRust(answers(list(), { instance_needs_files: true, instance_install: () => new Promise((r) => (done = r)) }));
+    show(<Home />);
     await userEvent.selectOptions(screen.getByRole('combobox'), await screen.findByRole('option', { name: /Davor/ }));
-    await waitFor(() => expect(api.listAccounts).toHaveBeenCalled());
-    await userEvent.click(screen.getByRole('button', { name: 'Spielen' }));
-    expect(api.play).toHaveBeenCalledWith({ id: 'Davor', name: 'Davor', version: '1.21' });
-    act(() => useDownloads.setState({ running: true, version: 'Davor', instance: 'Davor', progress }));
-    expect(screen.getByRole('button', { name: 'Wird geladen …' })).toBeDisabled();
+    await screen.findByRole('img', { name: 'Spielfigur: DB_Tester' });
+    await userEvent.click(play());
+    await waitFor(() => expect(rust.sent('instance_install')).toEqual([{ id: 'Davor-id' }]));
+    act(() => useDownloads.getState().setProgress(progress));
+    expect(play('Wird geladen …')).toBeDisabled();
     expect(screen.getByText(/^Davor: 42 % · 4\/10 Dateien/)).toBeInTheDocument();
-    // Another instance has to wait, and says so.
-    await userEvent.selectOptions(screen.getByRole('combobox'), 'Zuletzt');
-    expect(screen.getByRole('button', { name: 'Spielen' })).toBeDisabled();
+    // Ein anderes muss warten und sagt das auch.
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'Zuletzt-id');
+    expect(play()).toBeDisabled();
     expect(screen.getByText('Erst warten, bis der Download fertig ist.')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42');
+    await act(async () => done({}));
+    await waitFor(() => expect(rust.sent('game_launch')).toEqual([{ id: 'Davor-id', target: null }]));
   });
 
-  it('a problem with the files stands at the instance it belongs to', async () => {
-    useDownloads.setState({ version: 'Zuletzt', instance: 'Zuletzt', error: { code: 'network', message: 'x' } });
-    renderHome();
+  it('ein Problem mit den Dateien steht bei seinem Profil', async () => {
+    mockRust(answers(list()));
+    useDownloads.setState({ version: 'Zuletzt', instance: 'Zuletzt-id', error: { code: 'network', message: 'x' } });
+    show(<Home />);
     expect(await screen.findByRole('alert')).toHaveTextContent(/^Zuletzt: Keine Verbindung/);
-    await userEvent.selectOptions(screen.getByRole('combobox'), 'Davor');
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'Davor-id');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('is off while the game runs', async () => {
-    renderHome();
+  it('ist aus, solange das Spiel läuft; von dort geht es zum Protokoll', async () => {
+    mockRust(answers(list()));
+    show(<Home />);
     await screen.findByRole('option', { name: /Zuletzt/ });
-    act(() => useGame.getState().onStatus('Zuletzt', 'running', false));
-    expect(screen.getByRole('button', { name: 'Spielen' })).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Minecraft läuft.');
+    act(() => useGame.getState().onStatus('Zuletzt-id', 'running', false));
+    expect(play()).toBeDisabled();
+    const text = screen.getByText(/^Minecraft läuft\./);
+    await userEvent.click(screen.getByRole('button', { name: 'Protokoll ansehen' }));
+    expect(text).toHaveAttribute('role', 'status');
+    expect(useNav.getState()).toMatchObject({ page: 'profile', profile: 'Zuletzt-id', tab: 'logs' });
   });
 });
 
-it('says why a start did not work', async () => {
-  renderHome();
+it('sagt, warum ein Start nicht ging', async () => {
+  mockRust(answers(list()));
+  show(<Home />);
   await screen.findByRole('option', { name: /Zuletzt/ });
-  act(() => useGame.getState().showError('Zuletzt', { code: 'KEYCHAIN_UNAVAILABLE', message: 'x' }));
+  act(() => useGame.getState().showError('Zuletzt-id', { code: 'KEYCHAIN_UNAVAILABLE', message: 'x' }));
   expect(screen.getByRole('alert')).toHaveTextContent(/Start hat nicht geklappt\. Deine Anmeldung kann nicht sicher gespeichert werden/);
 });
 
-it('says "welcome back" only to somebody who already has an instance', async () => {
-  renderHome();
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Willkommen$/);
+it('„Willkommen zurück“ nur, wenn es schon ein Profil gibt', async () => {
+  mockRust(answers(list()));
+  show(<Home />);
+  expect(screen.getByRole('heading', { level: 2, name: 'Willkommen' })).toBeInTheDocument();
   expect(await screen.findByRole('heading', { name: 'Willkommen zurück' })).toBeInTheDocument();
 });
 
-it('shows what is new in this version, in German only because the changelog is', () => {
-  const { unmount } = renderHome();
+it('was neu ist, steht nur auf Deutsch da, denn nur so gibt es den CHANGELOG', () => {
+  mockRust(answers(list()));
+  const { unmount } = show(<Home />);
   expect(screen.getByRole('heading', { name: `Neu in Version ${NEWS.version}` })).toBeInTheDocument();
   expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(NEWS.points);
   unmount();
   useSettings.setState({ language: 'en' });
-  renderHome();
+  show(<Home />);
   expect(screen.queryByRole('listitem')).toBeNull();
-  useSettings.setState({ language: 'de' });
+  expect(ACCOUNT.name).toBe('DB_Tester');
 });

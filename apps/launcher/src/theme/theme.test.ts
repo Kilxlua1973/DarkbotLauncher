@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../test/repo';
+import { contrast, PIXEL_ROLES, pixelColors } from './accent';
 import { applyTheme } from './applyTheme';
 import { BUILTIN_THEMES, THEME_ORDER, resolveTheme } from './themes';
 import { COLOR_ROLES, cssVarName } from './tokens';
@@ -29,9 +30,21 @@ it('styles.css startet mit den Farben des Darkbot-Themes, damit nichts aufblitzt
   applyTheme(BUILTIN_THEMES.darkbot!, prefs, root);
   const styles = readRepoFile('apps/launcher/src/styles.css');
   const start = styles.slice(styles.indexOf(':root {'), styles.indexOf('}'));
-  const colors = [...start.matchAll(/(--dbl-[a-z-]+): (#[0-9a-f]{6});/g)];
-  expect(colors).toHaveLength(COLOR_ROLES.length + 3);
+  const colors = [...start.matchAll(/(--dbl-[a-z0-9-]+): (#[0-9a-f]{6});/g)];
+  expect(colors).toHaveLength(COLOR_ROLES.length + 3 + PIXEL_ROLES.length);
   for (const [, name, value] of colors) expect(root.style.getPropertyValue(name!).toLowerCase(), name).toBe(value);
+});
+
+it('auf den Pixel-Flächen ist die Schrift in jedem Theme lesbar', () => {
+  for (const theme of Object.values(BUILTIN_THEMES)) {
+    const p = pixelColors(theme.colors);
+    for (const area of ['btn2', 'nav', 'nav-end'] as const) expect(contrast(theme.colors.text, p[area]), `${theme.id} ${area}`).toBeGreaterThanOrEqual(4.5);
+    // Die Kanten machen den Knopf: oben heller, unten dunkler als seine Fläche.
+    expect(contrast(p['btn-light'], '#000000'), theme.id).toBeGreaterThan(contrast(theme.colors.primary, '#000000'));
+    expect(contrast(p['btn-dark'], '#000000'), theme.id).toBeLessThan(contrast(theme.colors.primary, '#000000'));
+    // Mit hohem Kontrast sind alle Kanten die Rahmenfarbe.
+    expect(new Set([pixelColors(theme.colors, true).line, pixelColors(theme.colors, true)['btn2-light']])).toEqual(new Set([theme.colors.border]));
+  }
 });
 
 describe('resolveTheme', () => {
