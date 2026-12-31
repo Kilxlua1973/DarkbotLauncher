@@ -37,6 +37,13 @@ fn app_info() -> AppInfo {
     AppInfo { name: brand::APP_NAME, id: brand::APP_ID, version: brand::VERSION, user_agent: brand::user_agent() }
 }
 
+/// An error inside the window: without this nobody could tell later why a click did nothing.
+#[tauri::command]
+fn ui_error(message: String) {
+    let line: String = message.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1500).collect();
+    log::error!("Oberfläche: {line}");
+}
+
 /// Datenordner bestimmen: neben der ausführbaren Datei, wenn dort `portable.txt` liegt
 /// (portabler Modus), sonst `~/.darkbot-launcher`.
 fn data_dirs(app: &tauri::App) -> Result<DataDirs, Box<dyn std::error::Error>> {
@@ -134,6 +141,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            ui_error,
             accounts::accounts_list,
             accounts::account_login_browser,
             accounts::account_login_device,
@@ -167,6 +175,7 @@ pub fn run() {
             java::java_probe,
             game::instances_list,
             game::instance_create,
+            game::instance_needs_files,
             game::instance_delete,
             game::game_launch,
             game::game_stop,

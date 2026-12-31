@@ -202,6 +202,20 @@ describe('LoginDialog', () => {
     expect(screen.getByText('Angemeldet als DB_Tester.')).toBeInTheDocument();
   });
 
+  it('a click beside it closes the dialog, but never a running login', async () => {
+    api.startBrowserLogin.mockResolvedValue({ attemptId: 'a1' });
+    renderUi();
+    await act(() => useAuth.getState().startBrowser());
+    const beside = screen.getByRole('presentation');
+    await userEvent.click(beside);
+    expect(useAuth.getState().attempt?.id).toBe('a1');
+    act(() => useAuth.getState().onFinished('a1', acc('DB_Tester')));
+    await userEvent.click(screen.getByText('Angemeldet als DB_Tester.'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await userEvent.click(beside);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('a replaced start never overwrites the running login; retry repeats the last way', async () => {
     let failDevice: (e: unknown) => void = () => {};
     api.startDeviceLogin.mockReturnValue(new Promise((_, r) => (failDevice = r)));

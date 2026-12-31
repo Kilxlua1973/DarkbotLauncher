@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   useSettings.setState({ language: 'de' });
+  useNav.setState({ page: 'home' });
   storage.storageUsage.mockResolvedValue({
     items: [
       { key: 'assets', bytes: 600 * 1024 * 1024 },
@@ -50,6 +51,8 @@ describe('FirstRun', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
     await userEvent.click(screen.getByRole('button', { name: 'Zu den Instanzen' }));
     expect(useNav.getState().page).toBe('instances');
+    // There already: a button that does nothing would only confuse.
+    expect(screen.queryByRole('button', { name: 'Zu den Instanzen' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Weiter' }));
     await userEvent.click(screen.getByRole('button', { name: 'Los geht’s' }));
     expect(screen.queryByRole('dialog')).toBeNull();

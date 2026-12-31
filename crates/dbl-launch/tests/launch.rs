@@ -263,6 +263,11 @@ fn preparation_finds_missing_files_and_old_assets() {
     .unwrap();
     std::fs::create_dir_all(d.assets().join("virtual/pre-1.6/sound")).unwrap();
     std::fs::write(d.assets().join("virtual/pre-1.6/sound/a.ogg"), "ogg").unwrap();
+    // The download was cancelled before the sounds: the game would start without them.
+    let err = dbl_launch::prepare::check_installed(&v, &d, &LINUX).unwrap_err();
+    assert_eq!(err.code(), "LAUNCH_NOT_INSTALLED");
+    std::fs::create_dir_all(d.assets().join("objects/00")).unwrap();
+    std::fs::write(d.assets().join("objects/00/0000000000000000000000000000000000000000"), "o").unwrap();
     dbl_launch::prepare::check_installed(&v, &d, &LINUX).unwrap();
     let game = home.join("game");
     let res = dbl_launch::prepare::game_assets(&v, &d, &game).unwrap();

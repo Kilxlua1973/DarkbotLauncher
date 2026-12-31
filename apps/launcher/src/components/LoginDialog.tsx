@@ -46,7 +46,12 @@ export function LoginDialog() {
 
   const attempt = a.attempt;
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" role="presentation">
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4"
+      role="presentation"
+      // The page behind it looks reachable: a click there closes the dialog, but never a running login.
+      onClick={(e) => e.target === e.currentTarget && !attempt && !a.starting && a.close()}
+    >
       <div
         role="dialog"
         aria-modal="true"

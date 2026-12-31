@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use dbl_core::instance::{Instance, JavaChoice, Loader, Memory, QuickPlayTarget};
 use dbl_core::paths::DataDirs;
+use dbl_download::version::VersionJson;
 use dbl_download::{Cancel, Options, Os, Progress};
 use dbl_instances::{InstanceError, InstanceStore};
 use dbl_java::{probe, JavaRequirement};
@@ -23,7 +24,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::accounts::{self, AccountsState};
-use crate::downloads::{CommandError, DownloadsState, Target};
+use crate::downloads::{noted, CommandError, DownloadsState, Target};
 use crate::settings::SettingsState;
 use dbl_core::settings::LaunchBehavior;
 use tauri::Manager;
@@ -274,12 +275,38 @@ pub async fn instance_create(
         Some(NewLoader { kind: LoaderKind::Quilt, version }) => Loader::Quilt { version },
     };
     let store = state.store.clone();
-    let inst = tokio::task::spawn_blocking(move || store.create_with_loader(&name, &version, loader, now()))
+    let created = tokio::task::spawn_blocking(move || store.create_with_loader(&name, &version, loader, now()))
         .await
-        .map_err(|e| err("INSTANCE_IO", e.to_string()))??;
+        .map_err(|e| err("INSTANCE_IO", e.to_string()))
+        .and_then(|r| Ok(r?));
+    let inst = noted("Instanz anlegen", created)?;
+    log::info!("Instanz {} angelegt ({})", inst.id, inst.game.minecraft);
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
     Ok(InstanceView::new(&inst, false))
+}
+
+/// Whether files have to be loaded before the instance can start: it is new, or its download was
+/// cancelled. What else may be wrong, the start itself tells.
+#[tauri::command]
+pub async fn instance_needs_files(state: State<'_, GameState>, id: String) -> Result<bool, CommandError> {
+    let version_id = Target::of(&state.load(&id).await?)?.version_id();
+    let dirs = state.dirs.clone();
+    let found = tokio::task::spawn_blocking(move || installed_version(&dirs, &version_id))
+        .await
+        .map_err(|e| err("LAUNCH_IO", e.to_string()))?;
+    // Codes that loading everything again repairs (`REPAIRABLE` in the interface).
+    Ok(found.is_err_and(|e| ["LAUNCH_NOT_INSTALLED", "LAUNCH_BAD_VERSION", "LAUNCH_UNSAFE"].contains(&e.code())))
+}
+
+/// The version file and the system it starts as, once every file is there.
+fn installed_version(dirs: &DataDirs, version_id: &str) -> Result<(VersionJson, Os), LaunchError> {
+    let v = prepare::read_version(dirs, version_id)?;
+    // Apple Silicon + a version without ARM libraries: everything as Intel (Rosetta).
+    let native = Os::current();
+    let os = if args::needs_rosetta(&v, &native) { Os { name: "osx", arch: "x86_64" } } else { native };
+    prepare::check_installed(&v, dirs, &os)?;
+    Ok((v, os))
 }
 
 /// Moves the instance to `backups/deleted/` (not while it is running or being copied).
@@ -288,9 +315,11 @@ pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: St
     let id = parse_id(&id)?;
     let _busy = state.begin_copy(id)?;
     let store = state.store.clone();
-    tokio::task::spawn_blocking(move || store.delete(&id, now()))
+    let deleted = tokio::task::spawn_blocking(move || store.delete(&id, now()))
         .await
-        .map_err(|e| err("INSTANCE_IO", e.to_string()))??;
+        .map_err(|e| err("INSTANCE_IO", e.to_string()))
+        .and_then(|r| Ok(r?));
+    noted("Instanz löschen", deleted)?;
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
     Ok(())
@@ -421,15 +450,8 @@ async fn prepare_launch(
     let version_id = Target::of(&inst)?.version_id();
     let dirs = state.dirs.clone();
     let d = dirs.clone();
-    let (version, os) = tokio::task::spawn_blocking(move || -> Result<_, LaunchError> {
-        let v = prepare::read_version(&d, &version_id)?;
-        // Apple Silicon + a version without ARM libraries: everything as Intel (Rosetta).
-        let native = Os::current();
-        let os = if args::needs_rosetta(&v, &native) { Os { name: "osx", arch: "x86_64" } } else { native };
-        prepare::check_installed(&v, &d, &os)?;
-        Ok((v, os))
-    })
-    .await
+    let (version, os) = tokio::task::spawn_blocking(move || installed_version(&d, &version_id))
+        .await
     .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
 
     // Java: the matching one (downloaded if missing) or the instance's own path.

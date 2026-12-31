@@ -3,14 +3,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ACCOUNTS_KEY } from '../components/AccountMenu';
+import { DownloadStatus } from '../components/DownloadStatus';
+import { useInstallErrorText } from '../components/gameText';
 import { PlayButton, type InstanceOption } from '../components/PlayButton';
+import { usePlay } from '../components/usePlay';
 import { useT } from '../i18n';
 import { activeAccount, listAccounts } from '../lib/accounts';
 import { canStart, INSTANCES_KEY, listInstances } from '../lib/game';
 import { NEWS } from '../lib/news';
 import { useAuth } from '../stores/auth';
+import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
 import { useNav } from '../stores/navigation';
+import { usePlayer } from '../stores/player';
 import { useSettings } from '../stores/settings';
 
 export function Home() {
@@ -27,15 +32,19 @@ export function Home() {
   const go = useNav((s) => s.go);
   const language = useSettings((s) => s.language);
   // A deleted selection falls back to the first instance (like the play button does).
-  const current = instances.find((i) => i.id === selected)?.id ?? instances[0]?.id ?? null;
-  const slot = current ? game.slots[current] : undefined;
+  const current = instances.find((i) => i.id === selected) ?? instances[0] ?? null;
+  const slot = current ? game.slots[current.id] : undefined;
   const status = slot?.status ?? 'idle';
+  const { label, disabled, hint, onPlay } = usePlay(current, status);
+  const { running, instance } = useDownloads();
+  const createError = usePlayer((s) => s.error);
+  const errText = useInstallErrorText();
   const crashed = status === 'idle' && slot?.exit != null && !slot.exit.stoppedByUser && slot.exit.code !== 0 && !slot.exit.error;
   const openLogin = useAuth((s) => s.open);
   const signedIn = Boolean(accounts.data && activeAccount(accounts.data.accounts));
   // Started from the tray, or another log was open: the page would show that one, or none.
   const showLog = () => {
-    if (current) game.select(current);
+    if (current) game.select(current.id);
     go('instances');
   };
 
@@ -43,7 +52,7 @@ export function Home() {
     <section className="dbl-home-bg relative flex h-full flex-col gap-8 overflow-auto p-10">
       <header>
         <h1 className="font-pixel text-4xl text-text">{t(instances.length > 0 ? 'home.welcome' : 'home.welcomeNew')}</h1>
-        {instances.length === 0 && <p className="mt-2 max-w-xl text-text-muted">{t('home.noInstanceHint')}</p>}
+        {list.data && instances.length === 0 && <p className="mt-2 max-w-xl text-text-muted">{t('home.newestHint')}</p>}
       </header>
 
       {accounts.data?.desktop && !signedIn && (
@@ -57,18 +66,24 @@ export function Home() {
 
       <PlayButton
         instances={instances}
-        selectedId={selected}
+        selected={current}
         onSelect={setSelected}
-        // Without an account, "Play" opens the login; after signing in the player stays
-        // here and must click again (the game never starts on its own).
-        onPlay={(id) => {
-          if (!signedIn) {
-            openLogin();
-            return;
-          }
-          void game.launch(id);
-        }}
+        // Until the list is there, nobody knows whether there is an instance already.
+        disabled={disabled || list.isPending}
+        label={label}
+        onPlay={onPlay}
       />
+      {hint && <p className="text-sm text-text-muted">{hint}</p>}
+      {(running || (current !== null && instance === current.id && status === 'idle')) && (
+        <div className="w-full max-w-xl shrink-0 rounded-dbl border border-border bg-surface/80 p-4 empty:hidden">
+          <DownloadStatus named />
+        </div>
+      )}
+      {createError != null && (
+        <p role="alert" className="text-sm text-danger">
+          {errText(createError)}
+        </p>
+      )}
       {status !== 'idle' && (
         <p role="status" className="text-sm text-text-muted">
           {status === 'running' ? t('home.running') : status === 'java' ? t('instances.javaLoading') : t('instances.preparing')}{' '}

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { activeAccount, isCommandError, listAccounts } from '../lib/accounts';
+import { isCommandError } from '../lib/accounts';
 import {
   canStart,
   createInstance,
@@ -17,22 +17,17 @@ import {
 } from '../lib/game';
 import { isTauri } from '../lib/tauri';
 import { defaultLoaderVersion, listLoaderVersions, listVersions } from '../lib/versions';
-import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
 import { useImporter } from '../stores/importer';
-import { ACCOUNTS_KEY } from './AccountMenu';
+import { DownloadStatus } from './DownloadStatus';
 import { useGameErrorText } from './gameText';
 import { ImportLaunchers } from './ImportLaunchers';
 import { useMounted } from './useMounted';
 import { InstanceSettings } from './InstanceSettings';
+import { usePlay } from './usePlay';
 import { importInstance } from '../lib/instance';
 import { open } from '@tauri-apps/plugin-dialog';
-
-export function useSignedIn(): boolean {
-  const accounts = useQuery({ queryKey: ACCOUNTS_KEY, queryFn: listAccounts });
-  return Boolean(accounts.data && activeAccount(accounts.data.accounts));
-}
 
 type LoaderChoice = 'vanilla' | LoaderKind;
 
@@ -70,7 +65,10 @@ function CreateForm() {
     onSuccess: async (inst) => {
       setName('');
       await qc.invalidateQueries({ queryKey: INSTANCES_KEY });
-      // Load the game files (and the loader) right away; skips what is there already.
+      // Its row shows the progress and may be far down the page.
+      useGame.setState({ reveal: inst.id });
+      // Load the game files (and the loader) right away; skips what is there already. While
+      // something else loads, "Play" does it later.
       void dl.startInstance(inst.id, inst.name);
     },
   });
@@ -136,11 +134,25 @@ function CreateForm() {
       )}
       <button
         type="submit"
-        disabled={!ready || create.isPending || dl.running}
+        disabled={!ready || create.isPending}
         className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {t('instances.create')}
+        {t(create.isPending ? 'instances.creating' : 'instances.create')}
       </button>
+      {/* Whenever the button is off, a line tells why. */}
+      {!versions.data && versions.isFetching && (
+        <p role="status" className="w-full text-sm text-text-muted">
+          {t('versions.loading')}
+        </p>
+      )}
+      {!versions.data && !versions.isFetching && versions.error != null && (
+        <p role="alert" className="w-full text-sm text-danger">
+          {errText(versions.error)}{' '}
+          <button type="button" onClick={() => void versions.refetch()} className="underline">
+            {t('login.retry')}
+          </button>
+        </p>
+      )}
       {withLoader && loaderVersions.isLoading && <p className="w-full text-sm text-text-muted">{t('instances.loaderLoading')}</p>}
       {loaderMissing && (
         <p className="w-full text-sm text-text-muted">{t('instances.loaderMissing', { loader: LOADER_NAMES[loader] ?? loader, version: chosen })}</p>
@@ -165,15 +177,17 @@ function Row({ inst }: { inst: InstanceView }) {
   const game = useGame();
   const slot = game.slots[inst.id];
   const status = slot?.status ?? (inst.running ? 'running' : 'idle');
-  const signedIn = useSignedIn();
-  const openLogin = useAuth((s) => s.open);
+  const { label, disabled, hint, onPlay } = usePlay(inst, status);
   const dl = useDownloads();
   const errText = useGameErrorText();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(false);
   const remove = useMutation({
     mutationFn: () => deleteInstance(inst.id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
+    onSuccess: () => {
+      if (dl.running && dl.instance === inst.id) dl.cancel();
+      return qc.invalidateQueries({ queryKey: INSTANCES_KEY });
+    },
   });
   const notInstalled = isCommandError(slot?.error) && REPAIRABLE.includes(slot.error.code);
   // A start from the tray failed: its reason is in this row, maybe far down the page.
@@ -207,13 +221,11 @@ function Row({ inst }: { inst: InstanceView }) {
         ) : (
           <button
             type="button"
-            // While a download runs, the start would wait for the same files.
-            disabled={status !== 'idle' || dl.running}
-            title={dl.running ? t('instances.waitDownload') : undefined}
-            onClick={() => (signedIn ? void game.launch(inst.id) : openLogin())}
+            disabled={disabled}
+            onClick={onPlay}
             className="rounded-dbl bg-primary px-4 py-2 text-primary-text hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
           >
-            {status === 'preparing' ? t('instances.preparing') : status === 'java' ? t('instances.javaLoading') : t('home.play')}
+            {label}
           </button>
         )}
         {(status === 'preparing' || status === 'java') && (
@@ -232,6 +244,8 @@ function Row({ inst }: { inst: InstanceView }) {
           </>
         )}
       </div>
+      {hint && <p className="text-xs text-text-muted">{hint}</p>}
+      {dl.instance === inst.id && status === 'idle' && <DownloadStatus />}
       {editing && status === 'idle' && <InstanceSettings id={inst.id} onClose={() => setEditing(false)} />}
       {confirmDelete && (
         <div className="flex flex-wrap items-center gap-3 text-sm" role="alertdialog" aria-label={t('instances.delete')}>

@@ -7,7 +7,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { createQueryClient, watchWindow } from './lib/queryClient';
+import { logUiErrors } from './lib/uiErrors';
 
+logUiErrors();
 const queryClient = createQueryClient();
 watchWindow();
 

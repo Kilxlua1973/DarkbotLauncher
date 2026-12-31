@@ -1,4 +1,4 @@
-// Großer „Spielen“-Knopf mit Instanzauswahl. Ohne Instanz ist er deaktiviert und erklärt warum.
+// Großer „Spielen“-Knopf mit Instanzauswahl. Ohne Instanz spielt er die neueste Version.
 import { useId } from 'react';
 import { useT } from '../i18n';
 
@@ -10,26 +10,28 @@ export interface InstanceOption {
 
 interface Props {
   instances: InstanceOption[];
-  selectedId: string | null;
+  selected: InstanceOption | null;
   onSelect: (id: string) => void;
-  onPlay: (id: string) => void;
+  onPlay: () => void;
+  /** „Spielen“, oder was der Launcher gerade dafür tut. */
+  label: string;
+  disabled: boolean;
 }
 
-export function PlayButton({ instances, selectedId, onSelect, onPlay }: Props) {
+export function PlayButton({ instances, selected, onSelect, onPlay, label, disabled }: Props) {
   const t = useT();
   const selectId = useId();
-  const selected = instances.find((i) => i.id === selectedId) ?? instances[0] ?? null;
 
   return (
     // shrink-0: Was überstehende Ecken abschneidet, drückt eine volle Seite sonst auf Strichhöhe zusammen.
     <div className="dbl-play inline-flex shrink-0 items-stretch overflow-hidden rounded-dbl border border-border bg-surface shadow-lg">
       <button
         type="button"
-        disabled={!selected}
-        onClick={() => selected && onPlay(selected.id)}
+        disabled={disabled}
+        onClick={onPlay}
         className="dbl-play__button font-pixel bg-primary px-10 py-4 text-2xl text-primary-text transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {t('home.play')}
+        {label}
       </button>
       <label htmlFor={selectId} className="sr-only">
         {t('home.selectInstance')}
@@ -41,7 +43,7 @@ export function PlayButton({ instances, selectedId, onSelect, onPlay }: Props) {
         onChange={(e) => onSelect(e.target.value)}
         className="min-w-56 bg-surface px-4 text-text outline-none disabled:opacity-60"
       >
-        {instances.length === 0 && <option value="">{t('home.noInstance')}</option>}
+        {instances.length === 0 && <option value="">{t('home.newest')}</option>}
         {instances.map((i) => (
           <option key={i.id} value={i.id}>
             {i.name} · {i.version}

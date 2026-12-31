@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { de } from '../i18n/de';
@@ -10,6 +10,7 @@ import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { MAX_LINES, useGame } from '../stores/game';
 import { useImporter } from '../stores/importer';
+import { usePlayer } from '../stores/player';
 import { readRepoFile } from '../test/repo';
 import { GameLog, levelOf } from './GameLog';
 import { InstanceList } from './InstanceList';
@@ -21,6 +22,7 @@ const game = vi.hoisted(() => ({
   listInstances: vi.fn(),
   createInstance: vi.fn(),
   deleteInstance: vi.fn(),
+  needsFiles: vi.fn(),
   launchGame: vi.fn(),
   stopGame: vi.fn(),
   uploadLog: vi.fn(),
@@ -72,7 +74,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   tauri.desktop = true;
   useGame.setState({ slots: {}, selected: null, reveal: null, problem: null });
-  useDownloads.setState({ running: false, version: null, progress: null, result: null, error: null, cancelled: false });
+  useDownloads.setState({ running: false, version: null, instance: null, progress: null, result: null, error: null, cancelled: false });
+  usePlayer.setState({ pending: null, error: null });
+  game.needsFiles.mockResolvedValue(false);
   acc.listAccounts.mockResolvedValue(signedIn);
   versions.listVersions.mockResolvedValue({ latestRelease: '26.4.1', versions: [{ id: '26.4.1', kind: 'release', releaseTime: '' }, { id: '1.12.2', kind: 'release', releaseTime: '' }] });
   versions.installVersion.mockReturnValue(new Promise(() => {}));
@@ -113,6 +117,105 @@ describe('InstanceList', () => {
     expect(game.createInstance).toHaveBeenCalledWith('Neu', '1.12.2', undefined);
     await waitFor(() => expect(versions.installInstance).toHaveBeenCalledWith('Neu-id'));
     expect(versions.listLoaderVersions).not.toHaveBeenCalled();
+  });
+
+  it('shows the way of the files at the instance they are for, and scrolls there', async () => {
+    const scrolledTo: Element[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolledTo.push(this);
+    });
+    let done: (r: unknown) => void = () => {};
+    versions.installInstance.mockReturnValue(new Promise((r) => (done = r)));
+    const created = inst('Neu');
+    game.createInstance.mockImplementation(async () => {
+      game.listInstances.mockResolvedValue({ instances: [inst('Survival'), created], broken: 0 });
+      return created;
+    });
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Instanz anlegen' }));
+    const row = (await screen.findByText('Neu')).closest('li')!;
+    await waitFor(() => expect(scrolledTo).toEqual([row]));
+    expect(within(row).getByRole('status')).toHaveTextContent('Neu wird vorbereitet …');
+    // The first news has no numbers yet.
+    const progress = { totalFiles: 0, doneFiles: 0, failedFiles: 0, totalBytes: 0, doneBytes: 0 };
+    act(() => useDownloads.getState().setProgress(progress));
+    expect(within(row).queryByRole('progressbar')).toBeNull();
+    act(() => useDownloads.getState().setProgress({ ...progress, totalFiles: 10, doneFiles: 4, totalBytes: 200, doneBytes: 84 }));
+    expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42');
+    expect(within(row).getByRole('button', { name: 'Wird geladen …' })).toBeDisabled();
+    // The other one says what it waits for.
+    const other = screen.getByText('Survival').closest('li')!;
+    expect(within(other).getByRole('button', { name: 'Spielen' })).toBeDisabled();
+    expect(other).toHaveTextContent('Erst warten, bis der Download fertig ist.');
+    await act(async () => done({ version: '26.4.1', javaMajor: 25, downloaded: 9, skipped: 1, bytes: 200 }));
+    expect(row).toHaveTextContent('Neu ist bereit: 9 Dateien geladen, 1 waren schon da.');
+    expect(within(row).getByRole('button', { name: 'Spielen' })).toBeEnabled();
+    vi.restoreAllMocks();
+  });
+
+  it('creates a further instance while another one still loads', async () => {
+    useDownloads.setState({ running: true, version: 'Survival', instance: 'Survival-id' });
+    game.createInstance.mockResolvedValue(inst('Neu'));
+    renderIt(<InstanceList />);
+    const button = await screen.findByRole('button', { name: 'Instanz anlegen' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toHaveTextContent('Instanz anlegen'));
+    expect(game.createInstance).toHaveBeenCalled();
+    expect(versions.installInstance).not.toHaveBeenCalled();
+  });
+
+  it('never leaves "create" off without a word', async () => {
+    let fail: (e: unknown) => void = () => {};
+    versions.listVersions.mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+    renderIt(<InstanceList />);
+    const button = await screen.findByRole('button', { name: 'Instanz anlegen' });
+    expect(button).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Die Minecraft-Versionen werden geladen …');
+    await act(async () => fail({ code: 'network', message: 'x' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung');
+    expect(button).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Rust needs a moment, or says no.
+    game.createInstance.mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent('Wird angelegt …');
+    await act(async () => fail({ code: 'INSTANCE_IO', message: 'x' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(button).toBeEnabled();
+  });
+
+  it('"Play" loads what is missing at the instance and then starts it', async () => {
+    let done: (r: unknown) => void = () => {};
+    game.needsFiles.mockResolvedValue(true);
+    versions.installInstance.mockReturnValue(new Promise((r) => (done = r)));
+    renderIt(<InstanceList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Spielen' }));
+    expect(await screen.findByRole('button', { name: 'Wird geladen …' })).toBeDisabled();
+    expect(game.launchGame).not.toHaveBeenCalled();
+    await act(async () => done({ version: '26.4.1', javaMajor: 25, downloaded: 9, skipped: 1, bytes: 200 }));
+    await waitFor(() => expect(game.launchGame).toHaveBeenCalledWith('Survival-id'));
+    expect(screen.queryByText(/ist bereit/)).toBeNull();
+  });
+
+  it('deleting an instance stops loading its files', async () => {
+    game.deleteInstance.mockResolvedValue(undefined);
+    versions.cancelInstall.mockResolvedValue(undefined);
+    useDownloads.setState({ running: true, version: 'x', instance: 'other' });
+    renderIt(<InstanceList />);
+    const remove = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Löschen' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Ja, löschen' }));
+    };
+    await remove();
+    await waitFor(() => expect(game.deleteInstance).toHaveBeenCalledTimes(1));
+    expect(versions.cancelInstall).not.toHaveBeenCalled();
+    act(() => useDownloads.setState({ instance: 'Survival-id' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ja, löschen' }));
+    await waitFor(() => expect(versions.cancelInstall).toHaveBeenCalled());
   });
 
   it('loads the game for an imported zip as well, if it can start', async () => {
@@ -228,7 +331,10 @@ describe('InstanceList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Installieren / Reparieren' }));
     // The whole instance (with its loader), not only the Minecraft version.
     expect(versions.installInstance).toHaveBeenCalledWith('Survival-id');
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect((await screen.findAllByRole('alert')).map((a) => a.textContent)).toEqual([
+      expect.stringMatching(/^Keine Verbindung/),
+      expect.stringMatching(/noch nicht vollständig installiert.*Installieren/),
+    ]);
     versions.installInstance.mockResolvedValueOnce({});
     await userEvent.click(screen.getByRole('button', { name: 'Installieren / Reparieren' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());

@@ -54,20 +54,24 @@ describe('Sidebar', () => {
 });
 
 describe('PlayButton', () => {
-  it('ist ohne Instanz deaktiviert', () => {
-    render(<PlayButton instances={[]} selectedId={null} onSelect={() => {}} onPlay={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Spielen' })).toBeDisabled();
-    expect(screen.getByRole('combobox')).toHaveDisplayValue('Noch keine Instanz');
+  it('spielt ohne Instanz die neueste Version', async () => {
+    const onPlay = vi.fn();
+    render(<PlayButton instances={[]} selected={null} onSelect={() => {}} onPlay={onPlay} label="Spielen" disabled={false} />);
+    expect(screen.getByRole('combobox')).toHaveDisplayValue('Neueste Version');
+    await userEvent.click(screen.getByRole('button', { name: 'Spielen' }));
+    expect(onPlay).toHaveBeenCalled();
   });
 
-  it('startet die gewählte Instanz', async () => {
-    const onPlay = vi.fn();
+  it('zeigt die gewählte Instanz und meldet eine andere Wahl', async () => {
+    const onSelect = vi.fn();
     const list = [
       { id: 'a', name: 'Survival', version: '1.21.4' },
       { id: 'b', name: 'PvP', version: '1.8.9' },
     ];
-    render(<PlayButton instances={list} selectedId="b" onSelect={() => {}} onPlay={onPlay} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Spielen' }));
-    expect(onPlay).toHaveBeenCalledWith('b');
+    render(<PlayButton instances={list} selected={list[1]!} onSelect={onSelect} onPlay={() => {}} label="Wird geladen …" disabled />);
+    expect(screen.getByRole('combobox')).toHaveDisplayValue('PvP · 1.8.9');
+    expect(screen.getByRole('button', { name: 'Wird geladen …' })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'a');
+    expect(onSelect).toHaveBeenCalledWith('a');
   });
 });

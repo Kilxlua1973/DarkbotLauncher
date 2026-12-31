@@ -7,7 +7,10 @@ import { useGame } from './game';
 
 interface DownloadState {
   running: boolean;
+  /** What is shown for it: the name of the instance, or the version. */
   version: string | null;
+  /** The instance the files are for; null: a version on its own. */
+  instance: string | null;
   progress: DownloadProgress | null;
   result: InstallResult | null;
   error: unknown;
@@ -15,14 +18,15 @@ interface DownloadState {
   /** "Cancel" was clicked during {@link startInstances}. */
   stop: boolean;
   start: (version: string) => Promise<void>;
-  /** Installs what an instance needs (with its mod loader); `label` is shown meanwhile. */
-  startInstance: (id: string, label: string) => Promise<void>;
+  /** Installs what an instance needs (with its mod loader); `label` is shown meanwhile. Tells
+   * whether everything is there now. */
+  startInstance: (id: string, label: string) => Promise<boolean>;
   /** Several one after the other. One that fails does not stop the rest, its error is shown at the
    * end. Tells whether all of them are ready. */
   startInstances: (list: { id: string; name: string }[]) => Promise<boolean>;
   cancel: () => void;
-  /** One install run at a time; `version` is the label shown meanwhile. */
-  run: (version: string, install: () => Promise<InstallResult>) => Promise<void>;
+  /** One install run at a time; `version` is the label shown meanwhile. Tells whether it worked. */
+  run: (version: string, install: () => Promise<InstallResult>, instance?: string) => Promise<boolean>;
   setProgress: (p: DownloadProgress) => void;
   /** Rust says the install run has ended. */
   finished: () => void;
@@ -31,26 +35,30 @@ interface DownloadState {
 export const useDownloads = create<DownloadState>()((set, get) => ({
   running: false,
   version: null,
+  instance: null,
   progress: null,
   result: null,
   error: null,
   cancelled: false,
   stop: false,
-  start: (version) => get().run(version, () => installVersion(version)),
-  startInstance: async (id, label) => {
-    await get().run(label, async () => {
+  start: async (version) => {
+    await get().run(version, () => installVersion(version));
+  },
+  startInstance: (id, label) => {
+    const install = async () => {
       const result = await installInstance(id);
       useGame.getState().onInstalled(id);
       return result;
-    });
+    };
+    return get().run(label, install, id);
   },
   startInstances: async (list) => {
     if (get().running) return false;
     set({ stop: false });
-    let failed: Pick<DownloadState, 'version' | 'error'> | null = null;
+    let failed: Pick<DownloadState, 'version' | 'instance' | 'error'> | null = null;
     for (const { id, name } of list) {
       await get().startInstance(id, name);
-      const { cancelled, stop, version, error } = get();
+      const { cancelled, stop, version, instance, error } = get();
       if (cancelled) return false;
       // Clicked just when this one was finished: Rust had nothing to stop any more.
       if (stop) {
@@ -63,25 +71,26 @@ export const useDownloads = create<DownloadState>()((set, get) => ({
         set({ error: null });
         continue;
       }
-      failed ??= { version, error };
+      failed ??= { version, instance, error };
       if (isCommandError(error) && error.code === 'network') break;
     }
     if (failed) set({ ...failed, result: null });
     return failed === null;
   },
-  run: async (version, install) => {
-    if (get().running) return;
-    set({ running: true, version, progress: null, result: null, error: null, cancelled: false });
+  run: async (version, install, instance) => {
+    if (get().running) return false;
+    set({ running: true, version, instance: instance ?? null, progress: null, result: null, error: null, cancelled: false });
     try {
       const result = await install();
-      set({ result });
+      set({ running: false, result });
+      return true;
     } catch (e) {
       // „busy“ (z. B. nach einem Neuladen der Oberfläche während eines Downloads) wird als
       // Fehler gezeigt; die Oberfläche bietet dann trotzdem „Abbrechen“ an.
-      if (isCommandError(e) && e.code === 'cancelled') set({ cancelled: true });
-      else set({ error: e });
+      if (isCommandError(e) && e.code === 'cancelled') set({ running: false, cancelled: true });
+      else set({ running: false, error: e });
+      return false;
     }
-    set({ running: false });
   },
   cancel: () => {
     set({ stop: true });

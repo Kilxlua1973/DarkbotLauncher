@@ -172,12 +172,15 @@ pub(crate) fn emit_accounts_changed(app: &AppHandle) {
 fn finish(app: &AppHandle, attempt_id: &str, result: Result<dbl_core::account::Account, AuthError>) {
     match result {
         Ok(account) => {
+            log::info!("Anmeldung mit Microsoft: fertig");
             let summary = AccountSummary::from_account(&account, Some(account.id.as_str()));
             let _ = app.emit("auth-finished", FinishedEvent { attempt_id, account: summary });
             emit_accounts_changed(app);
         }
         Err(e) => {
-            let _ = app.emit("auth-failed", FailedEvent { attempt_id, error: e.into() });
+            let error = CommandError::from(e);
+            log::info!("Anmeldung mit Microsoft: {} ({})", error.code, error.detail.as_deref().unwrap_or("-"));
+            let _ = app.emit("auth-failed", FailedEvent { attempt_id, error });
         }
     }
 }

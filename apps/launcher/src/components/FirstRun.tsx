@@ -39,7 +39,7 @@ export function FirstRun() {
   const instances = useQuery({ queryKey: INSTANCES_KEY, queryFn: listInstances, enabled: open });
   const openLogin = useAuth((s) => s.open);
   const loginOpen = useAuth((s) => s.dialogOpen);
-  const go = useNav((s) => s.go);
+  const { page, go } = useNav();
   useEffect(() => {
     const show = () => {
       setStep(0);
@@ -71,7 +71,8 @@ export function FirstRun() {
     {
       title: t('tutorial.instance.title'),
       text: hasInstance ? t('tutorial.instance.done') : t('tutorial.instance.text'),
-      action: { label: t('tutorial.instance.go'), run: () => go('instances') },
+      // Already there, a click would do nothing.
+      action: page === 'instances' ? null : { label: t('tutorial.instance.go'), run: () => go('instances') },
     },
     { title: t('tutorial.play.title'), text: t('tutorial.play.text'), action: null },
   ];

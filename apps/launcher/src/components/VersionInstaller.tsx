@@ -4,11 +4,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useT } from '../i18n';
-import { errorMessage, isCommandError } from '../lib/accounts';
+import { errorMessage } from '../lib/accounts';
 import { isTauri } from '../lib/tauri';
-import { formatMB, listVersions, percent } from '../lib/versions';
+import { listVersions } from '../lib/versions';
 import { useDownloads } from '../stores/downloads';
-import { useInstallErrorText } from './gameText';
+import { DownloadStatus } from './DownloadStatus';
 
 export function VersionInstaller() {
   const t = useT();
@@ -17,8 +17,6 @@ export function VersionInstaller() {
   const [old, setOld] = useState(false);
   const [choice, setChoice] = useState<string>('');
   const dl = useDownloads();
-  // Java, loader and launch errors in the chosen language; otherwise Rust's message.
-  const errText = useInstallErrorText();
 
   const versions = useQuery({
     queryKey: ['versions', snapshots, old],
@@ -31,7 +29,6 @@ export function VersionInstaller() {
   // Nur eine Auswahl gilt, die auch in der (gefilterten) Liste steht. Sonst würde eine
   // unsichtbare Version installiert.
   const selected = list.some((v) => v.id === choice) ? choice : (versions.data?.latestRelease ?? list[0]?.id ?? '');
-  const busy = isCommandError(dl.error) && dl.error.code === 'busy';
 
   if (!isTauri()) {
     return <p className="text-text-muted">{t('versions.desktopOnly')}</p>;
@@ -78,73 +75,12 @@ export function VersionInstaller() {
         >
           {t('versions.install')}
         </button>
-        {(dl.running || busy) && (
-          <button type="button" onClick={dl.cancel} className="text-sm text-text-muted underline">
-            {t('versions.cancel')}
-          </button>
-        )}
       </div>
 
-      {dl.running && !dl.progress && (
-        <p role="status" className="text-xs text-text-muted">
-          {t('versions.preparing', { version: dl.version ?? '' })}
-        </p>
-      )}
-      {dl.running && dl.progress && (
-        <div className="flex flex-col gap-1" role="status">
-          <div
-            className="h-3 overflow-hidden rounded bg-bg"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent(dl.progress)}
-            aria-label={t('versions.progress')}
-          >
-            <div className="h-full bg-accent transition-[width]" style={{ width: `${percent(dl.progress)}%` }} />
-          </div>
-          <p className="text-xs text-text-muted">
-            {dl.progress.phase === 'java' && `${t('versions.javaPhase')} `}
-            {t('versions.progressText', {
-              percent: percent(dl.progress),
-              files: dl.progress.doneFiles,
-              total: dl.progress.totalFiles,
-              mb: formatMB(dl.progress.doneBytes),
-              totalMb: formatMB(dl.progress.totalBytes),
-            })}
-            {dl.progress.failedFiles > 0 && ` · ${t('versions.failedFiles', { count: dl.progress.failedFiles })}`}
-          </p>
-        </div>
-      )}
-
-      {dl.result && !dl.running && (
-        <p role="status" className="text-sm text-success">
-          {t('versions.done', {
-            // For an instance its name; the version id of a mod loader says little.
-            version: dl.version ?? dl.result.version,
-            downloaded: dl.result.downloaded,
-            skipped: dl.result.skipped,
-          })}
-          {dl.result.java && (
-            <>
-              {' '}
-              {t('versions.javaReady', {
-                major: dl.result.java.major,
-                source: t(`java.source.${dl.result.java.source}`),
-              })}
-            </>
-          )}
-        </p>
-      )}
-      {dl.cancelled && !dl.running && <p className="text-sm text-text-muted">{t('versions.cancelled')}</p>}
+      {dl.instance === null ? <DownloadStatus named /> : dl.running && <p className="text-xs text-text-muted">{t('instances.waitDownload')}</p>}
       {versions.error && (
         <p role="alert" className="text-sm text-danger">
           {errorMessage(versions.error)}
-        </p>
-      )}
-      {dl.error != null && !dl.running && (
-        <p role="alert" className="text-sm text-danger">
-          {dl.version && `${dl.version}: `}
-          {errText(dl.error)}
         </p>
       )}
     </section>

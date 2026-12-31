@@ -62,7 +62,7 @@ describe('VersionInstaller', () => {
     expect(screen.getByRole('status')).toHaveTextContent('26.4.1 wird vorbereitet');
     act(() => useDownloads.getState().setProgress({ totalFiles: 10, doneFiles: 5, failedFiles: 1, totalBytes: 2_000_000, doneBytes: 500_000 }));
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
-    expect(screen.getByText('25 % · 5/10 Dateien · 0,5/2,0 MB · 1 fehlgeschlagen')).toBeInTheDocument();
+    expect(screen.getByText('26.4.1: 25 % · 5/10 Dateien · 0,5/2,0 MB · 1 fehlgeschlagen')).toBeInTheDocument();
 
     // Afterwards the Java phase.
     act(() => useDownloads.getState().setProgress({ phase: 'java', totalFiles: 4, doneFiles: 1, failedFiles: 0, totalBytes: 0, doneBytes: 0 }));

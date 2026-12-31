@@ -107,6 +107,14 @@ pub struct CommandError {
     pub message: String,
 }
 
+/// Writes into the launcher log what did not work, so the reason can still be found afterwards.
+pub fn noted<T>(what: &str, result: Result<T, CommandError>) -> Result<T, CommandError> {
+    result.inspect_err(|e| match e.code {
+        "cancelled" => log::info!("{what}: abgebrochen"),
+        code => log::warn!("{what}: {code} ({})", e.message),
+    })
+}
+
 impl From<JavaError> for CommandError {
     fn from(e: JavaError) -> Self {
         let code = match e.code() {
@@ -173,7 +181,7 @@ pub async fn versions_list(
     snapshots: bool,
     old: bool,
 ) -> Result<VersionsView, CommandError> {
-    let manifest = state.installer()?.manifest().await?;
+    let manifest = noted("Versionsliste", async { Ok(state.installer()?.manifest().await?) }.await)?;
     let versions = manifest
         .filtered(snapshots, old)
         .into_iter()
@@ -224,10 +232,19 @@ pub async fn loader_versions(
     kind: LoaderKind,
     minecraft: String,
 ) -> Result<Vec<LoaderVersion>, CommandError> {
-    Ok(state.loaders()?.versions(kind, &minecraft, &Cancel::default()).await?)
+    let list = async { Ok(state.loaders()?.versions(kind, &minecraft, &Cancel::default()).await?) }.await;
+    noted("Modloader-Versionen", list)
 }
 
 async fn install_locked(app: &AppHandle, state: &DownloadsState, target: Target) -> Result<InstallView, CommandError> {
+    let what = format!("Dateien für {}", target.version_id());
+    log::info!("{what} werden geladen");
+    let done = noted(&what, install_alone(app, state, target).await)?;
+    log::info!("{what} sind da: {} geladen, {} waren schon da", done.downloaded, done.skipped);
+    Ok(done)
+}
+
+async fn install_alone(app: &AppHandle, state: &DownloadsState, target: Target) -> Result<InstallView, CommandError> {
     let installer = state.installer()?;
     let java = state.java()?;
     let guard = state

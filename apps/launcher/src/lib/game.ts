@@ -88,6 +88,8 @@ export const canStart = (i: { loader: string }) => STARTABLE_LOADERS.includes(i.
 export const createInstance = (name: string, version: string, loader?: NewLoader) =>
   invoke<InstanceView>('instance_create', { name, version, loader: loader ?? null });
 export const deleteInstance = (id: string) => invoke<void>('instance_delete', { id });
+/** Files are missing: it is new, or its download was cancelled. */
+export const needsFiles = (id: string) => invoke<boolean>('instance_needs_files', { id });
 export const launchGame = (id: string) => invoke<void>('game_launch', { id });
 export const stopGame = (id: string) => invoke<void>('game_stop', { id });
 export const runningGames = () => invoke<string[]>('game_running');
