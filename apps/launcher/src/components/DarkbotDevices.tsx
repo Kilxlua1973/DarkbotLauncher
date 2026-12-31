@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../i18n';
 import { darkbotData, endDevice, loadDevices, pollIn, toProblem, unlessSlowedDown, type Device } from '../lib/darkbot';
+import { useDarkbotLogin } from '../stores/darkbotLogin';
 import type { Account } from './DarkbotAccount';
 import { Card, ConfirmSignOut, Failure, LINK, SECONDARY, Waiting } from './DarkbotParts';
 import { useRefocus } from './useRefocus';
@@ -10,8 +11,10 @@ import { useWhen } from './useWhen';
 
 const SYSTEMS: Record<string, string> = { android: 'Android', ios: 'iOS', web: 'Web' };
 
-export function DarkbotDevices({ account, signOut }: { account: Account; signOut: () => Promise<void> }) {
+/** `onSignOut`: Diesen Launcher abmelden. Die Rückfrage dazu steht in der Karte des Kontos. */
+export function DarkbotDevices({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
   const t = useT();
+  const signingOut = useDarkbotLogin((s) => s.signingOut);
   const [asking, setAsking] = useState<string | null>(null);
   // Kein Takt: Hier ändert sich selten etwas. Neu gelesen wird beim Öffnen und nach dem Abmelden.
   const list = useQuery({
@@ -22,12 +25,9 @@ export function DarkbotDevices({ account, signOut }: { account: Account; signOut
     retry: false,
   });
   const end = useMutation({
-    mutationFn: async (device: Device) => {
-      if (device.current) return signOut();
-      await endDevice(device.id);
-    },
+    mutationFn: endDevice,
     // Auch nach einem Fehler: Vielleicht ist das Gerät längst weg.
-    onSettled: (_ok, _error, device) => (device.current ? undefined : list.refetch()),
+    onSettled: () => list.refetch(),
     onSuccess: () => setAsking(null),
   });
   const ask = (id: string | null) => {
@@ -58,9 +58,9 @@ export function DarkbotDevices({ account, signOut }: { account: Account; signOut
               key={device.id}
               device={device}
               asking={asking === device.id}
-              busy={end.isPending}
-              onAsk={() => ask(device.id)}
-              onYes={() => end.mutate(device)}
+              busy={end.isPending || (device.current && signingOut)}
+              onAsk={() => (device.current ? onSignOut() : ask(device.id))}
+              onYes={() => end.mutate(device.id)}
               onNo={() => ask(null)}
             />
           ))}
@@ -105,12 +105,7 @@ function DeviceRow({ device, asking, busy, onAsk, onYes, onNo }: RowProps) {
         )}
       </div>
       {asking && (
-        <ConfirmSignOut
-          text={device.current ? t('darkbot.signOutConfirm') : t('darkbot.devices.confirm', { name })}
-          busy={busy}
-          onYes={onYes}
-          onNo={onNo}
-        />
+        <ConfirmSignOut text={t('darkbot.devices.confirm', { name })} busy={busy} onYes={onYes} onNo={onNo} />
       )}
     </li>
   );

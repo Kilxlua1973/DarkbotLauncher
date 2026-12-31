@@ -10,6 +10,7 @@ const rust = vi.hoisted(() => ({
   loginConfirm: vi.fn(),
   loginCancel: vi.fn(),
   loginOpenBrowser: vi.fn(),
+  logout: vi.fn(),
 }));
 vi.mock('../lib/darkbot', async (orig) => ({ ...(await orig<typeof import('../lib/darkbot')>()), ...rust }));
 
@@ -163,11 +164,35 @@ describe('is this you?', () => {
     expect([s().attempt, s().busy]).toEqual([null, null]);
   });
 
+  it('yes settles what was left of the sign-in before', async () => {
+    login.setState({ leftBehind: true, signOutFailure: problem('STORAGE_ERROR') });
+    rust.loginConfirm.mockResolvedValue(undefined);
+    await s().confirm();
+    expect([s().leftBehind, s().signOutFailure]).toEqual([false, null]);
+  });
+
   it('a locked keychain allows a second yes', async () => {
     rust.loginConfirm.mockRejectedValueOnce(problem('KEYCHAIN_UNAVAILABLE')).mockResolvedValue(undefined);
     await expect(s().confirm()).resolves.toBe(false);
     expect([s().attempt?.step.kind, s().failure?.code, s().busy]).toEqual(['confirm', 'KEYCHAIN_UNAVAILABLE', null]);
     await expect(s().confirm()).resolves.toBe(true);
+  });
+});
+
+describe('signing out', () => {
+  it('only once at a time, and done once the new state has been read', async () => {
+    const [answer, state] = [later<{ confirmed: boolean }>(), later<void>()];
+    rust.logout.mockReturnValue(answer.promise);
+    const reread = vi.fn(() => state.promise);
+    const done = s().signOut(reread);
+    void s().signOut(reread);
+    expect(rust.logout).toHaveBeenCalledTimes(1);
+    answer.resolve({ confirmed: true });
+    await vi.waitFor(() => expect(reread).toHaveBeenCalledTimes(1));
+    expect(s().signingOut).toBe(true);
+    state.resolve();
+    await done;
+    expect([s().signingOut, s().leftBehind, s().signOutFailure]).toEqual([false, false, null]);
   });
 });
 

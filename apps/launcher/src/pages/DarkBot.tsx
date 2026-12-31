@@ -1,30 +1,22 @@
 // Das DarkBot-Konto: anmelden oder sehen, was DarkBot über Konto, Bots, Meldungen und Geräte weiß.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { DarkbotAccount } from '../components/DarkbotAccount';
 import { DarkbotLogin } from '../components/DarkbotLogin';
 import { Failure, SECONDARY, Waiting } from '../components/DarkbotParts';
 import { useRefocus } from '../components/useRefocus';
 import { useT } from '../i18n';
-import { darkbotState, logout, toProblem } from '../lib/darkbot';
+import { darkbotState, toProblem } from '../lib/darkbot';
 import { useDarkbotLogin } from '../stores/darkbotLogin';
 
 export function DarkBot() {
   const t = useT();
   const qc = useQueryClient();
   const state = useQuery(darkbotState);
-  const attempt = useDarkbotLogin((s) => s.attempt);
-  /** Beim Abmelden war DarkBot nicht erreichbar. */
-  const [leftBehind, setLeftBehind] = useState(false);
+  const { attempt, signOut } = useDarkbotLogin();
   // Bis „Ja, das bin ich“ ganz fertig ist, bleibt die Anmeldung stehen.
   const account = attempt ? null : (state.data?.account ?? null);
   const area = useRefocus(account !== null);
-
-  const signOut = async () => {
-    const { confirmed } = await logout();
-    setLeftBehind(!confirmed);
-    await qc.invalidateQueries({ queryKey: darkbotState.queryKey });
-  };
+  const reread = () => qc.invalidateQueries({ queryKey: darkbotState.queryKey });
 
   return (
     <section ref={area} tabIndex={-1} aria-label={t('nav.darkbot')} className="relative flex h-full flex-col gap-6 overflow-auto p-10">
@@ -42,9 +34,9 @@ export function DarkBot() {
       ) : !state.data.desktop ? (
         <p className="text-text">{t('darkbot.desktopOnly')}</p>
       ) : account ? (
-        <DarkbotAccount key={account.signedInAt} state={state.data} account={account} signOut={signOut} />
+        <DarkbotAccount key={account.signedInAt} state={state.data} account={account} signOut={() => signOut(reread)} />
       ) : (
-        <DarkbotLogin state={state.data} leftBehind={leftBehind} />
+        <DarkbotLogin state={state.data} />
       )}
     </section>
   );

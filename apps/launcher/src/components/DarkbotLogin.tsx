@@ -220,10 +220,9 @@ function ConfirmStep({ step }: { step: Extract<LoginStep, { kind: 'confirm' }> }
 
 const TITLES = { browser: 'darkbot.browser.title', second: 'darkbot.second.title', confirm: 'darkbot.confirm.title' } as const;
 
-/** `leftBehind`: Hier abgemeldet, aber DarkBot weiß davon noch nichts. */
-export function DarkbotLogin({ state, leftBehind }: { state: AccountState; leftBehind: boolean }) {
+export function DarkbotLogin({ state }: { state: AccountState }) {
   const t = useT();
-  const { attempt, busy, failure, cancelled, cancel } = useDarkbotLogin();
+  const { attempt, busy, failure, cancelled, leftBehind, cancel } = useDarkbotLogin();
   const step = attempt?.step;
   const area = useRefocus(`${step?.kind} ${busy}`);
   const codeField = useRef<HTMLInputElement>(null);

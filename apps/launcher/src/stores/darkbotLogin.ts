@@ -1,5 +1,5 @@
-// Die laufende Anmeldung beim DarkBot-Konto. Global, damit sie einen Seitenwechsel übersteht, aber
-// nie gespeichert. Codes und Passwörter gehen nur hindurch und bleiben nicht hier.
+// Die laufende An- oder Abmeldung beim DarkBot-Konto. Global, damit sie einen Seitenwechsel übersteht,
+// aber nie gespeichert. Codes und Passwörter gehen nur hindurch und bleiben nicht hier.
 import { create } from 'zustand';
 import {
   loginBrowser,
@@ -8,6 +8,7 @@ import {
   loginConfirm,
   loginOpenBrowser,
   loginSecond,
+  logout,
   toProblem,
   type LoginUpdate,
   type Problem,
@@ -23,6 +24,10 @@ interface DarkbotLoginState {
   failure: Problem | null;
   /** Abgebrochen oder „Nein“: Es wurde nichts gespeichert. */
   cancelled: boolean;
+  /** Hier abgemeldet, aber DarkBot weiß davon noch nichts. */
+  leftBehind: boolean;
+  signingOut: boolean;
+  signOutFailure: Problem | null;
   startBrowser: () => Promise<void>;
   startCode: (code: string, consent: boolean) => Promise<void>;
   second: (input: string) => Promise<void>;
@@ -31,6 +36,10 @@ interface DarkbotLoginState {
   finish: () => void;
   cancel: () => void;
   openBrowser: () => Promise<void>;
+  /** Fertig erst, wenn `reread` den neuen Stand gelesen hat. */
+  signOut: (reread: () => Promise<unknown>) => Promise<void>;
+  /** Doch nicht abmelden. */
+  stay: () => void;
   /** Direkt nach dem Laden des Fensters: weiter, wo Rust gerade steht. */
   restore: (update: LoginUpdate | null) => void;
   onStep: (update: LoginUpdate) => void;
@@ -102,6 +111,9 @@ export const useDarkbotLogin = create<DarkbotLoginState>()((set, get) => {
     busy: null,
     failure: null,
     cancelled: false,
+    leftBehind: false,
+    signingOut: false,
+    signOutFailure: null,
     startBrowser: () => start(loginBrowser),
     startCode: async (code, consent) => {
       // Ohne Zustimmung geht nichts hinaus, nicht einmal bis zu Rust.
@@ -111,7 +123,11 @@ export const useDarkbotLogin = create<DarkbotLoginState>()((set, get) => {
     second: async (input) => {
       await next('second', (id) => loginSecond(id, input), (attempt) => ({ attempt }));
     },
-    confirm: async () => (await next('confirm', (id) => loginConfirm(id).then(() => true), () => ({ busy: 'confirm' }))) ?? false,
+    confirm: async () => {
+      // Was mit der vorigen Anmeldung war, ist damit erledigt.
+      const done = () => ({ busy: 'confirm', leftBehind: false, signOutFailure: null }) as const;
+      return (await next('confirm', (id) => loginConfirm(id).then(() => true), done)) ?? false;
+    },
     finish: () => {
       newest++;
       current = null;
@@ -130,6 +146,19 @@ export const useDarkbotLogin = create<DarkbotLoginState>()((set, get) => {
       const failure = await loginOpenBrowser(id).then(() => null, (e: unknown) => failed(toProblem(e)));
       if (id === current) set({ failure });
     },
+    signOut: async (reread) => {
+      if (get().signingOut) return;
+      set({ signingOut: true, signOutFailure: null });
+      try {
+        const { confirmed } = await logout();
+        set({ leftBehind: !confirmed });
+        await reread();
+      } catch (e) {
+        set({ signOutFailure: toProblem(e) });
+      }
+      set({ signingOut: false });
+    },
+    stay: () => set({ signOutFailure: null }),
     restore: (update) => {
       // Danach nicht mehr: Sonst käme ein Versuch zurück, der gerade abgebrochen wird.
       if (!update || newest > 0) return;

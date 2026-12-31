@@ -1,7 +1,7 @@
 // Angemeldet: das Konto, was DarkBot über Plattformen und Bots weiß, Meldungen und Geräte. Gefragt wird
 // nur, solange diese Seite offen und das Fenster zu sehen ist.
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { useT } from '../i18n';
 import {
   darkbotData,
@@ -15,6 +15,7 @@ import {
   type Overview,
   type Platform,
 } from '../lib/darkbot';
+import { useDarkbotLogin } from '../stores/darkbotLogin';
 import { DarkbotDevices } from './DarkbotDevices';
 import { DarkbotMessages } from './DarkbotMessages';
 import { Card, ConfirmSignOut, Dot, Failure, PageButton, PRIMARY, SECONDARY, Waiting, Who } from './DarkbotParts';
@@ -30,15 +31,21 @@ interface Props {
   signOut: () => Promise<void>;
 }
 
-function AccountCard({ state, account, signOut }: Props) {
+interface AskProps {
+  /** So oft wurde gefragt, ob man sich abmelden will; 0, solange die Rückfrage zu ist. */
+  asked: number;
+  setAsked: Dispatch<SetStateAction<number>>;
+}
+
+function AccountCard({ state, account, signOut, asked, setAsked }: Props & AskProps) {
   const t = useT();
   const when = useWhen();
-  const [asking, setAsking] = useState(false);
+  const { signingOut, signOutFailure, stay } = useDarkbotLogin();
+  const asking = asked > 0 || signingOut;
   const area = useRefocus(asking);
-  const out = useMutation({ mutationFn: signOut });
   const cancel = () => {
-    out.reset();
-    setAsking(false);
+    stay();
+    setAsked(0);
   };
   return (
     <Card title={t('darkbot.account')} ref={area}>
@@ -57,18 +64,18 @@ function AccountCard({ state, account, signOut }: Props) {
       </dl>
       {!state.persistent && <p className="text-sm text-warning">{t('account.notPersistent')}</p>}
       {asking ? (
-        <ConfirmSignOut text={t('darkbot.signOutConfirm')} busy={out.isPending} onYes={() => out.mutate()} onNo={cancel} />
+        <ConfirmSignOut key={asked} text={t('darkbot.signOutConfirm')} busy={signingOut} onYes={() => void signOut()} onNo={cancel} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <PageButton page="account" className={PRIMARY}>
             {t('darkbot.openAccount')}
           </PageButton>
-          <button type="button" onClick={() => setAsking(true)} className={SECONDARY}>
+          <button type="button" onClick={() => setAsked(1)} className={SECONDARY}>
             {t('darkbot.signOut')}
           </button>
         </div>
       )}
-      {out.error && <Failure problem={toProblem(out.error)} />}
+      {signOutFailure && <Failure problem={signOutFailure} />}
     </Card>
   );
 }
@@ -174,6 +181,7 @@ const nextLook = ({ state: { data, error } }: { state: { data?: Overview; error:
 
 export function DarkbotAccount(props: Props) {
   const t = useT();
+  const [asked, setAsked] = useState(0);
   const overview = useQuery({
     queryKey: [...darkbotData(props.account), 'overview'],
     queryFn: loadOverview,
@@ -198,7 +206,7 @@ export function DarkbotAccount(props: Props) {
         </div>
       )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(22rem,100%),1fr))] items-start gap-6">
-        <AccountCard {...props} />
+        <AccountCard {...props} asked={asked} setAsked={setAsked} />
         {blocked ? (
           <Card title={t('darkbot.trouble')}>
             <Failure problem={blocked}>
@@ -224,7 +232,7 @@ export function DarkbotAccount(props: Props) {
                 <DarkbotMessages account={props.account} />
               </>
             )}
-            <DarkbotDevices account={props.account} signOut={props.signOut} />
+            <DarkbotDevices account={props.account} onSignOut={() => setAsked((n) => n + 1)} />
           </>
         )}
       </div>

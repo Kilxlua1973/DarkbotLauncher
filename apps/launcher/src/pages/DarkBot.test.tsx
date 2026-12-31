@@ -45,12 +45,21 @@ const signedIn = (more: Answers = {}): Answers => ({
 
 function show(answers: Answers) {
   const rust = mockRust(answers);
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <DarkBot />
-    </QueryClientProvider>,
-  );
-  return rust;
+  const client = createQueryClient();
+  const open = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <DarkBot />
+      </QueryClientProvider>,
+    );
+  let page = open();
+  /** Auf eine andere Seite des Launchers und wieder zurück; `meanwhile` passiert dazwischen. */
+  const lookElsewhere = async (meanwhile?: () => void) => {
+    page.unmount();
+    await act(async () => meanwhile?.());
+    page = open();
+  };
+  return { ...rust, lookElsewhere };
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -60,7 +69,7 @@ const card = (name: string) => within(screen.getByRole('region', { name }));
 beforeEach(() => {
   useSettings.setState({ language: 'de' });
   useDarkbotLogin.getState().finish();
-  useDarkbotLogin.setState({ cancelled: false });
+  useDarkbotLogin.setState({ cancelled: false, leftBehind: false, signingOut: false, signOutFailure: null });
 });
 afterEach(() => {
   endRust();
@@ -513,7 +522,10 @@ describe('devices', () => {
     const answers = signedIn();
     answers.darkbot_logout = () => ((answers.darkbot_state = SIGNED_OUT), { confirmed: true });
     const rust = show(answers);
+    await click('Abmelden');
+    // Die Rückfrage oben ist schon offen: Der Knopf in der Liste führt zu ihr.
     await click('Abmelden: DarkBot Launcher (Linux)');
+    expect(card('Dein Konto').getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
     await click('Ja, abmelden');
     expect(await screen.findByRole('button', { name: 'Browser öffnen' })).toBeInTheDocument();
     expect(rust.sent('darkbot_device_end')).toEqual([]);
@@ -553,6 +565,47 @@ describe('signing out', () => {
     await click('Abbrechen');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('region', { name: 'Dein Konto' })).toHaveFocus();
+  });
+
+  describe('while one looks at another page', () => {
+    /** Beim Abmelden weggegangen; DarkBot antwortet erst, wenn `finish` oder `refuse` gerufen wird. */
+    async function leaving() {
+      const answers = signedIn();
+      let settle!: { finish: (confirmed: boolean) => void; refuse: (code: string) => void };
+      answers.darkbot_logout = () =>
+        new Promise((done, no) => {
+          settle = {
+            finish: (confirmed) => ((answers.darkbot_state = SIGNED_OUT), done({ confirmed })),
+            refuse: (code) => no(problem(code)),
+          };
+        });
+      const rust = await signOut(answers);
+      await rust.lookElsewhere();
+      return { ...rust, ...settle };
+    }
+
+    it('it goes on, and only once', async () => {
+      const { sent } = await leaving();
+      expect(await screen.findByRole('button', { name: 'Wird abgemeldet …' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Abmelden' })).toBeNull();
+      expect(await screen.findByRole('button', { name: /^Abmelden: DarkBot Launcher/ })).toBeDisabled();
+      expect(sent('darkbot_logout')).toHaveLength(1);
+    });
+
+    it('the hint that DarkBot still lists this device waits, and stays', async () => {
+      const { lookElsewhere, finish } = await leaving();
+      await lookElsewhere(() => finish(false));
+      expect(await screen.findByText(de['darkbot.leftBehind'])).toBeInTheDocument();
+      await lookElsewhere();
+      expect(await screen.findByText(de['darkbot.leftBehind'])).toBeInTheDocument();
+    });
+
+    it('a failure waits as well', async () => {
+      const { lookElsewhere, refuse } = await leaving();
+      await lookElsewhere(() => refuse('KEYCHAIN_UNAVAILABLE'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Schlüsselbund/);
+      expect(button('Abmelden')).toBeEnabled();
+    });
   });
 
   it('Escape is a no, too', async () => {
