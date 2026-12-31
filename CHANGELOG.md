@@ -2,8 +2,17 @@
 
 ## Unveröffentlicht
 
+## 0.1.3 – 2026-12-31
+
+- „Spielen“ mit einem Klick: Hast du noch keine Instanz, legt der Launcher eine mit der neuesten Minecraft-Version an, lädt
+  alles und startet sie. Fehlt einer Instanz etwas, lädt er es zuerst nach.
+- Beim Laden stehen Prozent, Dateien und Größe direkt bei der Instanz und auf der Startseite.
+- „Instanz anlegen“ sagt jetzt immer, warum es gerade nicht geht, und lässt dich weitere Instanzen auch während eines
+  Downloads anlegen.
+- Nach einem abgebrochenen Download startet Minecraft nicht mehr ohne Töne und Sprachen.
 - Reicht die Grafik eines Computers für Minecraft nicht, sagt der Launcher das jetzt auch bei den neuesten Versionen. Unter
   Linux nennt er das Programm „xrandr“, wenn es für alte Versionen fehlt.
+- Klappt etwas nicht, steht der Grund auch im Protokoll des Launchers.
 
 ## 0.1.2 – 2026-12-31
 

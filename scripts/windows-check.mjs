@@ -187,8 +187,15 @@ async function use(ui, texts, out) {
   check('Einführung beim ersten Start', true);
   await ui.click(texts['tutorial.skip']);
 
-  // Anmeldung mit Code: Microsoft muss die Registrierung des Launchers annehmen und einen Code geben.
+  // Der große Knopf geht vom ersten Start an, auch ohne Instanz. Zuerst fragt er nach dem Konto.
   await ui.click(texts['nav.home']);
+  await ui.see(texts['home.newest']);
+  await ui.click(texts['home.play']);
+  await ui.see(texts['account.passwordNote']);
+  check('„Spielen“ geht ohne Instanz und führt zur Anmeldung', true);
+  await ui.escape();
+
+  // Anmeldung mit Code: Microsoft muss die Registrierung des Launchers annehmen und einen Code geben.
   await ui.click(texts['account.signIn']);
   await ui.see(texts['login.title']);
   await ui.click(texts['account.signInCode']);
@@ -227,7 +234,9 @@ async function use(ui, texts, out) {
   await ui.see(texts['instances.loaderVersion'], 40);
   const began = Date.now();
   await ui.click(texts['instances.create'], 40);
-  await sleep(6000);
+  const way = await until(() => ui.run(() => document.querySelector('li [role=progressbar]')?.closest('li').innerText), 60);
+  check('Fortschritt steht direkt bei der Instanz', way, way?.split('\n').find((l) => l.includes('%')));
+  await sleep(4000);
   await pic('4-laden');
   const ready = texts['versions.done'].split('{version}').at(-1).split('{')[0].trim();
   await until(async () => (await ui.text()).includes(ready) || (await ui.run(() => Boolean(document.querySelector('[role=alert]')))), 15 * 60);
@@ -322,7 +331,7 @@ async function main([folder, out, version]) {
     await sleep(3000);
     const again = await ui.text();
     await ui.picture(join(out, '9-zweiter-start.png'));
-    check('Nach dem Neustart ist die Instanz noch da', !again.includes(texts['home.noInstance']) && !again.includes(texts['tutorial.welcome.title']));
+    check('Nach dem Neustart ist die Instanz noch da', !again.includes(texts['home.newest']) && !again.includes(texts['tutorial.welcome.title']));
     ui.ws.close();
     await close();
   } catch (e) {

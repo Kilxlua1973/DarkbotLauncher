@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "darkbot-launcher"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-auth",
  "dbl-core",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-auth"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.23.1",
  "dbl-auth",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-darkbot"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-auth",
  "dbl-core",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-download"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-core",
  "reqwest",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-import"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-core",
  "rusqlite",
@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-instances"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-core",
  "fs4",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-java"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-core",
  "dbl-download",
@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-launch"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-auth",
  "dbl-core",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "dbl-loaders"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dbl-core",
  "dbl-download",
