@@ -41,7 +41,8 @@ export function UpdateBanner() {
     const percent = status.state === 'downloading' && status.total ? Math.min(100, Math.floor((status.received / status.total) * 100)) : null;
     return (
       <Bar>
-        <p role="status" className="flex-1">
+        {/* As high as the button that was clicked: nothing below jumps. */}
+        <p role="status" className="flex min-h-11 flex-1 items-center">
           {t(status.state === 'ready' ? 'update.installing' : 'update.downloading', { version: version ?? '' })}
         </p>
         {percent != null && (
