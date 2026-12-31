@@ -24,8 +24,8 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::OnceCell;
 
-use crate::accounts::focus_main;
 use crate::keychain::Keychain;
+use crate::shell::show_main;
 
 type Service = DarkbotService<Arc<AnyStore>>;
 
@@ -74,8 +74,8 @@ fn follow(app: AppHandle, service: Arc<Service>, update: LoginUpdate) -> LoginUp
         tauri::async_runtime::spawn(async move {
             let on_step = |update: LoginUpdate| {
                 if !matches!(update.step, LoginStep::Browser { .. }) {
-                    // Im Browser ist alles getan, hier geht es weiter.
-                    focus_main(&app);
+                    // Im Browser ist alles getan, hier geht es weiter. Das Fenster kann im Tray liegen.
+                    show_main(&app);
                 }
                 let _ = app.emit("darkbot-login", update);
             };
@@ -256,5 +256,16 @@ mod tests {
         let v = serde_json::to_value(LoginFailed { attempt_id: "a", problem }).unwrap();
         assert_eq!((&v["attemptId"], &v["code"]), (&"a".into(), &"RATE_LIMITED".into()));
         assert_eq!((&v["retryAfter"], &v["retryable"]), (&30.into(), &true.into()));
+    }
+
+    /// Im Tray ist das Fenster versteckt, und den Fokus zu setzen ändert daran nichts. Ein echtes Fenster
+    /// gibt es im Test nicht, deshalb am Quelltext geprüft.
+    #[test]
+    fn the_next_step_brings_the_window_back_from_the_tray() {
+        let body = |source: &str, start: &str| -> String {
+            source.lines().skip_while(|l| !l.starts_with(start)).take_while(|l| *l != "}").collect()
+        };
+        assert!(body(include_str!("darkbot.rs"), "fn follow(").contains("show_main(&app)"));
+        assert!(body(include_str!("shell.rs"), "pub fn show_main(").contains(".show()"));
     }
 }

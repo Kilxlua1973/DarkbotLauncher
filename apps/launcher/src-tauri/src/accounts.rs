@@ -166,7 +166,7 @@ struct FailedEvent<'a> {
 }
 
 /// Brings the launcher window to the front after the browser step.
-pub(crate) fn focus_main(app: &AppHandle) {
+fn focus_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.set_focus();
