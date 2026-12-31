@@ -256,6 +256,8 @@ async function use(ui, texts, out) {
 /** Die installierte vorige Version holt sich `version` und startet neu. */
 async function replaceItself(ui, texts, version, out, installed) {
   const before = installed();
+  await ui.see(texts['tutorial.welcome.title'], 40);
+  await ui.click(texts['tutorial.skip']);
   await ui.see(texts['update.ready'].replace('{version}', version), 180);
   await ui.picture(join(out, '1-update-bereit.png'));
   check(`${before} findet und lädt ${version}`, before !== version);
