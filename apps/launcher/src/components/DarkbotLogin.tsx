@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { darkbotState, PLATFORM_NAMES, type AccountState, type LoginStep, type Platform } from '../lib/darkbot';
+import { darkbotState, type AccountState, type LoginStep } from '../lib/darkbot';
 import { useDarkbotLogin } from '../stores/darkbotLogin';
 import { CopyButton } from './CopyButton';
 import { Card, Failure, LINK, PageButton, PRIMARY, SECONDARY, Waiting, Who } from './DarkbotParts';
@@ -133,15 +133,9 @@ function BrowserStep({ step }: { step: Extract<LoginStep, { kind: 'browser' }> }
 
 function SecondStep({ step }: { step: Extract<LoginStep, { kind: 'second' }> }) {
   const t = useT();
-  const { busy, failure, second, resend, cancel } = useDarkbotLogin();
+  const { busy, failure, second, cancel } = useDarkbotLogin();
   const [input, setInput] = useState('');
-  const [sent, setSent] = useState<{ channel: string | null; again: number } | null>(null);
-  const wait = useCountdown(sent?.again);
   const byInput = step.way !== 'device' || step.mail;
-  const sendAgain = async () => {
-    const answer = await resend();
-    if (answer) setSent({ channel: answer.channel, again: Math.floor(Date.now() / 1000) + (answer.nextIn ?? 0) });
-  };
   return (
     <>
       <p className="text-text">{t(`darkbot.second.${step.way}`)}</p>
@@ -187,21 +181,9 @@ function SecondStep({ step }: { step: Extract<LoginStep, { kind: 'second' }> }) 
         </div>
       )}
       <Expires at={step.expiresAt} />
-      {sent && (
-        <p role="status" className="text-sm text-text">
-          {sent.channel ? t('darkbot.second.resentBy', { channel: PLATFORM_NAMES[sent.channel as Platform] ?? sent.channel }) : t('darkbot.second.resent')}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {step.way === 'bot' && (
-          <button type="button" disabled={busy !== null || wait > 0} onClick={() => void sendAgain()} className={SECONDARY}>
-            {wait > 0 ? t('darkbot.second.resendIn', { time: mmss(wait) }) : t('darkbot.second.resend')}
-          </button>
-        )}
-        <button type="button" onClick={cancel} className={SECONDARY}>
-          {t('login.cancel')}
-        </button>
-      </div>
+      <button type="button" onClick={cancel} className={`self-start ${SECONDARY}`}>
+        {t('login.cancel')}
+      </button>
     </>
   );
 }

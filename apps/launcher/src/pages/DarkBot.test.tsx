@@ -154,6 +154,7 @@ describe('confirming in the browser', () => {
     ['SERVICE_UNAVAILABLE', {}, /^DarkBot ist gerade nicht erreichbar\./],
     ['MAINTENANCE', { notice: 'Ab 21 Uhr wieder da.' }, /gewartet.*DarkBot schreibt dazu: Ab 21 Uhr wieder da\./],
     ['LOGIN_REJECTED', {}, /^Die Anmeldung wurde abgelehnt\.$/],
+    ['SECOND_STEP_UNKNOWN', {}, /^DarkBot verlangt hier noch einen Schritt, den dieser Launcher nicht kennt\./],
     ['BRAND_NEW_CODE', {}, /^Etwas ist schiefgelaufen\./],
   ])('%s: says so, and one can start again', async (code, more, text) => {
     show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: fail(code, more) });
@@ -225,7 +226,6 @@ describe('second step', () => {
   it.each([
     ['password', 'Passwort deines DarkBot-Kontos', 'PASSWORD_WRONG', 'Das Passwort stimmt nicht.'],
     ['app', 'Code oder Reservecode', 'CODE_WRONG', 'Der Code stimmt nicht oder ist abgelaufen.'],
-    ['bot', 'Code von DarkBot', 'CODE_WRONG', 'Der Code stimmt nicht oder ist abgelaufen.'],
   ] as const)('%s: a typo can be corrected', async (way, label, code, text) => {
     const answers: Answers = { darkbot_login_second: fail(code) };
     const rust = await reach(() => step.second(way), answers);
@@ -257,7 +257,6 @@ describe('second step', () => {
     expect(screen.getByLabelText('Code aus der E-Mail')).toBeInTheDocument();
     expect(screen.getByText('73')).toBeInTheDocument();
     expect(screen.getByText(/Einstellungen → Sicherheit → Anmeldung freigeben/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /noch einmal schicken/ })).toBeNull();
   });
 
   it('without an e-mail there is nothing to type in', async () => {
@@ -265,14 +264,6 @@ describe('second step', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Weiter' })).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Warte auf die Freigabe …');
-  });
-
-  it('only the code from DarkBot can be sent again, and not too often', async () => {
-    const rust = await reach(() => step.second('bot'), { darkbot_login_resend: { channel: 'whatsapp', nextIn: 60, login: null } });
-    await click('Code noch einmal schicken');
-    expect(await screen.findByRole('status')).toHaveTextContent('Ein neuer Code ist unterwegs. Schau bei WhatsApp nach.');
-    expect(button(/^Noch einmal schicken geht in (1:00|0:5\d)$/)).toBeDisabled();
-    expect(rust.sent('darkbot_login_resend')).toEqual([{ attemptId: 'a1' }]);
   });
 });
 
@@ -626,7 +617,7 @@ describe('what Rust can say', () => {
   it('every error code has a text in both languages', () => {
     const list = readRepoFile('crates/dbl-darkbot/src/error.rs').split('pub const ALL_CODES')[1]!.split('];')[0]!;
     const codes = [...list.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]!);
-    expect(codes).toHaveLength(23);
+    expect(codes).toHaveLength(24);
     for (const code of codes) {
       expect(de, code).toHaveProperty([`darkbotError.${code}`]);
       expect(en, code).toHaveProperty([`darkbotError.${code}`]);

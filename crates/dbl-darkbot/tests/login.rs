@@ -242,11 +242,6 @@ async fn second_step_authenticator_app() {
 }
 
 #[tokio::test]
-async fn second_step_code_from_darkbot() {
-    second_step_with_code("darkbot", "darkbot", SecondWay::Bot).await;
-}
-
-#[tokio::test]
 async fn second_step_password() {
     let w = World::new("password").await;
     w.on("POST", "/anmeldung/bot", second("bot_passwort", json!({}))).await;
@@ -366,26 +361,24 @@ async fn new_device_with_mail_only_has_nothing_to_wait_for() {
 }
 
 #[tokio::test]
-async fn asking_darkbot_for_another_code() {
-    let w = World::new("resend").await;
-    w.on("POST", "/anmeldung/bot", second("darkbot", json!({}))).await;
-    let login = w.service.login_code(CODE, true).await.unwrap();
-    let sent = json!({ "ok": true, "kanal": "telegram", "gueltigMinuten": 10, "neuInS": 30 });
-    w.once("POST", "/anmeldung/zweiter-faktor/neu", ok(sent)).await;
-    let r = w.service.login_resend(&login.attempt_id).await.unwrap();
-    assert_eq!((r.channel.as_deref(), r.next_in, r.login), (Some("telegram"), Some(30), None));
-    // DarkBot kann keinen Code zustellen und lässt ohne weitermachen.
-    w.once("POST", "/anmeldung/zweiter-faktor/neu", issued(1, json!({}))).await;
-    let r = w.service.login_resend(&login.attempt_id).await.unwrap();
-    assert!(matches!(r.login.unwrap().step, LoginStep::Confirm { .. }));
-}
+async fn a_second_step_the_launcher_does_not_know_is_named_and_ends_the_attempt() {
+    let nowhere = json!({ "pruefzahl": null, "kanaele": { "email": false, "freigabe": false } });
+    // `darkbot`: den Code im Chat gibt es nur bei der Anmeldung mit Passwort, die der Launcher nicht hat.
+    for (way, extra) in [("fingerabdruck", json!({})), ("darkbot", json!({})), ("geraet", nowhere)] {
+        let w = World::new(&format!("unknown-{way}")).await;
+        w.on("POST", "/anmeldung/bot", second(way, extra.clone())).await;
+        assert_eq!(w.service.login_code(CODE, true).await.unwrap_err(), DarkbotError::SecondStepUnknown, "{way}");
+        assert_eq!(w.service.state().await.unwrap().login, None);
 
-#[tokio::test]
-async fn an_unknown_second_step_is_not_guessed() {
-    let w = World::new("unknown-way").await;
-    w.on("POST", "/anmeldung/bot", second("fingerabdruck", json!({}))).await;
-    let e = w.service.login_code(CODE, true).await.unwrap_err();
-    assert_eq!(e, DarkbotError::Unexpected("faktorWeg".into()));
+        mount_qr(&w, &w.api.uri()).await;
+        w.on("POST", "/anmeldung/qr/status", second(way, extra)).await;
+        let started = w.service.login_browser(|_| Ok(())).await.unwrap();
+        let (steps, on_step) = recorder();
+        let e = w.service.login_wait(&started.attempt_id, &on_step).await.unwrap_err();
+        assert_eq!(e, DarkbotError::SecondStepUnknown, "{way}");
+        assert!(steps.lock().unwrap().is_empty(), "kein leeres Formular");
+        assert_eq!(w.service.state().await.unwrap().login, None);
+    }
 }
 
 #[tokio::test]

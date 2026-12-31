@@ -84,6 +84,9 @@ pub enum DarkbotError {
     #[error("DarkBot hat die Anmeldung abgelehnt.")]
     LoginRejected { notice: Option<String> },
 
+    #[error("DarkBot verlangt einen zweiten Schritt, den dieser Launcher nicht kennt.")]
+    SecondStepUnknown,
+
     #[error("Der Schlüsselbund des Systems ist nicht verfügbar: {0}")]
     KeychainUnavailable(String),
 
@@ -98,7 +101,7 @@ pub enum DarkbotError {
 }
 
 /// Jeder Code, den die Oberfläche übersetzen muss. Gleiche Bedeutung heißt gleich wie in `dbl-auth`.
-pub const ALL_CODES: [&str; 23] = [
+pub const ALL_CODES: [&str; 24] = [
     "LOGIN_CANCELLED",
     "NETWORK_OFFLINE",
     "SERVICE_UNAVAILABLE",
@@ -118,6 +121,7 @@ pub const ALL_CODES: [&str; 23] = [
     "PASSWORD_WRONG",
     "LOGIN_EXPIRED",
     "LOGIN_REJECTED",
+    "SECOND_STEP_UNKNOWN",
     "KEYCHAIN_UNAVAILABLE",
     "STORAGE_ERROR",
     "BROWSER_OPEN_FAILED",
@@ -147,6 +151,7 @@ impl DarkbotError {
             Self::PasswordWrong => "PASSWORD_WRONG",
             Self::LoginExpired => "LOGIN_EXPIRED",
             Self::LoginRejected { .. } => "LOGIN_REJECTED",
+            Self::SecondStepUnknown => "SECOND_STEP_UNKNOWN",
             Self::KeychainUnavailable(_) => "KEYCHAIN_UNAVAILABLE",
             Self::Storage(_) => "STORAGE_ERROR",
             Self::BrowserOpenFailed(_) => "BROWSER_OPEN_FAILED",
@@ -270,6 +275,7 @@ mod tests {
             DarkbotError::PasswordWrong,
             DarkbotError::LoginExpired,
             DarkbotError::LoginRejected { notice: None },
+            DarkbotError::SecondStepUnknown,
             DarkbotError::KeychainUnavailable(d()),
             DarkbotError::Storage(d()),
             DarkbotError::BrowserOpenFailed(d()),

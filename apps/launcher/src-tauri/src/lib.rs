@@ -153,7 +153,6 @@ pub fn run() {
             darkbot::darkbot_login_browser,
             darkbot::darkbot_login_code,
             darkbot::darkbot_login_second,
-            darkbot::darkbot_login_resend,
             darkbot::darkbot_login_confirm,
             darkbot::darkbot_login_cancel,
             darkbot::darkbot_login_open_browser,

@@ -24,5 +24,5 @@ pub mod view;
 
 pub use api::{DarkbotClient, SecondWay};
 pub use error::{DarkbotError, DarkbotResult, EndReason, Problem};
-pub use login::{CodeResent, LoginStep, LoginUpdate};
+pub use login::{LoginStep, LoginUpdate};
 pub use service::{AccountState, DarkbotService, DeviceEnded, LoggedOut, Overview, Part};

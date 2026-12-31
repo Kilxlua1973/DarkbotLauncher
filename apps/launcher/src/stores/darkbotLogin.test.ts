@@ -7,7 +7,6 @@ const rust = vi.hoisted(() => ({
   loginBrowser: vi.fn(),
   loginCode: vi.fn(),
   loginSecond: vi.fn(),
-  loginResend: vi.fn(),
   loginConfirm: vi.fn(),
   loginCancel: vi.fn(),
   loginOpenBrowser: vi.fn(),
@@ -132,7 +131,7 @@ describe('second step', () => {
     expect([s().failure?.code, s().busy]).toEqual([code, null]);
   });
 
-  it.each(['LOGIN_EXPIRED', 'LOGIN_REJECTED', 'ACCOUNT_LOCKED'])('%s ends the attempt', async (code) => {
+  it.each(['LOGIN_EXPIRED', 'LOGIN_REJECTED', 'SECOND_STEP_UNKNOWN', 'ACCOUNT_LOCKED'])('%s ends the attempt', async (code) => {
     rust.loginSecond.mockRejectedValue(problem(code));
     await s().second('x');
     expect([s().attempt, s().failure?.code]).toEqual([null, code]);

@@ -7,15 +7,13 @@ import {
   loginCode,
   loginConfirm,
   loginOpenBrowser,
-  loginResend,
   loginSecond,
   toProblem,
-  type CodeResent,
   type LoginUpdate,
   type Problem,
 } from '../lib/darkbot';
 
-type Busy = 'start' | 'second' | 'resend' | 'confirm';
+type Busy = 'start' | 'second' | 'confirm';
 
 interface DarkbotLoginState {
   attempt: LoginUpdate | null;
@@ -28,7 +26,6 @@ interface DarkbotLoginState {
   startBrowser: () => Promise<void>;
   startCode: (code: string, consent: boolean) => Promise<void>;
   second: (input: string) => Promise<void>;
-  resend: () => Promise<CodeResent | null>;
   /** „Ja, das bin ich“. Bei `true` ist gespeichert; der Schritt bleibt stehen, bis `finish` kommt. */
   confirm: () => Promise<boolean>;
   finish: () => void;
@@ -41,7 +38,7 @@ interface DarkbotLoginState {
 }
 
 /** Damit ist der Versuch vorbei (`is_final` in crates/dbl-darkbot/src/login.rs). */
-const FINAL = ['LOGIN_EXPIRED', 'LOGIN_REJECTED', 'ACCOUNT_LOCKED', 'LOGIN_CANCELLED'];
+const FINAL = ['LOGIN_EXPIRED', 'LOGIN_REJECTED', 'SECOND_STEP_UNKNOWN', 'ACCOUNT_LOCKED', 'LOGIN_CANCELLED'];
 
 /** Ein Abbruch ist kein Fehler. */
 const failed = (problem: Problem) => (problem.code === 'LOGIN_CANCELLED' ? null : problem);
@@ -114,7 +111,6 @@ export const useDarkbotLogin = create<DarkbotLoginState>()((set, get) => {
     second: async (input) => {
       await next('second', (id) => loginSecond(id, input), (attempt) => ({ attempt }));
     },
-    resend: () => next('resend', loginResend, ({ login }) => (login ? { attempt: login } : {})),
     confirm: async () => (await next('confirm', (id) => loginConfirm(id).then(() => true), () => ({ busy: 'confirm' }))) ?? false,
     finish: () => {
       newest++;

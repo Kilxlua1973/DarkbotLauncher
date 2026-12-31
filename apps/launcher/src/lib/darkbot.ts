@@ -11,7 +11,7 @@ export const PLATFORM_NAMES = { whatsapp: 'WhatsApp', discord: 'Discord', telegr
 export type Platform = keyof typeof PLATFORM_NAMES;
 
 export const END_REASONS = ['ended', 'security', 'expired', 'tokenMissing'] as const;
-export const SECOND_WAYS = ['password', 'app', 'bot', 'device'] as const;
+export const SECOND_WAYS = ['password', 'app', 'device'] as const;
 export const BOT_STATES = ['connected', 'connecting', 'needsQr', 'disconnected', 'signedOut', 'stopped', 'unknown'] as const;
 export const BOT_REASONS = ['signedOut', 'refused', 'connection', 'throttled', 'other'] as const;
 
@@ -63,14 +63,6 @@ export type LoginStep =
 export interface LoginUpdate {
   attemptId: string;
   step: LoginStep;
-}
-
-/** „Code noch einmal schicken“: worüber er kommt und wann es wieder geht. */
-export interface CodeResent {
-  channel: string | null;
-  nextIn: number | null;
-  /** DarkBot konnte nicht zustellen und lässt ohne Code weitermachen. */
-  login: LoginUpdate | null;
 }
 
 /** Was der Launcher weiß, ohne DarkBot zu fragen. */
@@ -167,7 +159,6 @@ export const unlessSlowedDown = ({ state }: { state: { error: unknown } }) => (t
 export const loginBrowser = () => call<LoginUpdate>('darkbot_login_browser');
 export const loginCode = (code: string, consent: boolean) => call<LoginUpdate>('darkbot_login_code', { code, consent });
 export const loginSecond = (attemptId: string, input: string) => call<LoginUpdate>('darkbot_login_second', { attemptId, input });
-export const loginResend = (attemptId: string) => call<CodeResent>('darkbot_login_resend', { attemptId });
 export const loginConfirm = (attemptId: string) => call<void>('darkbot_login_confirm', { attemptId });
 /** Ohne ID: was gerade läuft. */
 export const loginCancel = (attemptId: string | null) => call<void>('darkbot_login_cancel', { attemptId });

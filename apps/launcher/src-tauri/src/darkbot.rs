@@ -16,8 +16,8 @@ use dbl_auth::store::AnyStore;
 use dbl_auth::Secret;
 use dbl_darkbot::view::{Device, MessagePage};
 use dbl_darkbot::{
-    config, AccountState, CodeResent, DarkbotClient, DarkbotError, DarkbotResult, DarkbotService, DeviceEnded,
-    LoggedOut, LoginStep, LoginUpdate, Overview, Problem,
+    config, AccountState, DarkbotClient, DarkbotError, DarkbotResult, DarkbotService, DeviceEnded, LoggedOut,
+    LoginStep, LoginUpdate, Overview, Problem,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
@@ -128,19 +128,6 @@ pub async fn darkbot_login_second(
     let service = state.service(&app).await?;
     let update = service.login_second(&attempt_id, &Secret::new(input)).await?;
     Ok(follow(app, service, update))
-}
-
-/// „Code noch einmal schicken“, nur beim Code von DarkBot.
-#[tauri::command]
-pub async fn darkbot_login_resend(
-    app: AppHandle,
-    state: State<'_, DarkbotState>,
-    attempt_id: String,
-) -> Result<CodeResent, Problem> {
-    let service = state.service(&app).await?;
-    let mut sent = service.login_resend(&attempt_id).await?;
-    sent.login = sent.login.map(|update| follow(app, service, update));
-    Ok(sent)
 }
 
 /// „Ja, das bin ich“: erst jetzt wird gespeichert.

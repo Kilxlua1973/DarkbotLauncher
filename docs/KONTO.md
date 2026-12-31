@@ -14,8 +14,9 @@ DarkBot-App; ein eigenes Backend oder eine eigene Datenbank gibt es nicht. Zum S
 - Beim Code fragt der Launcher **vorher** nach der Zustimmung (Datenschutz, Nutzungsbedingungen, Mindestalter
   12 Jahre, unter 16 mit Einverständnis der Eltern). DarkBot verlangt sie, wenn mit dem Code ein neues Konto entsteht,
   und der Code wäre dann schon verbraucht. Ohne Zustimmung sendet der Launcher deshalb nichts.
-- Danach kommt, je nach Konto, ein zweiter Schritt: Code aus der Authenticator-App, Code von DarkBot im Chat, Passwort
-  des DarkBot-Kontos oder, bei einem neuen Gerät, ein Code per E-Mail bzw. die Freigabe auf einem bekannten Gerät.
+- Danach kommt, je nach Konto, ein zweiter Schritt: Code aus der Authenticator-App, Passwort des DarkBot-Kontos oder,
+  bei einem neuen Gerät, ein Code per E-Mail bzw. die Freigabe auf einem bekannten Gerät. Verlangt DarkBot etwas, das
+  der Launcher nicht kennt, sagt er das, statt ein leeres Formular zu zeigen.
 - Zuletzt zeigt der Launcher das Konto: „Bist du das?“ **Erst nach dem Ja wird es gespeichert.** Bei Nein, Abbrechen
   oder Schließen des Launchers beendet er die Sitzung bei DarkBot sofort wieder.
 
@@ -85,8 +86,7 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
 
 - **Anmelden:** `darkbot_login_browser()`, `darkbot_login_code(code, consent)`, `darkbot_login_second(attemptId, input)`
   liefern `{ attemptId, step }` mit `step.kind` = `browser`, `second` oder `confirm`. Dazu
-  `darkbot_login_resend(attemptId)`, `darkbot_login_open_browser(attemptId)`, `darkbot_login_confirm(attemptId)` und
-  `darkbot_login_cancel(attemptId?)`.
+  `darkbot_login_open_browser(attemptId)`, `darkbot_login_confirm(attemptId)` und `darkbot_login_cancel(attemptId?)`.
 - **Konto:** `darkbot_state()` (ohne Netz), `darkbot_overview()`, `darkbot_messages(before?)`,
   `darkbot_messages_read(ids?)` (höchstens 100 IDs, ohne: alle), `darkbot_devices()`, `darkbot_device_end(deviceId)`,
   `darkbot_logout()`, `darkbot_open_page(page)` mit `privacy`, `terms` oder `app`.

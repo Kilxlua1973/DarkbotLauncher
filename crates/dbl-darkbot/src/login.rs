@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::api::{first_step_error, second_step_error, Answer, DarkbotClient, Issued, Resent, Second, SecondWay};
+use crate::api::{first_step_error, second_step_error, Answer, DarkbotClient, Issued, Second, SecondWay};
 use crate::service::DarkbotService;
 use crate::view::Profile;
 use crate::{DarkbotError, DarkbotResult};
@@ -66,18 +66,6 @@ impl LoginStep {
 pub struct LoginUpdate {
     pub attempt_id: String,
     pub step: LoginStep,
-}
-
-/// „Code noch einmal schicken“.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeResent {
-    /// Worüber der Code kommt: `whatsapp`, `discord` oder `telegram`.
-    pub channel: Option<String>,
-    /// So viele Sekunden, bis es noch einmal geht.
-    pub next_in: Option<u64>,
-    /// DarkBot konnte nicht zustellen und lässt ohne Code weitermachen.
-    pub login: Option<LoginUpdate>,
 }
 
 /// Wo ein Versuch steht, mit allem, was nicht an die Oberfläche geht.
@@ -193,7 +181,13 @@ fn normal_code(input: &str) -> Option<Secret> {
 /// Damit ist der Versuch vorbei; bei allen anderen Fehlern darf man es im selben Schritt noch einmal
 /// probieren (Tippfehler, Netz, Bremse).
 fn is_final(e: &DarkbotError) -> bool {
-    matches!(e, DarkbotError::LoginExpired | DarkbotError::LoginRejected { .. } | DarkbotError::AccountLocked { .. })
+    matches!(
+        e,
+        DarkbotError::LoginExpired
+            | DarkbotError::LoginRejected { .. }
+            | DarkbotError::SecondStepUnknown
+            | DarkbotError::AccountLocked { .. }
+    )
 }
 
 impl<S: TokenStore> DarkbotService<S> {
@@ -296,32 +290,6 @@ impl<S: TokenStore> DarkbotService<S> {
                 let update = login.advance(&mut progress, answer, self.now());
                 login.cancel.check()?;
                 update.ok_or_else(|| DarkbotError::Unexpected("status".into()))
-            }
-            Err(e) => {
-                if is_final(&e) {
-                    progress.stage = Stage::Closed;
-                    self.forget(&login);
-                }
-                Err(e)
-            }
-        }
-    }
-
-    /// Nur für [`SecondWay::Bot`]: DarkBot schickt den Code noch einmal.
-    pub async fn login_resend(&self, attempt: &str) -> DarkbotResult<CodeResent> {
-        let login = self.running(attempt)?;
-        let mut progress = login.progress.lock().await;
-        login.cancel.check()?;
-        let ticket = match &progress.stage {
-            Stage::Second { second, .. } if second.way == SecondWay::Bot => &second.ticket,
-            _ => return Err(DarkbotError::LoginExpired),
-        };
-        match self.client.resend(ticket).await.map_err(second_step_error) {
-            Ok(Resent::Sent { channel, next_in }) => Ok(CodeResent { channel, next_in, login: None }),
-            Ok(Resent::Skipped(answer)) => {
-                let update = login.advance(&mut progress, answer, self.now());
-                login.cancel.check()?;
-                Ok(CodeResent { channel: None, next_in: None, login: update })
             }
             Err(e) => {
                 if is_final(&e) {

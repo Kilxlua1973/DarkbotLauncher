@@ -190,8 +190,6 @@ pub enum SecondWay {
     Password,
     /// Code aus der Authenticator-App (`totp`).
     App,
-    /// Code, den DarkBot im Chat schickt (`darkbot`).
-    Bot,
     /// Neues Gerät: Code aus der E-Mail oder Freigabe auf einem bekannten Gerät (`geraet`).
     Device,
 }
@@ -297,21 +295,6 @@ struct RenewReply {
 
 #[derive(Deserialize)]
 struct Done {}
-
-/// Antwort auf „Code noch einmal schicken“.
-pub(crate) enum Resent {
-    /// Unterwegs über diese Plattform; so viele Sekunden, bis es noch einmal geht.
-    Sent { channel: Option<String>, next_in: Option<u64> },
-    /// DarkBot kann nicht zustellen und lässt ohne Code weitermachen.
-    Skipped(Answer),
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ResentReply {
-    kanal: Option<String>,
-    neu_in_s: Option<f64>,
-}
 
 /// Zeitangabe der API als ganze Zahl in vernünftigen Grenzen.
 fn bounded(value: Option<f64>, default: u32, min: u32, max: u32) -> u32 {
@@ -467,7 +450,7 @@ impl DarkbotClient {
                 let body = json!({ "vorgang": ticket.expose(), "passwort": input.expose() });
                 self.login("/anmeldung/bot/passwort", body).await
             }
-            SecondWay::App | SecondWay::Bot | SecondWay::Device => {
+            SecondWay::App | SecondWay::Device => {
                 let body = json!({ "vorgang": ticket.expose(), "code": input.expose().trim() });
                 self.login("/anmeldung/zweiter-faktor", body).await
             }
@@ -477,20 +460,6 @@ impl DarkbotClient {
     /// Fragt nach, ob ein bekanntes Gerät diese Anmeldung freigegeben hat.
     pub(crate) async fn approval(&self, ticket: &Secret) -> CallResult<Answer> {
         self.login("/anmeldung/freigabe", json!({ "vorgang": ticket.expose() })).await
-    }
-
-    /// Lässt DarkBot den Code für [`SecondWay::Bot`] noch einmal schicken.
-    pub(crate) async fn resend(&self, ticket: &Secret) -> CallResult<Resent> {
-        let body = json!({ "vorgang": ticket.expose() });
-        let make = || self.request(Method::POST, "/anmeldung/zweiter-faktor/neu", None, Some(&body));
-        let (v, time): (Value, _) = self.call(&CancelToken::new(), Retry::ConnectOnly, make).await?;
-        if v.get("sitzung").is_some() || v.get("faktorWeg").is_some() {
-            let r = serde_json::from_value(v).map_err(|_| invalid("anmeldung"))?;
-            return Ok(Resent::Skipped(self.answer(r, time).await?));
-        }
-        let r: ResentReply = serde_json::from_value(v).map_err(|_| invalid("kanal"))?;
-        let next_in = r.neu_in_s.map(|s| bounded(Some(s), 0, 0, 3600).into());
-        Ok(Resent::Sent { channel: r.kanal.and_then(|k| tidy(&k, 20)), next_in })
     }
 
     /// Eine Anfrage, die eine Sitzung ausstellen kann. Sie wird nie abgebrochen: Wer sie fallen ließe,
@@ -513,22 +482,22 @@ impl DarkbotClient {
             return Ok(Answer::Issued(Box::new(Issued { pair, profile: konto.into(), new_account })));
         }
         if let Some(way) = r.faktor_weg.as_deref() {
+            let k = r.kanaele.unwrap_or_default();
+            let number = r.pruefzahl.and_then(Digits::text);
+            let approval = k.freigabe && number.is_some();
             let way = match way {
                 "bot_passwort" => SecondWay::Password,
                 "totp" => SecondWay::App,
-                "darkbot" => SecondWay::Bot,
-                "geraet" => SecondWay::Device,
-                // Ein Schritt, den dieser Launcher noch nicht kennt.
-                _ => return Err(invalid("faktorWeg")),
+                "geraet" if k.email || approval => SecondWay::Device,
+                // Unbekannt, oder ein neues Gerät ganz ohne Weg: Das wäre nur ein leeres Formular.
+                _ => return Err(CallError::Failed(DarkbotError::SecondStepUnknown)),
             };
-            let k = r.kanaele.unwrap_or_default();
-            let number = r.pruefzahl.and_then(Digits::text);
             return Ok(Answer::Second(Second {
                 way,
                 ticket: r.vorgang.ok_or_else(|| invalid("vorgang"))?,
                 valid_secs: i64::from(bounded(r.gueltig_minuten, 5, 1, 60)) * 60,
                 mail: way == SecondWay::Device && k.email,
-                approval: way == SecondWay::Device && k.freigabe && number.is_some(),
+                approval: way == SecondWay::Device && approval,
                 number,
             }));
         }
