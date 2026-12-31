@@ -3,15 +3,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use dbl_auth::accounts::AccountsFile;
-use dbl_auth::store::{MemoryStore, TokenStore};
-use dbl_auth::{AccountService, AuthClient, AuthError, CancelToken, LoginEvent, Secret, Step, XboxProblem};
+use dbl_auth::store::{AnyStore, MemoryStore, TokenStore};
+use dbl_auth::{AccountService, AuthClient, AuthError, AuthResult, CancelToken, LoginEvent, Secret, Step, XboxProblem};
 use dbl_core::account::{AccountStatus, SkinModel, TokenKind};
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path};
@@ -87,16 +88,18 @@ fn temp(name: &str) -> PathBuf {
 
 fn service(s: &MockServer, name: &str) -> (Arc<AccountService<MemoryStore>>, PathBuf) {
     let p = temp(name);
-    let clock = Arc::new(|| NOW);
-    (
-        Arc::new(AccountService::with_clock(
-            AuthClient::for_tests(&s.uri()).unwrap(),
-            MemoryStore::default(),
-            p.clone(),
-            clock,
-        )),
-        p,
-    )
+    (Arc::new(start(s, &p, MemoryStore::default())), p)
+}
+
+/// The launcher starts: accounts from the file, tokens from `store`.
+fn start<T: TokenStore>(s: &MockServer, p: &Path, store: T) -> AccountService<T> {
+    AccountService::with_clock(AuthClient::for_tests(&s.uri()).unwrap(), store, p.to_path_buf(), Arc::new(|| NOW))
+}
+
+/// What the launcher uses while `keychain` stays locked until `open` is true.
+fn locked(keychain: Arc<MemoryStore>, open: Arc<AtomicBool>) -> Arc<AnyStore> {
+    let locked = || AuthError::KeychainUnavailable("gesperrt".into());
+    Arc::new(AnyStore::open(keychain, move || open.load(Ordering::SeqCst).then_some(()).ok_or_else(locked)))
 }
 
 /// Opens the "browser": answers the redirect like Microsoft would.
@@ -696,19 +699,77 @@ async fn code_and_refresh_token_are_never_sent_twice() {
 
 #[tokio::test]
 async fn unavailable_keychain_never_signs_anybody_out() {
-    use dbl_auth::store::AnyStore;
     let s = server().await;
     let (_, p, id) = seeded(&s, "volatile").await;
     // Next start: keychain locked → memory fallback without the tokens
-    let svc = AccountService::with_clock(
-        AuthClient::for_tests(&s.uri()).unwrap(),
-        AnyStore::Memory(MemoryStore::default()),
-        p.clone(),
-        Arc::new(|| NOW),
-    );
+    let svc = start(&s, &p, locked(Arc::default(), Arc::default()));
     assert_eq!(svc.session(&id).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
     assert_eq!(svc.refresh_all().await, 0);
     assert_eq!(svc.summaries().await.unwrap()[0].status, AccountStatus::Ready, "bleibt angemeldet");
+    cleanup(&p);
+}
+
+#[tokio::test]
+async fn a_keychain_that_comes_back_keeps_every_minecraft_account() {
+    let s = server().await;
+    let p = temp("keychain-back");
+    let (keychain, open) = (Arc::new(MemoryStore::default()), Arc::new(AtomicBool::new(false)));
+    let earlier = start(&s, &p, keychain.clone());
+    let first = earlier.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.a")).await.unwrap();
+
+    // Next start: locked. A second account signs in, its tokens are only in memory.
+    let store = locked(keychain.clone(), open.clone());
+    let svc = start(&s, &p, store.clone());
+    Mock::given(path("/mc/minecraft/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": UUID.replace('0', "1"), "name": "Zwei" })))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&s)
+        .await;
+    let second = svc.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.b")).await.unwrap();
+    assert_ne!(first.id, second.id);
+    assert_eq!(svc.session(&first.id).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
+    svc.session(&second.id).await.unwrap();
+
+    // Unlocked: both can play, now and after the next start.
+    open.store(true, Ordering::SeqCst);
+    store.recheck().unwrap();
+    for svc in [svc, start(&s, &p, locked(keychain, open))] {
+        for id in [&first.id, &second.id] {
+            assert_eq!(svc.session(id).await.unwrap().access_token, Secret::new(mc_token()));
+        }
+        assert!(svc.summaries().await.unwrap().iter().all(|a| a.status == AccountStatus::Ready));
+    }
+    cleanup(&p);
+}
+
+/// The keychain comes back just while a token is being looked up.
+#[derive(Default)]
+struct ComesBack(AtomicBool);
+
+impl TokenStore for ComesBack {
+    fn save(&self, _: &str, _: TokenKind, _: &Secret) -> AuthResult<()> {
+        Ok(())
+    }
+    fn load(&self, _: &str, _: TokenKind) -> AuthResult<Option<Secret>> {
+        self.0.store(true, Ordering::SeqCst);
+        Ok(None)
+    }
+    fn delete(&self, _: &str, _: TokenKind) -> AuthResult<()> {
+        Ok(())
+    }
+    fn volatile_fallback(&self) -> bool {
+        !self.0.load(Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn a_keychain_that_comes_back_while_loading_is_not_a_sign_out() {
+    let s = server().await;
+    let (_, p, id) = seeded(&s, "comes-back").await;
+    let svc = start(&s, &p, ComesBack::default());
+    assert_eq!(svc.session(&id).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
+    assert_eq!(svc.summaries().await.unwrap()[0].status, AccountStatus::Ready);
     cleanup(&p);
 }
 
@@ -740,15 +801,9 @@ async fn game_no_longer_owned_ends_offline_start() {
 
 #[tokio::test]
 async fn removing_in_memory_mode_never_orphans_keychain_entries() {
-    use dbl_auth::store::AnyStore;
     let s = server().await;
     let (_, p, id) = seeded(&s, "remove-volatile").await;
-    let svc = AccountService::with_clock(
-        AuthClient::for_tests(&s.uri()).unwrap(),
-        AnyStore::Memory(MemoryStore::default()),
-        p.clone(),
-        Arc::new(|| NOW),
-    );
+    let svc = start(&s, &p, locked(Arc::default(), Arc::default()));
     assert_eq!(svc.remove(&id).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
     assert_eq!(svc.summaries().await.unwrap().len(), 1, "Konto bleibt, bis der Schlüsselbund wieder geht");
     // an account signed in during this memory-mode session can be removed

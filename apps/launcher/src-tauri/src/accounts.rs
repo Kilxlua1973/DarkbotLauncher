@@ -36,7 +36,7 @@ struct Attempt {
 pub struct AccountsState {
     accounts_path: PathBuf,
     keychain: Arc<Keychain>,
-    service: OnceCell<Result<(Arc<Service>, bool), CommandError>>,
+    service: OnceCell<Result<Arc<Service>, CommandError>>,
     attempt: std::sync::Mutex<Option<Attempt>>,
 }
 
@@ -59,17 +59,15 @@ impl AccountsState {
         Ok(session?)
     }
 
-    /// The service, created on first use.
+    /// The service, created on first use, and whether logins are kept: the keychain can come back.
     async fn service(&self) -> Result<(Arc<Service>, bool), CommandError> {
-        self.service
-            .get_or_init(|| async {
-                let client = AuthClient::official().map_err(CommandError::from)?;
-                let store = self.keychain.store().await.map_err(CommandError::from)?;
-                let persistent = store.persistent();
-                Ok((Arc::new(AccountService::new(client, store, self.accounts_path.clone())), persistent))
-            })
-            .await
-            .clone()
+        let store = self.keychain.store().await.map_err(CommandError::from)?;
+        let persistent = store.persistent();
+        let build = || async {
+            let client = AuthClient::official().map_err(CommandError::from)?;
+            Ok(Arc::new(AccountService::new(client, store, self.accounts_path.clone())))
+        };
+        Ok((self.service.get_or_init(build).await.clone()?, persistent))
     }
 
     /// Replaces a running login with a new one (cancelling the old one cleanly).
@@ -395,4 +393,28 @@ pub fn refresh_in_background(app: AppHandle) {
             emit_accounts_changed(&app);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use dbl_auth::store::{MemoryStore, TokenStore};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_keychain_that_comes_back_is_noticed_without_a_restart() {
+        let open = Arc::new(AtomicBool::new(false));
+        let unlocked = open.clone();
+        let locked = || AuthError::KeychainUnavailable("locked".into());
+        let probe = move || unlocked.load(Ordering::SeqCst).then_some(()).ok_or_else(locked);
+        let keychain = Arc::new(Keychain::default());
+        let store = keychain.open(MemoryStore::default(), probe).await.unwrap();
+        let state = AccountsState::new(PathBuf::from("accounts.json"), keychain);
+        assert!(!state.service().await.unwrap().1);
+        open.store(true, Ordering::SeqCst);
+        store.recheck().unwrap();
+        assert!(state.service().await.unwrap().1);
+    }
 }

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::*;
 use dbl_auth::store::{AnyStore, MemoryStore, TokenStore};
-use dbl_auth::Secret;
+use dbl_auth::{AuthError, Secret};
 use dbl_core::account::TokenKind;
 use dbl_core::role::Role;
 use dbl_darkbot::file::DarkbotFile;
@@ -274,7 +274,7 @@ async fn outages_never_sign_anybody_out() {
 
 /// Dienst mit Speicher-Ersatz, wie ihn der Launcher ohne Schlüsselbund benutzt.
 fn without_keychain(w: &World) -> DarkbotService<AnyStore> {
-    let store = AnyStore::Memory(MemoryStore::default());
+    let store = AnyStore::open(MemoryStore::default(), || Err(AuthError::KeychainUnavailable("gesperrt".into())));
     let client = DarkbotClient::for_tests(&w.api.uri()).unwrap();
     DarkbotService::with_clock(client, store, w.path.clone(), Arc::new(|| {}), Arc::new(|| NOW))
 }

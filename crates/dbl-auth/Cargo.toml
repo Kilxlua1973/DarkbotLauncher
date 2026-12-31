@@ -10,7 +10,7 @@ rust-version.workspace = true
 default = []
 # Echte OS-Keychain (Windows-Anmeldeinformationen, macOS-Schlüsselbund, Linux Secret Service).
 # Die Tauri-App schaltet das ein; Tests nutzen den Speicher im Arbeitsspeicher.
-keychain = ["dep:keyring"]
+keychain = ["dep:keyring", "dep:keyring-core", "dep:zbus-secret-service-keyring-store"]
 # Local mock-server addresses for tests. Never enabled in the app: release and dev builds
 # of the launcher can only talk to the official services.
 test-endpoints = []
@@ -30,6 +30,12 @@ base64 = "=0.23.1"
 getrandom = "=0.4.4"
 uuid.workspace = true
 keyring = { version = "=4.2.0", optional = true }
+
+# Zwei Bausteine von `keyring`, die es ohnehin mitbringt: Es selbst verbindet sich unter Linux nur einmal mit
+# dem Schlüsselbund-Dienst und merkt sich einen Fehler bis zum Programmende.
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+keyring-core = { version = "=1.1.1", optional = true }
+zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"], optional = true }
 
 [dev-dependencies]
 # Integration tests get the mock-server addresses through the feature above.

@@ -11,7 +11,8 @@
 //! There is deliberately no file fallback: without a keychain, tokens live in memory only.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use dbl_core::account::{keychain_entry, TokenKind};
 
@@ -24,14 +25,20 @@ pub trait TokenStore: Send + Sync + 'static {
     /// Delete; a missing entry is not an error.
     fn delete(&self, account_id: &str, kind: TokenKind) -> AuthResult<()>;
     /// Memory-only fallback because the real keychain is unavailable? Then a missing token
-    /// does NOT mean "signed out" (it may well be in the keychain).
+    /// does NOT mean "signed out" (it may well be in the keychain). Ask before loading: the
+    /// keychain can come back at any moment.
     fn volatile_fallback(&self) -> bool {
         false
     }
+    /// Looks for the keychain again (blocking, can wait for an unlock dialog). What was only in
+    /// memory moves there. The error says why the keychain is still unavailable.
+    fn recheck(&self) -> AuthResult<()> {
+        Ok(())
+    }
 }
 
-/// Ein Speicher für mehrere Dienste (Minecraft-Konten und DarkBot-Konto): Der Schlüsselbund wird
-/// nur einmal geprüft und fragt höchstens einmal nach der Freigabe.
+/// Ein Speicher für mehrere Dienste (Minecraft-Konten und DarkBot-Konto): Der Schlüsselbund wird für
+/// alle zusammen geprüft und fragt nicht für jeden einzeln nach der Freigabe.
 impl<S: TokenStore> TokenStore for Arc<S> {
     fn save(&self, account_id: &str, kind: TokenKind, token: &Secret) -> AuthResult<()> {
         (**self).save(account_id, kind, token)
@@ -44,6 +51,9 @@ impl<S: TokenStore> TokenStore for Arc<S> {
     }
     fn volatile_fallback(&self) -> bool {
         (**self).volatile_fallback()
+    }
+    fn recheck(&self) -> AuthResult<()> {
+        (**self).recheck()
     }
 }
 
@@ -138,6 +148,10 @@ impl<R: RawSecretStore> TokenStore for ChunkedStore<R> {
     }
 }
 
+fn lock<T>(m: &Mutex<T>) -> AuthResult<MutexGuard<'_, T>> {
+    m.lock().map_err(|_| AuthError::KeychainUnavailable("Speicher gesperrt".into()))
+}
+
 /// Entries in memory (tests, and the "until the launcher closes" mode without keychain).
 #[derive(Default)]
 pub struct MemoryRaw {
@@ -149,8 +163,8 @@ pub struct MemoryRaw {
 }
 
 impl MemoryRaw {
-    fn map(&self) -> AuthResult<std::sync::MutexGuard<'_, HashMap<String, String>>> {
-        self.inner.lock().map_err(|_| AuthError::KeychainUnavailable("Speicher gesperrt".into()))
+    fn map(&self) -> AuthResult<MutexGuard<'_, HashMap<String, String>>> {
+        lock(&self.inner)
     }
 
     pub fn len(&self) -> usize {
@@ -203,12 +217,28 @@ pub struct KeyringRaw;
 #[cfg(feature = "keychain")]
 impl KeyringRaw {
     fn entry(user: &str) -> AuthResult<keyring::Entry> {
-        keyring::Entry::new(dbl_core::brand::APP_ID, user).map_err(|e| AuthError::KeychainUnavailable(e.to_string()))
+        let service = dbl_core::brand::APP_ID;
+        #[cfg(any(windows, target_os = "macos"))]
+        let entry = keyring::Entry::new(service, user);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let entry = keyring_core::Entry::new(service, user).map(|inner| keyring::Entry { inner });
+        entry.map_err(|e| AuthError::KeychainUnavailable(e.to_string()))
+    }
+
+    /// Linux: `keyring` connects to the Secret Service only once and remembers a failure until the
+    /// program ends. That service may have started, or restarted, since: connect anew.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn connect() -> AuthResult<()> {
+        let store = zbus_secret_service_keyring_store::Store::new();
+        keyring_core::set_default_store(store.map_err(|e| AuthError::KeychainUnavailable(e.to_string()))?);
+        Ok(())
     }
 
     /// Is a working keychain available? Writes, reads and deletes a probe entry, so a
     /// locked or missing Secret Service is detected before any login.
     pub fn probe() -> AuthResult<()> {
+        #[cfg(not(any(windows, target_os = "macos")))]
+        Self::connect()?;
         let e = Self::entry("probe")?;
         e.set_password("ok").map_err(|e| AuthError::KeychainUnavailable(e.to_string()))?;
         let back = e.get_password().map_err(|e| AuthError::KeychainUnavailable(e.to_string()))?;
@@ -241,53 +271,92 @@ impl RawSecretStore for KeyringRaw {
     }
 }
 
-/// The keychain with splitting of long tokens.
-#[cfg(feature = "keychain")]
-pub type KeyringStore = ChunkedStore<KeyringRaw>;
+/// Keychain if available, otherwise memory ("signed in until the launcher closes"). A keychain
+/// that was only locked can come back later, see [`TokenStore::recheck`]; from then on it stays.
+pub struct AnyStore {
+    keychain: Box<dyn TokenStore>,
+    /// Does the keychain work? Blocking, can wait for an unlock dialog.
+    probe: Box<dyn Fn() -> AuthResult<()> + Send + Sync>,
+    found: AtomicBool,
+    memory: Mutex<Memory>,
+    probing: Mutex<()>,
+}
 
-/// Keychain if available, otherwise memory ("signed in until the launcher closes").
-pub enum AnyStore {
-    #[cfg(feature = "keychain")]
-    Keychain(KeyringStore),
-    Memory(MemoryStore),
+#[derive(Default)]
+struct Memory {
+    store: MemoryStore,
+    /// Saved or deleted only here so far; the keychain does not know about it.
+    changed: Vec<(String, TokenKind)>,
 }
 
 impl AnyStore {
-    /// Probes the keychain once (blocking call, run it off the async threads).
-    #[cfg(feature = "keychain")]
-    pub fn detect() -> (Self, Option<AuthError>) {
-        match KeyringRaw::probe() {
-            Ok(()) => (Self::Keychain(ChunkedStore(KeyringRaw)), None),
-            Err(e) => (Self::Memory(MemoryStore::default()), Some(e)),
-        }
+    /// Probes the keychain (blocking call, run it off the async threads).
+    pub fn open(keychain: impl TokenStore, probe: impl Fn() -> AuthResult<()> + Send + Sync + 'static) -> Self {
+        let store = Self {
+            keychain: Box::new(keychain),
+            probe: Box::new(probe),
+            found: AtomicBool::new(false),
+            memory: Mutex::default(),
+            probing: Mutex::default(),
+        };
+        let _ = store.recheck(); // without a keychain: memory
+        store
     }
 
     /// Are tokens kept across restarts?
     pub fn persistent(&self) -> bool {
-        !matches!(self, Self::Memory(_))
+        self.found.load(Ordering::SeqCst)
     }
 
-    fn inner(&self) -> &dyn TokenStore {
-        match self {
-            #[cfg(feature = "keychain")]
-            Self::Keychain(s) => s,
-            Self::Memory(s) => s,
+    /// Runs `f` where the tokens are right now. `changes`: the entry it saves or deletes.
+    fn on<T>(
+        &self,
+        changes: Option<(&str, TokenKind)>,
+        f: impl FnOnce(&dyn TokenStore) -> AuthResult<T>,
+    ) -> AuthResult<T> {
+        if !self.persistent() {
+            let mut memory = lock(&self.memory)?;
+            // Everything may have moved while this waited for the lock.
+            if !self.persistent() {
+                let entry = changes.map(|(id, kind)| (id.to_string(), kind));
+                if let Some(entry) = entry.filter(|e| !memory.changed.contains(e)) {
+                    memory.changed.push(entry);
+                }
+                return f(&memory.store);
+            }
         }
+        f(&*self.keychain)
     }
 }
 
 impl TokenStore for AnyStore {
     fn save(&self, account_id: &str, kind: TokenKind, token: &Secret) -> AuthResult<()> {
-        self.inner().save(account_id, kind, token)
+        self.on(Some((account_id, kind)), |s| s.save(account_id, kind, token))
     }
     fn load(&self, account_id: &str, kind: TokenKind) -> AuthResult<Option<Secret>> {
-        self.inner().load(account_id, kind)
+        self.on(None, |s| s.load(account_id, kind))
     }
     fn delete(&self, account_id: &str, kind: TokenKind) -> AuthResult<()> {
-        self.inner().delete(account_id, kind)
+        self.on(Some((account_id, kind)), |s| s.delete(account_id, kind))
     }
     fn volatile_fallback(&self) -> bool {
         !self.persistent()
+    }
+    fn recheck(&self) -> AuthResult<()> {
+        // One at a time: two probes would take away each other's entry.
+        let _one = lock(&self.probing)?;
+        (self.probe)()?;
+        let mut memory = lock(&self.memory)?;
+        for (id, kind) in &memory.changed {
+            match memory.store.load(id, *kind)? {
+                Some(token) => self.keychain.save(id, *kind, &token)?,
+                None => self.keychain.delete(id, *kind)?,
+            }
+        }
+        // Only now: if something went wrong above, everything is still in memory.
+        self.found.store(true, Ordering::SeqCst);
+        *memory = Memory::default();
+        Ok(())
     }
 }
 
@@ -359,19 +428,94 @@ mod tests {
         assert_eq!(s.load("a", TokenKind::MicrosoftRefresh).unwrap(), None);
     }
 
+    /// A keychain that can be locked and unlocked, and the store that uses it.
+    fn locked() -> (Arc<MemoryStore>, Arc<AtomicBool>, AnyStore) {
+        let (keychain, open) = (Arc::new(MemoryStore::default()), Arc::new(AtomicBool::new(false)));
+        let unlocked = open.clone();
+        let locked = || AuthError::KeychainUnavailable("gesperrt".into());
+        let probe = move || unlocked.load(Ordering::SeqCst).then_some(()).ok_or_else(locked);
+        let store = AnyStore::open(keychain.clone(), probe);
+        (keychain, open, store)
+    }
+
+    const KIND: TokenKind = TokenKind::MicrosoftRefresh;
+
+    fn secret(s: &str) -> Secret {
+        Secret::new(s)
+    }
+
     #[test]
-    fn memory_mode_is_not_persistent() {
-        assert!(!AnyStore::Memory(MemoryStore::default()).persistent());
+    fn a_keychain_that_comes_back_takes_over_and_loses_nothing() {
+        let (keychain, open, store) = locked();
+        for id in ["untouched", "renewed", "removed"] {
+            keychain.save(id, KIND, &secret("old")).unwrap();
+        }
+        // Still locked: only the memory counts, and it does not know the old entries.
+        assert!(!store.persistent() && store.volatile_fallback());
+        assert_eq!(store.load("untouched", KIND).unwrap(), None);
+        store.save("renewed", KIND, &secret("new")).unwrap();
+        store.save("added", KIND, &secret(&long(2500, 0))).unwrap();
+        store.save("removed", KIND, &secret("new")).unwrap();
+        store.delete("removed", KIND).unwrap();
+        assert_eq!(store.recheck().unwrap_err(), AuthError::KeychainUnavailable("gesperrt".into()));
+        assert_eq!(store.load("renewed", KIND).unwrap(), Some(secret("new")));
+
+        open.store(true, Ordering::SeqCst);
+        store.recheck().unwrap();
+        assert!(store.persistent() && !store.volatile_fallback());
+        let expected = [
+            ("untouched", Some(secret("old"))),
+            ("renewed", Some(secret("new"))),
+            ("added", Some(secret(&long(2500, 0)))),
+            ("removed", None),
+        ];
+        for (id, token) in expected {
+            assert_eq!(store.load(id, KIND).unwrap(), token, "{id}");
+            assert_eq!(keychain.load(id, KIND).unwrap(), token, "{id}, after a restart");
+        }
+        // From now on everything goes straight there, also when it is locked again later.
+        store.save("added", KIND, &secret("later")).unwrap();
+        open.store(false, Ordering::SeqCst);
+        assert!(store.recheck().is_err() && store.persistent());
+        assert_eq!(keychain.load("added", KIND).unwrap(), Some(secret("later")));
+        assert_eq!(store.load("added", KIND).unwrap(), Some(secret("later")));
+    }
+
+    #[test]
+    fn a_move_that_fails_halfway_leaves_everything_in_memory() {
+        let (keychain, open, store) = locked();
+        keychain.save("b", KIND, &secret("old")).unwrap();
+        store.save("a", KIND, &secret("a1")).unwrap();
+        store.save("b", KIND, &secret("b1")).unwrap();
+        open.store(true, Ordering::SeqCst);
+        *keychain.0.fail_after_sets.lock().unwrap() = Some(1);
+        assert!(store.recheck().is_err());
+        assert!(!store.persistent());
+        for (id, token) in [("a", "a1"), ("b", "b1")] {
+            assert_eq!(store.load(id, KIND).unwrap(), Some(secret(token)));
+        }
+        // The next try brings the rest, with what changed in the meantime.
+        store.save("a", KIND, &secret("a2")).unwrap();
+        *keychain.0.fail_after_sets.lock().unwrap() = None;
+        store.recheck().unwrap();
+        for (id, token) in [("a", "a2"), ("b", "b1")] {
+            assert_eq!(keychain.load(id, KIND).unwrap(), Some(secret(token)));
+        }
     }
 
     #[test]
     fn a_shared_store_behaves_like_the_store_itself() {
-        let shared = Arc::new(AnyStore::Memory(MemoryStore::default()));
+        let (_, open, store) = locked();
+        let shared = Arc::new(store);
         let (a, b) = (shared.clone(), shared);
         TokenStore::save(&a, "id", TokenKind::DarkbotRefresh, &Secret::new("dbe")).unwrap();
         assert_eq!(TokenStore::load(&b, "id", TokenKind::DarkbotRefresh).unwrap(), Some(Secret::new("dbe")));
         // Auch „der Schlüsselbund fehlt gerade“ muss durchkommen, sonst gälte man als abgemeldet.
         assert!(TokenStore::volatile_fallback(&a));
+        // Und auch „noch einmal nachsehen“, sonst täte „Erneut versuchen“ nichts.
+        open.store(true, Ordering::SeqCst);
+        TokenStore::recheck(&a).unwrap();
+        assert!(!TokenStore::volatile_fallback(&b));
         TokenStore::delete(&a, "id", TokenKind::DarkbotRefresh).unwrap();
         assert_eq!(TokenStore::load(&b, "id", TokenKind::DarkbotRefresh).unwrap(), None);
     }

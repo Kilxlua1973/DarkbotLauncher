@@ -830,6 +830,7 @@ dependencies = [
  "dbl-core",
  "getrandom 0.4.4",
  "keyring",
+ "keyring-core",
  "reqwest",
  "serde",
  "serde_json",
@@ -839,6 +840,7 @@ dependencies = [
  "url",
  "uuid",
  "wiremock",
+ "zbus-secret-service-keyring-store",
 ]
 
 [[package]]
