@@ -2,7 +2,7 @@
 //   node scripts/website.mjs WEBSEITE/db/launcher.json
 // Schreibt die Datei, aus der die Seite ihre Download-Knöpfe baut: die neueste veröffentlichte Version mit
 // Adresse, Größe und SHA-256 jeder Datei, alles von GitHub. Antwortet GitHub nicht, bleibt die alte Datei stehen.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -45,6 +45,12 @@ export function pageAllowsGitHub(target) {
   return !existsSync(script) || /github\\?\.com/.test(readFileSync(script, 'utf8'));
 }
 
+/** Never half a file for a visitor; a hard-linked backup keeps the old one. */
+export function save(target, json) {
+  writeFileSync(`${target}.new`, `${JSON.stringify(json, null, 2)}\n`);
+  renameSync(`${target}.new`, target);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const target = process.argv[2];
@@ -56,7 +62,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (res.status === 404) throw new Error('Es gibt noch keine veröffentlichte Version. Erst auf „Publish release“ klicken.');
     if (!res.ok) throw new Error(`GitHub antwortet mit ${res.status}. Später noch einmal versuchen.`);
     const { json, missing } = control(await res.json());
-    writeFileSync(target, `${JSON.stringify(json, null, 2)}\n`);
+    save(target, json);
     console.log(`${target}: Version ${json.version}, ${json.files.length} Dateien.`);
     if (missing.length) console.warn(`Achtung, im Release fehlt: ${missing.join(', ')}.`);
   } catch (e) {

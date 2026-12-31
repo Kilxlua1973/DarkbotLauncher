@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { control, pageAllowsGitHub } from './website.mjs';
+import { control, pageAllowsGitHub, save } from './website.mjs';
 
 const asset = (name, n) => ({
   name,
@@ -65,6 +65,21 @@ test('a page that would show an empty download is noticed before', () => {
     assert.equal(pageAllowsGitHub(target), false);
     page('github\\.com\\/Kilxlua1973');
     assert.equal(pageAllowsGitHub(target), true);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('the new file replaces the old one; a hard-linked backup stays as it was', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dbl-website-'));
+  const target = join(dir, 'launcher.json');
+  try {
+    writeFileSync(target, 'old');
+    linkSync(target, join(dir, 'backup'));
+    save(target, { version: '0.1.1' });
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { version: '0.1.1' });
+    assert.equal(readFileSync(join(dir, 'backup'), 'utf8'), 'old');
+    assert.deepEqual(readdirSync(dir).sort(), ['backup', 'launcher.json']);
   } finally {
     rmSync(dir, { recursive: true });
   }
