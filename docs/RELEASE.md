@@ -160,10 +160,9 @@ Mojang hat die App freigegeben (Bescheid vom 31.12.2026). Auf **Publish** erst k
    macOS steht. Ist ein Build rot: **Re-run failed jobs**. Ist nur „Updates prüfen“ rot, steht dort, welchen Build du neu
    startest (das Symbol neben seinem Namen).
 4. Unter **Releases** liegt jetzt ein **Entwurf** mit allen Installern. Einen davon herunterladen und testen.
-5. **Publish release** klicken. Ab jetzt:
-   - der Download-Knopf auf deiner Webseite zeigt die neue Version,
-   - installierte Launcher finden das Update (beim Start und alle 30 Minuten), laden es im Hintergrund
-     und installieren es beim Beenden oder per „Jetzt neu starten“.
+5. **Publish release** klicken. Ab jetzt finden installierte Launcher das Update (beim Start und alle 30 Minuten), laden
+   es im Hintergrund und installieren es beim Beenden oder per „Jetzt neu starten“.
+6. Den Download auf der Webseite eintragen (nächster Abschnitt).
 
 Etwas stimmt nicht? Das Release löschen und sofort eine korrigierte Version (z. B. 0.2.1) nachschieben. Launcher, die die
 kaputte Version schon heruntergeladen haben, installieren sie sonst beim nächsten Beenden.
@@ -174,14 +173,18 @@ Installer). GitHub markiert sie als „Pre-release“. Installierte Launcher bek
 Hinweis Linux (`.deb`): Das Update fragt beim Beenden einmal nach dem Passwort (Systempaket).
 Beim AppImage ist das nicht nötig.
 
-## Download-Knopf für deine Webseite
+## Download auf deiner Webseite
 
-`docs/download-button.html` – den ganzen Block in deine Seite kopieren, das Repo ist schon eingetragen. Er erkennt
-Windows, macOS und Linux und bietet den passenden Installer an; ohne JavaScript führt er auf die Release-Seite. Sinnvoll
-erst ab der ersten veröffentlichten Version, vorher gibt es dort nichts zum Herunterladen.
+<https://dark-bot.eu/launcher> baut die Download-Knöpfe aus einer kleinen Datei. Dieser Befehl trägt dort die neueste
+veröffentlichte Version ein, mit Größe und Prüfsumme (`WEBSEITE` = Ordner der Webseite auf dem Server):
 
-Der Knopf fragt beim Laden der Seite bei GitHub nach der neuesten Version. Dabei erfährt GitHub die IP-Adresse des
-Besuchers. Das gehört in die Datenschutzerklärung deiner Webseite.
+```bash
+cd ~/DarkbotLauncher
+node scripts/website.mjs WEBSEITE/db/launcher.json
+```
+
+Die Installer selbst bleiben bei GitHub. Wer einen herunterlädt, zeigt GitHub dabei seine IP-Adresse. Das gehört in die
+Datenschutzerklärung der Webseite.
 
 ## Was die Builds sind
 
