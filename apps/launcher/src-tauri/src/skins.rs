@@ -97,8 +97,8 @@ async fn change(
     change: Change,
 ) -> Result<Wardrobe, CommandError> {
     let changed = accounts.wardrobe(app, account, Some(change)).await.map_err(|e| match e.code {
-        // Minecraft said no to exactly this.
-        "UNEXPECTED_STATUS" => err("SKIN_REJECTED", e.message),
+        // Everything else has a code of its own: Minecraft said no to exactly this.
+        "UNEXPECTED_RESPONSE" => err("SKIN_REJECTED", e.message),
         _ => e.into(),
     });
     noted("Skin oder Umhang ändern", changed)

@@ -5,9 +5,9 @@
 //! - [`worlds`] and [`shots`]: worlds and screenshots
 //! - [`modrinth`]: search and versions from the official Modrinth server
 //! - [`plan`]: which files an addition or update means, with everything it needs
-//! - [`known`]: whose file is this?
+//! - [`known`]: which project a file belongs to
 //! - [`take`]: things from another profile
-//! - [`pack`]: modpacks (`.mrpack`)
+//! - [`pack`]: `.mrpack` modpacks
 //!
 //! Files from the internet are only ever loaded from the hosts in [`pack::HOSTS`], and never without
 //! a checksum. Names from outside become paths only through [`names`].
