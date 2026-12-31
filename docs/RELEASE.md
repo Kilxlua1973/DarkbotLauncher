@@ -120,8 +120,9 @@ Sobald du ein Code-Signing-Zertifikat hast, gibt es zwei Wege:
   Windows es einsetzt, muss der Befehl mit `cmd /c` anfangen, z. B. `cmd /c signtool … %WINDOWS_SIGN_SECRET% … %1`,
   ohne Leerzeichen innerhalb eines Arguments.
 
-Ohne Signatur warnt die Action „Windows-Installer ist NICHT signiert“. Dann den Entwurf **nicht**
-veröffentlichen.
+Ohne Signatur warnt die Action „Windows-Installer ist NICHT signiert“. Veröffentlichen geht trotzdem. Windows zeigt dann
+beim ersten Start „Der Computer wurde durch Windows geschützt“, weiter geht es mit **Weitere Informationen → Trotzdem
+ausführen**. Ob die erste Version so herauskommt oder auf ein Zertifikat wartet, entscheidest du.
 
 macOS: Ohne Apple-Entwicklerkonto (99 $/Jahr) blockt der Mac die App beim ersten Öffnen. Dann einmal
 **Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen**.

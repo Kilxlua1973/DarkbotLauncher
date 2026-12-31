@@ -78,11 +78,13 @@ jobs:
           - name: Windows
             platform: windows-latest
             args: ''
+          # Beide auf Intel-Macs (siehe ci.yml): Ein Mac baut auch für den anderen Prozessor. Schafft GitHub die
+          # Intel-Macs ab, hier und in ci.yml wieder macos-latest eintragen.
           - name: macOS (Apple Silicon)
-            platform: macos-latest
+            platform: macos-15-intel
             args: '--target aarch64-apple-darwin'
           - name: macOS (Intel)
-            platform: macos-latest
+            platform: macos-15-intel
             args: '--target x86_64-apple-darwin'
           # GitHub schaltet ubuntu-22.04 am 17. April 2027 ab (Ausfälle ab 23. März). Mit ubuntu-24.04
           # laufen die Pakete nicht mehr auf älteren Systemen wie Ubuntu 22.04 oder Debian 12.
@@ -165,7 +167,7 @@ jobs:
       - name: Hinweis ohne Windows-Signatur
         if: runner.os == 'Windows' && env.HAS_WIN_CERT != 'true' && vars.WINDOWS_SIGN_COMMAND == ''
         shell: bash
-        run: echo "::warning::Windows-Installer ist NICHT signiert – Windows zeigt eine Warnung. Entwurf nicht veröffentlichen, bis das Zertifikat da ist."
+        run: echo "::warning::Windows-Installer ist NICHT signiert – Windows warnt beim ersten Start (docs/RELEASE.md, Abschnitt 4)."
 
       # „Re-run failed jobs“ überspringt create-release: nie in eine veröffentlichte Version hochladen.
       - name: Ist es noch ein Entwurf?

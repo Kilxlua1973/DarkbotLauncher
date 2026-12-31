@@ -67,8 +67,10 @@ jobs:
         include:
           - name: Windows
             platform: windows-latest
+          # Intel, weil macos-latest (Apple Silicon) Ende 2026 zweimal nicht frei wurde. Kostenlos sind für
+          # öffentliche Repos nur die Namen ohne „-large“ und „-xlarge“.
           - name: macOS
-            platform: macos-latest
+            platform: macos-15-intel
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
