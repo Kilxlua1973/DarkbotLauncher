@@ -166,6 +166,37 @@ img.pixel {
   box-shadow: 0 0 0 1px #000; /* auch auf Weiß und Gelb zu sehen */
 }
 
+/* Kästchen zum Ankreuzen und Auswählen, eckig wie der Rest. */
+@layer components {
+  input:is([type='checkbox'], [type='radio']):not(.dbl-switch, .sr-only) {
+    appearance: none;
+    flex: none;
+    width: calc(16 * var(--u));
+    height: calc(16 * var(--u));
+    border: 1px solid var(--dbl-text-muted);
+    background: var(--dbl-background);
+    cursor: pointer;
+  }
+  input:is([type='checkbox'], [type='radio']):not(.dbl-switch, .sr-only):checked {
+    border-color: var(--dbl-accent);
+    background: var(--dbl-primary);
+  }
+  input:is([type='checkbox'], [type='radio']):not(.dbl-switch, .sr-only):checked::before {
+    content: '';
+    display: block;
+    height: 100%;
+    background: #fff;
+    clip-path: polygon(75% 12.5%, 87.5% 12.5%, 87.5% 37.5%, 75% 37.5%, 75% 50%, 62.5% 50%, 62.5% 62.5%, 50% 62.5%, 50% 75%, 25% 75%, 25% 62.5%, 12.5% 62.5%, 12.5% 37.5%, 25% 37.5%, 25% 50%, 50% 50%, 50% 37.5%, 62.5% 37.5%, 62.5% 25%, 75% 25%);
+  }
+  input[type='radio']:not(.sr-only):checked::before {
+    clip-path: inset(28%);
+  }
+  input:is([type='checkbox'], [type='radio']):disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
 .dbl-range {
   appearance: none;
   width: 14rem;
