@@ -11,7 +11,7 @@ describe('i18n', () => {
     expect(translate('fr' as never, 'nav.home')).toBe('Start');
   });
   it('setzt Platzhalter ein und lässt unbekannte stehen', () => {
-    expect(translate('de', 'placeholder.phase', { phase: 3 })).toBe('Geplant in Phase 3.');
-    expect(translate('en', 'placeholder.phase')).toBe('Planned for phase {phase}.');
+    expect(translate('de', 'home.news', { version: '0.2.0' })).toBe('Neu in Version 0.2.0');
+    expect(translate('en', 'home.news')).toBe('New in version {version}');
   });
 });

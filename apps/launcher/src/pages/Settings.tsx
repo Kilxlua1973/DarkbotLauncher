@@ -13,7 +13,6 @@ import { useT } from '../i18n';
 import { openDataFolder } from '../lib/storage';
 import { isTauri } from '../lib/tauri';
 import { useNav } from '../stores/navigation';
-import { isOwner, useSession } from '../stores/session';
 
 const CONTENT: Record<SectionId, ComponentType> = {
   language: LanguageSection,
@@ -32,7 +31,6 @@ export function Settings() {
   const t = useT();
   const errText = useGameErrorText();
   const { go, previous } = useNav();
-  const owner = isOwner(useSession((s) => s.confirmedRole));
   const [category, setCategory] = useState<CategoryId>('general');
   const [query, setQuery] = useState('');
   const [reached, setReached] = useState<SectionId | null>(null);
@@ -99,7 +97,7 @@ export function Settings() {
             type="button"
             aria-label={t('settings.close')}
             title={t('settings.close')}
-            onClick={() => go(previous === 'owner' && !owner ? 'home' : previous)}
+            onClick={() => go(previous)}
             className="flex size-10 items-center justify-center bg-panel-active hover:brightness-125"
           >
             <SettingsIcon name="close" size={12} />

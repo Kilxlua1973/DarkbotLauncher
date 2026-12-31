@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNav } from '../stores/navigation';
 import { readRepoFile } from '../test/repo';
-import { useSession } from '../stores/session';
 import { Logo } from './Logo';
 import { PlayButton } from './PlayButton';
 import { Sidebar } from './Sidebar';
@@ -38,35 +37,19 @@ describe('Logo', () => {
 
 describe('Sidebar', () => {
   beforeEach(() => {
-    useSession.setState({ confirmedRole: null });
     useNav.setState({ page: 'home' });
   });
 
-  it('zeigt alle Menüpunkte, aber ohne Server-Bestätigung keinen Owner', () => {
+  it('zeigt nur Seiten, auf denen es etwas zu tun gibt', () => {
     withQuery(<Sidebar />);
-    for (const name of ['Start', 'Instanzen', 'DarkBot', 'Mods', 'Welten', 'Cosmetics', 'Freunde', 'Server', 'Einstellungen']) {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
-    }
-    expect(screen.queryByRole('button', { name: 'Owner' })).toBeNull();
-  });
-
-  it('auch Admins sehen keinen Owner-Punkt', () => {
-    useSession.setState({ confirmedRole: 'admin' });
-    withQuery(<Sidebar />);
-    expect(screen.queryByRole('button', { name: 'Owner' })).toBeNull();
-  });
-
-  it('zeigt Owner, wenn der Server „owner“ bestätigt hat', () => {
-    useSession.setState({ confirmedRole: 'owner' });
-    withQuery(<Sidebar />);
-    expect(screen.getByRole('button', { name: 'Owner' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Start', 'Instanzen', 'DarkBot', 'Einstellungen']);
   });
 
   it('wechselt die Seite per Klick und markiert sie', async () => {
     withQuery(<Sidebar />);
-    await userEvent.click(screen.getByRole('button', { name: 'Mods' }));
-    expect(useNav.getState().page).toBe('mods');
-    expect(screen.getByRole('button', { name: 'Mods' })).toHaveAttribute('aria-current', 'page');
+    await userEvent.click(screen.getByRole('button', { name: 'Instanzen' }));
+    expect(useNav.getState().page).toBe('instances');
+    expect(screen.getByRole('button', { name: 'Instanzen' })).toHaveAttribute('aria-current', 'page');
   });
 });
 

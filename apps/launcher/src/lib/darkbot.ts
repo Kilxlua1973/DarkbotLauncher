@@ -3,7 +3,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Role } from '../stores/session';
 import { isCommandError, type CommandError } from './accounts';
 import { isTauri } from './tauri';
 
@@ -42,6 +41,9 @@ const call = <T>(command: string, args?: Record<string, unknown>) =>
   invoke<T>(command, args).catch((e: unknown) => {
     throw dated(toProblem(e));
   });
+
+/** Legt allein der Server fest. Der Launcher zeigt sie nur an und rät nie selbst. */
+export type Role = 'user' | 'moderator' | 'admin' | 'owner';
 
 /** Das Konto, wie der Server es beschreibt. */
 export interface Profile {

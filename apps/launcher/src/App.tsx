@@ -7,7 +7,6 @@ import { SplashScreen } from './components/SplashScreen';
 import { DarkBot } from './pages/DarkBot';
 import { Home } from './pages/Home';
 import { Instances } from './pages/Instances';
-import { Placeholder } from './pages/Placeholder';
 import { Settings } from './pages/Settings';
 import { listenAuthEvents } from './lib/accounts';
 import { darkbotData, darkbotState, listenDarkbotEvents } from './lib/darkbot';
@@ -25,7 +24,6 @@ import { useDarkbotLogin } from './stores/darkbotLogin';
 import { useDownloads } from './stores/downloads';
 import { useImporter } from './stores/importer';
 import { useNav } from './stores/navigation';
-import { isOwner, useSession } from './stores/session';
 import { useSettings } from './stores/settings';
 import { applyTheme } from './theme/applyTheme';
 import { resolveTheme } from './theme/themes';
@@ -187,13 +185,6 @@ function useDarkbot() {
 
   useEffect(() => useDarkbotLogin.getState().restore(state?.login ?? null), [state?.login]);
 
-  // Nur was DarkBot in diesem Lauf bestätigt hat. Ohne Konto ist auch die Rolle weg.
-  const role = state?.account ? (state.profile?.role ?? null) : null;
-  useEffect(() => {
-    useSession.getState().setConfirmedRole(role);
-    if (!isOwner(role) && useNav.getState().page === 'owner') useNav.getState().go('home');
-  }, [role]);
-
   // Nach dem Abmelden oder einem Wechsel bleibt nichts vom vorigen Konto im Speicher.
   const { username, signedInAt } = state?.account ?? {};
   useEffect(() => {
@@ -256,10 +247,8 @@ export function App({ splashMs = 900 }: AppProps) {
             <Settings />
           ) : page === 'instances' ? (
             <Instances />
-          ) : page === 'darkbot' ? (
-            <DarkBot />
           ) : (
-            <Placeholder page={page} />
+            <DarkBot />
           )}
           </div>
         </main>

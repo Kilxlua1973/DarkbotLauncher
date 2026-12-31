@@ -7,9 +7,11 @@ import { PlayButton, type InstanceOption } from '../components/PlayButton';
 import { useT } from '../i18n';
 import { activeAccount, listAccounts } from '../lib/accounts';
 import { canStart, INSTANCES_KEY, listInstances } from '../lib/game';
+import { NEWS } from '../lib/news';
 import { useAuth } from '../stores/auth';
 import { useGame } from '../stores/game';
 import { useNav } from '../stores/navigation';
+import { useSettings } from '../stores/settings';
 
 export function Home() {
   const t = useT();
@@ -23,6 +25,7 @@ export function Home() {
     .map((i) => ({ id: i.id, name: i.name, version: i.minecraft }));
   const game = useGame();
   const go = useNav((s) => s.go);
+  const language = useSettings((s) => s.language);
   // A deleted selection falls back to the first instance (like the play button does).
   const current = instances.find((i) => i.id === selected)?.id ?? instances[0]?.id ?? null;
   const slot = current ? game.slots[current] : undefined;
@@ -39,7 +42,7 @@ export function Home() {
   return (
     <section className="dbl-home-bg relative flex h-full flex-col gap-8 overflow-auto p-10">
       <header>
-        <h1 className="font-pixel text-4xl text-text">{t('home.welcome')}</h1>
+        <h1 className="font-pixel text-4xl text-text">{t(instances.length > 0 ? 'home.welcome' : 'home.welcomeNew')}</h1>
         {instances.length === 0 && <p className="mt-2 max-w-xl text-text-muted">{t('home.noInstanceHint')}</p>}
       </header>
 
@@ -91,10 +94,17 @@ export function Home() {
         </p>
       )}
 
-      <article className="max-w-2xl rounded-dbl border border-border bg-surface/80 p-6">
-        <h2 className="font-pixel mb-2 text-lg text-text">{t('home.news')}</h2>
-        <p className="text-text-muted">{t('home.newsEmpty')}</p>
-      </article>
+      {/* Den CHANGELOG gibt es nur auf Deutsch. */}
+      {language === 'de' && (
+        <article className="max-w-2xl rounded-dbl border border-border bg-surface/80 p-6">
+          <h2 className="font-pixel mb-2 text-lg text-text">{t('home.news', { version: NEWS.version })}</h2>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-text-muted">
+            {NEWS.points.map((point) => (
+              <li key={point}>{point}</li>
+            ))}
+          </ul>
+        </article>
+      )}
     </section>
   );
 }

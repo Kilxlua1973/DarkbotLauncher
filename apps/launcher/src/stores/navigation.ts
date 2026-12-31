@@ -1,7 +1,8 @@
 // Welche Seite ist offen? Ein eigener kleiner Store reicht, ein Router lohnt sich erst später.
 import { create } from 'zustand';
 
-export const PAGES = ['home', 'instances', 'darkbot', 'mods', 'worlds', 'cosmetics', 'friends', 'servers', 'settings', 'owner'] as const;
+/** Nur Seiten, auf denen es etwas zu tun gibt. */
+export const PAGES = ['home', 'instances', 'darkbot', 'settings'] as const;
 export type PageId = (typeof PAGES)[number];
 
 interface NavState {

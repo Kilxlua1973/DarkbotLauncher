@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pkg from '../../package.json';
 import { CATEGORIES, findSections, SECTIONS, type SectionId } from '../components/settings/sections';
 import { useNav } from '../stores/navigation';
-import { useSession } from '../stores/session';
 import { useSettings } from '../stores/settings';
 import { endRust, mockRust } from '../test/darkbot';
 import { ACCENT_PRESETS } from '../theme/accent';
@@ -154,11 +153,6 @@ describe('Einstellungen', () => {
     show();
     await userEvent.click(screen.getByRole('button', { name: 'Einstellungen schließen' }));
     expect(useNav.getState().page).toBe('instances');
-    // Die Owner-Seite nur, solange der Server die Rolle bestätigt.
-    useSession.setState({ confirmedRole: null });
-    useNav.setState({ page: 'settings', previous: 'owner' });
-    await userEvent.click(screen.getByRole('button', { name: 'Einstellungen schließen' }));
-    expect(useNav.getState().page).toBe('home');
   });
 
   it('öffnet den Ordner des Launchers und sagt, wenn das nicht ging', async () => {

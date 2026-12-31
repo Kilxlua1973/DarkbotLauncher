@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { after, before, beforeEach, test } from 'node:test';
-import { draft, open, verify } from './release.mjs';
+import { draft, INSTALL, open, verify } from './release.mjs';
 import { pair } from './test-keys.mjs';
 
 // A small GitHub: releases and their files in memory, only on 127.0.0.1.
@@ -71,7 +71,7 @@ test('a new tag gets one draft with the changelog; a re-run takes the same one',
   const first = await draft(env, files());
   assert.equal(first.notes, 'Neu\n- Import mit Prism', 'plain text for the launcher');
   assert.equal(releases.length, 1);
-  assert.match(releases[0].body, /^### Neu\n- Import mit `Prism`\n\nDie Installer/);
+  assert.equal(releases[0].body, `### Neu\n- Import mit \`Prism\`\n\n${INSTALL}`);
   assert.deepEqual([releases[0].draft, releases[0].prerelease], [true, false]);
   assert.deepEqual(await draft(env, files()), first);
   assert.equal(releases.length, 1);

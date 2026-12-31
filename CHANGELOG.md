@@ -5,6 +5,8 @@
 - Eigene Akzentfarbe: 16 Vorlagen oder jede andere Farbe aus dem Farbwähler. Schrift und Rahmen bleiben mit jeder lesbar.
 - Einstellungen mit Bereichen, Suche über alles und einem Knopf, der den Ordner des Launchers öffnet.
 - „Jetzt prüfen“ lädt eine neue Version nur noch dann gleich mit, wenn automatische Updates an sind.
+- Die Startseite zeigt, was in dieser Version neu ist. Leere Seiten mit „Kommt bald“ sind weg und kommen wieder, sobald
+  sie etwas können.
 - Der Installer für Windows spricht auch Deutsch.
 
 ## 0.1.0 – erste Version

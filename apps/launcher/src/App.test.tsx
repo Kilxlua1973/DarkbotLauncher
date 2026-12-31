@@ -9,7 +9,6 @@ import { TUTORIAL_KEY } from './components/FirstRun';
 import { useDarkbotLogin } from './stores/darkbotLogin';
 import { useGame } from './stores/game';
 import { useNav } from './stores/navigation';
-import { useSession } from './stores/session';
 import { useSettings } from './stores/settings';
 import { endRust, mockRust, overview, problem, PROFILE, SIGNED_IN, SIGNED_OUT, step, type Answers } from './test/darkbot';
 
@@ -36,7 +35,7 @@ describe('App', () => {
 
   it('startet auf der Startseite mit Darkbot-Theme', () => {
     renderApp();
-    expect(screen.getByRole('heading', { name: 'Willkommen zurück' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Willkommen' })).toBeInTheDocument();
     expect(document.documentElement.dataset.themeId).toBe('darkbot');
     expect(document.documentElement.style.getPropertyValue('--dbl-background')).toBe('#130F20');
   });
@@ -154,7 +153,7 @@ describe('in the desktop app', () => {
 });
 
 describe('the DarkBot account', () => {
-  const role = () => useSession.getState().confirmedRole;
+  const role = (name: string) => screen.queryByText(name, { selector: 'dd' });
   const page = () => useNav.getState().page;
   const owner = { ...SIGNED_IN, profile: { ...PROFILE, role: 'owner' as const } };
 
@@ -176,14 +175,14 @@ describe('the DarkBot account', () => {
     localStorage.setItem(TUTORIAL_KEY, '1');
     useNav.setState({ page: 'home' });
     useSettings.setState({ language: 'de' });
-    useSession.setState({ confirmedRole: null });
     useDarkbotLogin.getState().finish();
   });
   afterEach(endRust);
 
   it('asks DarkBot nothing until the page is opened', async () => {
     const rust = start({ darkbot_state: SIGNED_IN });
-    await waitFor(() => expect(role()).toBe('user'));
+    await waitFor(() => expect(rust.sent('darkbot_state').length).toBeGreaterThan(0));
+    await act(async () => undefined);
     expect(rust.asked()).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
     expect(await screen.findByRole('region', { name: 'Deine Bots' })).toBeInTheDocument();
@@ -191,21 +190,18 @@ describe('the DarkBot account', () => {
 
   it('the role comes from the server and goes when the account goes', async () => {
     const { answers } = start({ darkbot_state: { ...SIGNED_IN, profile: null } });
-    await screen.findByRole('heading', { name: 'Willkommen zurück' });
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    await screen.findByRole('region', { name: 'Dein Konto' });
     // Angemeldet, aber in diesem Lauf noch nicht bestätigt.
-    expect(role()).toBeNull();
+    expect(screen.queryByText('Rolle')).toBeNull();
 
     answers.darkbot_state = owner;
     await act(() => emit('darkbot-changed'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Owner' }));
-    expect(role()).toBe('owner');
+    await waitFor(() => expect(role('Owner')).toBeInTheDocument());
 
     answers.darkbot_state = SIGNED_OUT;
     await act(() => emit('darkbot-changed'));
-    await waitFor(() => expect(role()).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Owner' })).toBeNull();
-    // Die Seite dazu darf auch nicht offen bleiben.
-    expect(page()).toBe('home');
+    await waitFor(() => expect(role('Owner')).toBeNull());
   });
 
   it('a change while the very first answer is still on its way is not lost', async () => {
@@ -216,7 +212,6 @@ describe('the DarkBot account', () => {
     await act(() => emit('darkbot-changed'));
     await waitFor(() => expect(answer).toHaveLength(3));
     await act(async () => answer.forEach((done, i) => done(i === 2 ? { ...SIGNED_OUT, signedOut: { reason: 'ended', at: 1 } } : owner)));
-    expect(role()).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
     expect(await screen.findByText(/^DarkBot hat diesen Launcher abgemeldet\./)).toBeInTheDocument();
   });
@@ -224,8 +219,9 @@ describe('the DarkBot account', () => {
   it('without an account a left-over profile counts for nothing', async () => {
     const { sent } = start({ darkbot_state: { ...owner, account: null } });
     await waitFor(() => expect(sent('darkbot_state').length).toBeGreaterThan(0));
-    await act(async () => undefined);
-    expect(role()).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    expect(await screen.findByRole('button', { name: 'Browser öffnen' })).toBeInTheDocument();
+    expect(role('Owner')).toBeNull();
   });
 
   it('confirmed in the browser: the launcher shows the page where it goes on', async () => {

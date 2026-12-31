@@ -17,6 +17,15 @@ const SYSTEMS = {
   'linux-x86_64': 'Linux',
 };
 
+// On the release page below the changelog. The update notice in the launcher does not need it.
+export const INSTALL = `### So installierst du ihn
+
+- **Windows:** Lade unten die Datei, die auf \`_x64-setup.exe\` endet, und öffne sie. Meldet Windows „Der Computer wurde durch Windows geschützt“, klick auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“. Die Warnung kommt, weil der Launcher noch keine gekaufte Signatur hat.
+- **Mac:** Lade die Datei, die auf \`.dmg\` endet: \`aarch64\` für Macs mit Apple-Chip (M1 und neuer), \`x64\` für Macs mit Intel. Zieh den Launcher in „Programme“ und öffne ihn einmal. Danach: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
+- **Linux:** \`.deb\` für Ubuntu und Debian, \`.rpm\` für Fedora, \`.AppImage\` für alle anderen (vorher ausführbar machen).
+
+Danach im Launcher mit Microsoft anmelden, eine Instanz anlegen und spielen. Neue Versionen holt er sich selbst.`;
+
 const versionOf = (env) => env.GITHUB_REF_NAME.replace(/^v/, '');
 const published = (tag) => new Error(`${tag} ist schon veröffentlicht. Bitte eine neue Version taggen.`);
 
@@ -59,7 +68,7 @@ export async function draft(env, files, wait = 5000) {
         body: {
           tag_name: tag,
           name: `Darkbot Launcher ${tag}`,
-          body: `${notes}\n\nDie Installer für Windows, macOS und Linux stehen unten.`,
+          body: `${notes}\n\n${INSTALL}`,
           draft: true,
           prerelease: version.includes('-'),
         },
