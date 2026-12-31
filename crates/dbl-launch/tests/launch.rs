@@ -494,6 +494,48 @@ fn fabric_version_runs_the_base_jar_with_the_loader_first() {
     assert_eq!(classpath(&v, &d, &LINUX).unwrap().len(), 5);
 }
 
+/// Shaped like Forge 1.20.1 and NeoForge 21.1: modules, named by paths in the arguments.
+#[test]
+fn forge_modules_and_the_ignored_client_jar() {
+    use dbl_download::version::{merge, LoaderProfile};
+    let profile = LoaderProfile::parse(
+        r#"{"id":"26.4.1-forge-68.0.4","inheritsFrom":"26.4.1","type":"release","logging":{},
+            "mainClass":"cpw.mods.bootstraplauncher.BootstrapLauncher",
+            "arguments":{"game":["--launchTarget","forgeclient"],"jvm":[
+              "-DignoreList=bootstraplauncher,client-extra,${version_name}.jar","-DlibraryDirectory=${library_directory}",
+              "-p","${library_directory}/a/a.jar${classpath_separator}${library_directory}/b/b.jar"]},
+            "libraries":[
+              {"name":"net.x:a:1","downloads":{"artifact":{"path":"net/x/a/1/a-1.jar","url":"","sha1":"0","size":1}}},
+              {"name":"net.x:a:1","downloads":{"artifact":{"path":"net/x/a/1/a-1.jar","url":"","sha1":"0","size":1}}}],
+            "loaderFiles":[{"path":"net/x/made.jar"}]}"#,
+    )
+    .unwrap();
+    let d = DataDirs { root: "/home/Jörg Müller/.darkbot-launcher".into() };
+    let v = merge(&modern(), &profile);
+    let game = Path::new("/home/Jörg Müller/g");
+    for (os, sep) in [(&LINUX, ":"), (&WINDOWS, ";")] {
+        let a = build(&input(&v, &d, os, game), &auth()).unwrap().args;
+        // The client jar is called like the Minecraft version, not like the loader version.
+        let ignore = a.iter().find(|x| x.starts_with("-DignoreList=")).unwrap();
+        assert_eq!(ignore, "-DignoreList=bootstraplauncher,client-extra,26.4.1-forge-68.0.4.jar,26.4.1.jar");
+        let libs = d.libraries().display().to_string();
+        assert!(a.contains(&format!("-DlibraryDirectory={libs}")), "one argument, spaces and all");
+        assert_eq!(after(&a, "-p"), format!("{libs}/a/a.jar{sep}{libs}/b/b.jar"));
+        assert_eq!(after(&a, "--launchTarget"), "forgeclient");
+        let cp: Vec<&str> = after(&a, "-cp").split(sep).collect();
+        assert_eq!(cp.iter().filter(|p| p.ends_with("a-1.jar")).count(), 1, "listed twice, there once");
+        assert!(cp.last().unwrap().ends_with("26.4.1.jar"));
+    }
+    // What the installer made is needed as well.
+    let missing = dbl_launch::prepare::missing_files(&v, &d, &LINUX).unwrap();
+    assert!(missing.contains(&d.libraries().join("net/x/made.jar")), "{missing:?}");
+    // Plain Minecraft and a loader without modules: nothing is added.
+    let mut plain = modern();
+    plain.arguments = Some(serde_json::json!({ "jvm": ["-DignoreList=x", "-cp", "${classpath}"], "game": [] }));
+    let a = build(&input(&plain, &d, &LINUX, game), &auth()).unwrap().args;
+    assert!(a.contains(&"-DignoreList=x".to_string()));
+}
+
 #[test]
 fn read_version_merges_a_saved_loader_profile() {
     let home = std::env::temp_dir().join(format!("dbl-prep-loader-{}", std::process::id()));

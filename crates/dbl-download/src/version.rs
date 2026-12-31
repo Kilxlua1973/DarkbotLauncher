@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::rules::Rule;
 use crate::{DownloadError, DownloadResult};
@@ -34,6 +34,8 @@ pub struct VersionJson {
     /// Whose client jar to use (a loader version runs its base version's jar).
     #[serde(default)]
     pub jar: Option<String>,
+    #[serde(default)]
+    pub loader_files: Vec<LoaderFile>,
 }
 
 impl VersionJson {
@@ -55,7 +57,23 @@ pub struct Artifact {
     pub path: Option<String>,
     pub sha1: String,
     pub size: u64,
+    /// Empty (Forge): the file cannot be loaded, it comes with the installer or is made by it.
     pub url: String,
+}
+
+/// A file below `libraries/` that a mod loader opens itself, without it being on the class path
+/// (Forge, NeoForge). Not in the loader's own version file: the loader module adds the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoaderFile {
+    /// Below `libraries/`.
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// None: only the loader's installer can make it again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -139,6 +157,11 @@ pub struct LoaderProfile {
     pub arguments: Option<serde_json::Value>,
     #[serde(default)]
     pub minecraft_arguments: Option<String>,
+    /// Forge gives an empty one: it has log settings of its own.
+    #[serde(default)]
+    pub logging: Option<Logging>,
+    #[serde(default)]
+    pub loader_files: Vec<LoaderFile>,
 }
 
 impl LoaderProfile {
@@ -149,13 +172,23 @@ impl LoaderProfile {
 }
 
 /// `group:artifact[:classifier]` – the same library in another version counts as the same.
+/// `@jar` (NeoForge writes it out) is the normal case and says nothing.
 fn library_key(name: &str) -> String {
-    let p: Vec<&str> = name.split(':').collect();
+    let p: Vec<&str> = name.strip_suffix("@jar").unwrap_or(name).split(':').collect();
     match p.as_slice() {
         [g, a, _] => format!("{g}:{a}"),
         [g, a, _, c] => format!("{g}:{a}:{c}"),
         _ => name.to_string(),
     }
+}
+
+/// Log4j before 2.15 can be attacked through chat messages (Log4Shell) unless its settings
+/// forbid it, as those of Mojang do.
+fn has_old_log4j(libraries: &[Library]) -> bool {
+    libraries.iter().filter_map(|l| l.name.strip_prefix("org.apache.logging.log4j:log4j-core:")).any(|v| {
+        let mut n = v.split(['.', '-']).map(|p| p.parse::<u32>().unwrap_or(0));
+        (n.next().unwrap_or(0), n.next().unwrap_or(0)) < (2, 15)
+    })
 }
 
 /// The loader's version on top of its base version, like the official launcher does it:
@@ -193,6 +226,10 @@ pub fn merge(base: &VersionJson, loader: &LoaderProfile) -> VersionJson {
             v.minecraft_arguments = Some(a.clone());
         }
     }
+    if loader.logging.is_some() && !has_old_log4j(&v.libraries) {
+        v.logging = loader.logging.clone();
+    }
+    v.loader_files = loader.loader_files.clone();
     v
 }
 
@@ -297,6 +334,39 @@ mod tests {
         assert_eq!(args["jvm"], serde_json::json!(["-cp", "-DFabricMcEmu= net.minecraft.client.main.Main "]));
         assert_eq!(args["game"], serde_json::json!(["--username"]));
         assert!(v.minecraft_arguments.is_none());
+    }
+
+    #[test]
+    fn a_library_with_the_extension_written_out_is_the_same_one() {
+        let mut loader = fabric();
+        loader.libraries[0].name = "org.ow2.asm:asm:9.9@jar".into();
+        loader.libraries[1].name = "org.lwjgl:lwjgl:3.3.4:natives-linux@jar".into();
+        let v = merge(&base(true), &loader);
+        let names: Vec<&str> = v.libraries.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["org.ow2.asm:asm:9.9@jar", "org.lwjgl:lwjgl:3.3.4:natives-linux@jar", "org.lwjgl:lwjgl:3.3.3"]
+        );
+    }
+
+    /// Forge writes `"logging": {}` to use its own log settings (`logs/debug.log`).
+    #[test]
+    fn own_log_settings_of_a_loader_only_with_a_safe_log4j() {
+        let logging = r#"{ "client": { "argument": "-Dlog4j.configurationFile=${path}",
+            "file": { "id": "client-1.12.xml", "sha1": "0", "size": 1, "url": "https://x/l.xml" } } }"#;
+        let with = |log4j: &str, own: bool| {
+            let mut b = base(true);
+            b.logging = Some(serde_json::from_str(logging).unwrap());
+            b.libraries[0].name = format!("org.apache.logging.log4j:log4j-core:{log4j}");
+            let mut l = fabric();
+            l.logging = own.then_some(Logging { client: None });
+            merge(&b, &l).logging.unwrap().client.is_some()
+        };
+        assert!(with("2.19.0", false), "nothing said: the settings of Minecraft");
+        assert!(!with("2.19.0", true) && !with("2.15.0", true));
+        for old in ["2.0-beta9", "2.8.1", "2.11.2", "2.14.1"] {
+            assert!(with(old, true), "{old} keeps Mojang's protection");
+        }
     }
 
     #[test]

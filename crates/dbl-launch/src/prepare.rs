@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use dbl_core::paths::DataDirs;
 use dbl_download::assets::AssetIndex;
 use dbl_download::install::read_merged;
-use dbl_download::plan::safe_id;
+use dbl_download::plan::{safe_id, safe_relative};
 use dbl_download::version::VersionJson;
 use dbl_download::Os;
 
@@ -62,10 +62,14 @@ fn missing_assets(v: &VersionJson, dirs: &DataDirs) -> LaunchResult<Vec<PathBuf>
     Ok(missing)
 }
 
-/// Files the start needs that are missing (classpath, natives, asset index).
+/// Files the start needs that are missing (classpath, natives, files of the mod loader, asset
+/// index).
 pub fn missing_files(v: &VersionJson, dirs: &DataDirs, os: &Os) -> LaunchResult<Vec<PathBuf>> {
     let mut need = classpath(v, dirs, os)?;
     need.extend(native_jars(v, dirs, os)?);
+    for f in &v.loader_files {
+        need.push(dirs.libraries().join(safe_relative(&f.path).map_err(unsafe_id)?));
+    }
     need.push(asset_index_path(v, dirs)?);
     Ok(need.into_iter().filter(|p| !p.is_file()).collect())
 }
