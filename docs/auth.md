@@ -70,7 +70,7 @@ cd apps/launcher && pnpm test                                  # UI, including t
   - Microsoft token requests (code, refresh, device code) are repeated **only** if they provably never left (connection error). After a timeout or 5xx the code or refresh token may already be redeemed or rotated; repeating it would cause `invalid_grant`.
   - Xbox and Minecraft calls are repeated up to 3× for connection errors, timeouts and 5xx.
 - **Keychain unavailable at start** (locked, Secret Service missing): memory mode. A missing token then yields `KEYCHAIN_UNAVAILABLE`, never `needs_login`.
-  - "Try again" on the DarkBot page probes once more (`TokenStore::recheck`). If the keychain works then, everything saved or deleted in memory since the start moves there first, for all accounts. After that the launcher stays with it.
+  - "Try again" in the account menu or on the DarkBot page probes once more (`TokenStore::recheck`). If the keychain works then, everything saved or deleted in memory since the start moves there first, for all accounts. After that the launcher stays with it.
   - It never probes again by itself: that can open an unlock dialog.
   - On Linux every probe opens a new connection to the Secret Service. `keyring` alone connects only once per run and remembers a failure, hence the two direct dependencies on its parts.
 - **Removing an account while the keychain is broken or unavailable** fails with `KEYCHAIN_UNAVAILABLE`, so no entries are left orphaned. Exception: an account signed in during the current memory-mode session (its tokens are only in memory).
