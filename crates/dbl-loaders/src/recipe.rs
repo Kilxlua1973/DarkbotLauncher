@@ -457,7 +457,7 @@ impl Recipe {
     pub(crate) fn files_for_steps(&self, dir: &Path) -> LoaderResult<Vec<(String, String, PathBuf)>> {
         let mut out = Vec::new();
         for (key, value) in &self.data {
-            if is_library(value).is_none() && literal(value).is_none() {
+            if !value.is_empty() && is_library(value).is_none() && literal(value).is_none() {
                 let entry = value.trim_start_matches('/');
                 let rel =
                     safe_relative(entry).map_err(|_| LoaderError::Unsafe(format!("Datei im Installer: {value}")))?;

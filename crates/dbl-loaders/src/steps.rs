@@ -211,13 +211,17 @@ fn main_class(jar: &Path) -> LoaderResult<String> {
 
 /// Program arguments of a step, everything filled in.
 pub(crate) fn arguments(step: &Step, places: &Places, values: &HashMap<String, String>) -> LoaderResult<Vec<String>> {
-    step.args
-        .iter()
-        .map(|a| match is_library(a) {
-            Some(name) => places.library(name),
-            None => fill_in(a, values),
-        })
-        .collect()
+    let filled = step.args.iter().map(|a| match is_library(a) {
+        Some(name) => places.library(name),
+        None => fill_in(a, values),
+    });
+    let mut args = filled.collect::<LoaderResult<Vec<_>>>()?;
+    // Forge 1.14.3: looks for `libraries/` next to the Minecraft jar and writes there, and later
+    // it takes a half file for a finished one.
+    if args.iter().any(|a| a == "DEOBF_REALMS") && !args.iter().any(|a| a == "--libs") {
+        args.extend(["--libs".to_string(), text(&places.made())]);
+    }
+    Ok(args)
 }
 
 /// `--task DOWNLOAD_MOJMAPS` without anything special: the file to write. The launcher loads
@@ -381,7 +385,9 @@ pub(crate) fn keep_results(places: &Places, results: &mut Results) -> LoaderResu
             continue;
         }
         let made = sha1_file(&from)?;
-        move_file(&from, &to)?;
+        if !file_is_valid(&to, Some(&made), None) {
+            move_file(&from, &to)?;
+        }
         if sha1.is_none() {
             write_atomic(&note_of(&to), made.as_bytes())?;
         }
@@ -425,6 +431,28 @@ mod tests {
         for bad in ["{NOPE}", "{SIDE", "'open", "x\\", "{A\\"] {
             assert_eq!(fill_in(bad, &v).unwrap_err().code(), "LOADER_FAILED", "{bad}");
         }
+    }
+
+    #[test]
+    fn a_step_never_writes_beside_its_folder() {
+        let step = |args: &str| -> Step {
+            serde_json::from_value(serde_json::json!({
+                "jar": "a:b:1", "args": args.split(' ').collect::<Vec<_>>()
+            }))
+            .unwrap()
+        };
+        let given = HashSet::from(["a/given/1/given-1.zip".to_string()]);
+        let places = Places { libraries: "/lib".into(), work: "/work".into(), given };
+        let v = map(&[("MINECRAFT_JAR", "/versions/1.14.3/1.14.3.jar")]);
+        let args = |text: &str| arguments(&step(text), &places, &v).unwrap().join(" ").replace('\\', "/");
+        assert_eq!(
+            args("--in [a:given:1@zip] --out [a:made:1:x]"),
+            "--in /lib/a/given/1/given-1.zip --out /work/libraries/a/made/1/made-1-x.jar"
+        );
+        assert_eq!(
+            args("--task DEOBF_REALMS --mc {MINECRAFT_JAR}"),
+            "--task DEOBF_REALMS --mc /versions/1.14.3/1.14.3.jar --libs /work/libraries"
+        );
     }
 
     #[test]
