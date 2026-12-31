@@ -4,6 +4,7 @@
 
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use dbl_core::paths::DataDirs;
 use dbl_download::hash::{sha1_bytes, to_hex};
@@ -20,6 +21,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const CLIENT: &[u8] = b"the client";
 const PATCH: &[u8] = b" and a patch";
 const MAPPINGS: &[u8] = b"a.b -> c.d";
+/// A game without sounds
+const INDEX: &[u8] = b"{\"objects\":{}}";
 
 /// `-Djava.awt.headless=true -cp <class path> <main class> <arguments>`
 #[cfg(unix)]
@@ -89,7 +92,9 @@ impl World {
         w.file("/mojang-data/client.txt", MAPPINGS).await;
         let base = json!({
             "id": minecraft, "type": "release", "mainClass": "net.minecraft.client.main.Main",
-            "assets": "1", "assetIndex": { "id": "1", "sha1": sha1_bytes(b"{}"), "size": 2, "url": "" },
+            "assets": "1", "assetIndex": {
+                "id": "1", "sha1": sha1_bytes(INDEX), "size": INDEX.len(), "url": format!("{}/index.json", w.server.uri())
+            },
             "downloads": {
                 "client": { "sha1": sha1_bytes(CLIENT), "size": CLIENT.len(), "url": format!("{}/client.jar", w.server.uri()) },
                 "client_mappings": {
@@ -101,7 +106,7 @@ impl World {
         });
         std::fs::write(folder.join(format!("{minecraft}.json")), base.to_string()).unwrap();
         std::fs::create_dir_all(w.dirs.assets().join("indexes")).unwrap();
-        std::fs::write(w.dirs.assets().join("indexes/1.json"), "{}").unwrap();
+        std::fs::write(w.dirs.assets().join("indexes/1.json"), INDEX).unwrap();
         let guava = w.dirs.libraries().join("com/google/guava/guava/17.0/guava-17.0.jar");
         std::fs::create_dir_all(guava.parent().unwrap()).unwrap();
         std::fs::write(guava, b"guava 17").unwrap();
@@ -138,7 +143,7 @@ impl World {
         };
         let progress = watch::channel(Progress::default()).0;
         let java = self.home.join("java");
-        let opts = Options::default();
+        let opts = Options { retry_delay: Duration::from_millis(5), ..Options::default() };
         self.client.run_installer(&self.dirs, &installer, &java, opts, progress, &self.cancel).await.map(Some)
     }
 
@@ -313,6 +318,57 @@ async fn repair_brings_back_what_a_step_made() {
     w.end();
 }
 
+/// The calls of the app in their order, from an empty folder: first what the loader says, then
+/// Minecraft, then the installer; and "Repair" later.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_complete_installation_and_a_repair() {
+    use dbl_download::install::Installer;
+    let w = World::new("complete", NEO.1).await;
+    w.installer(NEO_JAR, &Modern::new(&w).await.jar()).await;
+    let base = std::fs::read(w.version_file(NEO.1)).unwrap();
+    let manifest = json!({
+        "latest": { "release": NEO.1, "snapshot": NEO.1 },
+        "versions": [{ "id": NEO.1, "type": "release", "url": format!("{}/version.json", w.server.uri()), "time": "t",
+                       "releaseTime": "2026-01-01T00:00:00+00:00", "sha1": sha1_bytes(&base), "complianceLevel": 1 }]
+    });
+    w.file("/manifest.json", manifest.to_string().as_bytes()).await;
+    w.file("/version.json", &base).await;
+    w.file("/index.json", INDEX).await;
+    w.file("/client.jar", CLIENT).await;
+    w.file("/mojang/com/google/guava/guava/17.0/guava-17.0.jar", b"guava 17").await;
+    std::fs::remove_dir_all(&w.dirs.root).unwrap();
+
+    let http = dbl_download::Downloader::default_client(false).unwrap();
+    let game = Installer::for_tests(http, w.dirs.clone(), &w.server.uri(), Os::current());
+    let quiet = || watch::channel(Progress::default()).0;
+    let opts = Options::default;
+    let id = "neoforge-21.1.5";
+    let prepare = || w.client.prepare(&w.dirs, NEO.0, NEO.1, NEO.2, &w.cancel);
+    let pending = prepare().await.unwrap().expect("not installed yet");
+    game.install(NEO.1, opts(), quiet(), w.cancel.clone()).await.unwrap();
+    let (progress, seen) = watch::channel(Progress::default());
+    w.client.run_installer(&w.dirs, &pending, &w.home.join("java"), opts(), progress, &w.cancel).await.unwrap();
+    let last = seen.borrow().clone();
+    assert_eq!((last.done_files, last.total_files, last.total_bytes), (2, 2, 0), "both steps");
+    dbl_launch::prepare::check_installed(&read_version(&w.dirs, id).unwrap(), &w.dirs, &Os::current()).unwrap();
+
+    // What comes from a server the ordinary download brings back, without the installer.
+    for (gone, loaded) in [(&[][..], 0), (&["net/neoforged/fml/4/fml-4.jar", "test/help/1/help-1.jar"][..], 2)] {
+        for file in gone {
+            std::fs::remove_file(w.library(file)).unwrap();
+        }
+        assert_eq!(w.missing(id).len(), loaded);
+        assert!(prepare().await.unwrap().is_none());
+        let base = game.install(NEO.1, opts(), quiet(), w.cancel.clone()).await.unwrap();
+        let sum = game.install_profile_libraries(id, base, opts(), quiet(), w.cancel.clone()).await.unwrap();
+        assert_eq!((sum.version.as_str(), sum.downloaded), (id, loaded));
+        assert!(w.missing(id).is_empty());
+    }
+    assert_eq!(w.calls().len(), 1);
+    w.end();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn two_at_the_same_time_do_it_once() {
@@ -384,10 +440,10 @@ async fn cancel_ends_a_running_step() {
     modern.profile["libraries"].as_array_mut().unwrap().push(lib);
     modern.profile["processors"][2]["jar"] = "test:slow:1".into();
     w.installer(NEO_JAR, &modern.jar()).await;
-    let begun = std::time::Instant::now();
+    let begun = Instant::now();
     let stop = async {
         while w.calls().is_empty() {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         w.cancel.cancel();
     };

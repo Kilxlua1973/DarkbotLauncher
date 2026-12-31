@@ -308,8 +308,10 @@ impl LoaderClient {
         let folder = format!("{}/net/minecraftforge/forge", self.forge_files);
         let (list, promotions) = (format!("{folder}/maven-metadata.json"), format!("{folder}/promotions_slim.json"));
         let load = async {
-            let (list, promotions) = tokio::join!(self.get(&list, cancel), self.get(&promotions, cancel));
-            parse_forge(&list?, promotions.ok().as_deref())
+            // Which one is recommended is not worth a long wait.
+            let promotions = tokio::time::timeout(Duration::from_secs(10), self.get(&promotions, cancel));
+            let (list, promotions) = tokio::join!(self.get(&list, cancel), promotions);
+            parse_forge(&list?, promotions.ok().and_then(Result::ok).as_deref())
         };
         tokio::select! {
             () = cancel.cancelled() => Err(LoaderError::Cancelled),

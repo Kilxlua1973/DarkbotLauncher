@@ -127,7 +127,10 @@ async fn try_out(home: &Path, client: &LoaderClient, spec: &str) -> Result<(), S
     let game_dir = home.join("Meine Spiele äöü").join(&id);
     let natives_dir = home.join("natives").join(&id);
     std::fs::create_dir_all(game_dir.join("config")).map_err(text)?;
+    let mut extra_jvm = Vec::new();
     if std::env::var_os("DBL_FORGE_WINDOW").is_none() {
+        // Each has its own way: 1.15 and 1.16, the others up to 1.19.3, those after that.
+        extra_jvm.push("-Dfml.earlyprogresswindow=false".to_string());
         let old = compare_versions(minecraft, "1.19.4").is_lt();
         let key = if old { "splashscreen" } else { "earlyWindowControl" };
         std::fs::write(game_dir.join("config/fml.toml"), format!("{key} = false\n")).map_err(text)?;
@@ -149,7 +152,7 @@ async fn try_out(home: &Path, client: &LoaderClient, spec: &str) -> Result<(), S
         natives_dir: &natives_dir,
         game_assets: prepare::game_assets(&v, &dirs, &game_dir).map_err(text)?,
         memory: Memory { min_mb: 256, max_mb: 1536 },
-        extra_jvm: &[],
+        extra_jvm: &extra_jvm,
         resolution: None,
         quick_play: None,
         env: vec![],
