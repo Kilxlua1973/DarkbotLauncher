@@ -147,9 +147,8 @@ pub async fn darkbot_login_cancel(
     app: AppHandle,
     state: State<'_, DarkbotState>,
     attempt_id: Option<String>,
-) -> Result<(), Problem> {
-    state.service(&app).await?.login_cancel(attempt_id.as_deref()).await;
-    Ok(())
+) -> Result<LoggedOut, Problem> {
+    Ok(state.service(&app).await?.login_cancel(attempt_id.as_deref()).await)
 }
 
 /// „Browser noch einmal öffnen“.

@@ -490,13 +490,25 @@ async fn no_that_is_not_me() {
     w.on("POST", "/anmeldung/bot", issued(1, json!({}))).await;
     w.on("POST", "/abmeldung", ok(json!({ "ok": true }))).await;
     let login = w.service.login_code(CODE, true).await.unwrap();
-    w.service.login_cancel(Some(&login.attempt_id)).await;
+    assert!(w.service.login_cancel(Some(&login.attempt_id)).await.confirmed);
     assert_eq!(w.bearers("/abmeldung").await, [access(1)], "die Sitzung endet auch beim Server");
     let state = w.service.state().await.unwrap();
     assert!(state.account.is_none() && state.login.is_none() && state.signed_out.is_none());
     assert!(w.store.0.is_empty());
     assert!(!w.files().contains("Nyx"));
     assert_eq!(w.service.login_confirm(&login.attempt_id).await.unwrap_err(), DarkbotError::Cancelled);
+}
+
+#[tokio::test]
+async fn a_no_that_does_not_reach_darkbot_is_told() {
+    let w = World::new("unheard-no").await;
+    w.on("POST", "/anmeldung/bot", issued(1, json!({}))).await;
+    w.on("POST", "/abmeldung", ResponseTemplate::new(502)).await;
+    let login = w.service.login_code(CODE, true).await.unwrap();
+    assert!(!w.service.login_cancel(Some(&login.attempt_id)).await.confirmed);
+    assert_eq!(w.service.state().await.unwrap().login, None, "hier ist trotzdem Schluss");
+    assert!(w.store.0.is_empty());
+    assert!(w.service.login_cancel(None).await.confirmed, "jetzt gibt es nichts mehr zu beenden");
 }
 
 #[tokio::test]
@@ -520,7 +532,7 @@ async fn cancelling_while_waiting_for_the_browser() {
     let (service, attempt) = (w.service.clone(), started.attempt_id.clone());
     let waiting = tokio::spawn(async move { service.login_wait(&attempt, &|_| {}).await });
     tokio::time::sleep(Duration::from_millis(40)).await;
-    w.service.login_cancel(Some(&started.attempt_id)).await;
+    assert!(w.service.login_cancel(Some(&started.attempt_id)).await.confirmed, "noch gab es keine Sitzung");
     assert_eq!(waiting.await.unwrap(), Err(DarkbotError::Cancelled));
     assert_eq!(w.service.state().await.unwrap().login, None);
     let asked = w.count("/anmeldung/qr/status").await;

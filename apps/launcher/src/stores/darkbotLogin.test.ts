@@ -28,7 +28,7 @@ const other = (update: LoginUpdate, attemptId: string) => ({ ...update, attemptI
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  rust.loginCancel.mockResolvedValue(undefined);
+  rust.loginCancel.mockResolvedValue({ confirmed: true });
   // Jeder Test beginnt wie ein frisch geladenes Fenster.
   vi.resetModules();
   login = (await import('./darkbotLogin')).useDarkbotLogin;
@@ -98,6 +98,23 @@ describe('cancelling', () => {
     await done;
     expect(s().attempt).toBeNull();
     expect(rust.loginCancel).toHaveBeenLastCalledWith('a1');
+  });
+
+  it('says so if DarkBot did not confirm the end', async () => {
+    rust.loginCode.mockResolvedValue(step.confirm());
+    await s().startCode('DARK-ABCD-EFGH', true);
+    const end = later<{ confirmed: boolean }>();
+    rust.loginCancel.mockReturnValue(end.promise);
+    s().cancel();
+    expect([s().cancelled, s().leftBehind]).toEqual([true, false]);
+    end.resolve({ confirmed: false });
+    await vi.waitFor(() => expect(s().leftBehind).toBe(true));
+    // Der nächste Abbruch geht gut: Das erste Gerät steht trotzdem noch dort.
+    rust.loginCancel.mockResolvedValue({ confirmed: true });
+    await s().startCode('DARK-ABCD-EFGH', true);
+    s().cancel();
+    await rust.loginCancel.mock.results.at(-1)!.value;
+    expect(s().leftBehind).toBe(true);
   });
 
   it('is no error, whoever reports it', async () => {

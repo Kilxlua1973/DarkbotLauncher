@@ -117,7 +117,7 @@ pub struct Overview {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoggedOut {
-    /// Hat DarkBot das Abmelden bestätigt? Sonst steht das Gerät dort noch in der Liste.
+    /// Hat DarkBot das Ende bestätigt? Sonst steht das Gerät dort vielleicht noch in der Liste.
     pub confirmed: bool,
 }
 

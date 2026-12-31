@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::api::{first_step_error, second_step_error, Answer, DarkbotClient, Issued, Second, SecondWay};
-use crate::service::DarkbotService;
+use crate::service::{DarkbotService, LoggedOut};
 use crate::view::Profile;
 use crate::{DarkbotError, DarkbotResult};
 
@@ -130,13 +130,13 @@ impl Login {
     }
 
     /// Beendet den Versuch. Wartet auf eine laufende Anfrage, denn auch die kann noch eine Sitzung
-    /// ausstellen, und meldet eine nicht bestätigte Sitzung beim Server wieder ab.
-    async fn close(&self, client: &DarkbotClient) {
+    /// ausstellen, und meldet eine nicht bestätigte Sitzung beim Server wieder ab. `true` heißt: Dort ist
+    /// sicher keine mehr offen.
+    async fn close(&self, client: &DarkbotClient) -> bool {
         self.cancel.cancel();
         let stage = std::mem::replace(&mut self.progress.lock().await.stage, Stage::Closed);
-        if let Stage::Confirm { issued, .. } = stage {
-            client.revoke(Some(&issued.pair.access), Some(&issued.pair.refresh)).await;
-        }
+        let Stage::Confirm { issued, .. } = stage else { return true };
+        client.revoke(Some(&issued.pair.access), Some(&issued.pair.refresh)).await
     }
 
     /// Übernimmt eine Antwort. `None`: nichts Neues zu zeigen.
@@ -402,14 +402,15 @@ impl<S: TokenStore> DarkbotService<S> {
     }
 
     /// „Abbrechen“ und „Nein, das bin ich nicht“. `None` meint den laufenden Versuch, auch wenn seine
-    /// ID noch unterwegs ist. Unbekannte Versuche werden übergangen.
-    pub async fn login_cancel(&self, attempt: Option<&str>) {
+    /// ID noch unterwegs ist. Unbekannte Versuche werden übergangen: Da gibt es nichts zu beenden.
+    pub async fn login_cancel(&self, attempt: Option<&str>) -> LoggedOut {
         let current = self.login.lock().ok().and_then(|slot| slot.clone());
-        if let Some(login) = current.filter(|l| attempt.is_none_or(|id| l.id == id)) {
-            login.cancel.cancel();
-            self.forget(&login);
-            login.close(&self.client).await;
-        }
+        let Some(login) = current.filter(|l| attempt.is_none_or(|id| l.id == id)) else {
+            return LoggedOut { confirmed: true };
+        };
+        login.cancel.cancel();
+        self.forget(&login);
+        LoggedOut { confirmed: login.close(&self.client).await }
     }
 }
 

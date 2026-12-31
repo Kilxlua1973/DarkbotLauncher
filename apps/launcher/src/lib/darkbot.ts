@@ -79,6 +79,11 @@ export interface AccountState {
   login: LoginUpdate | null;
 }
 
+/** Hat DarkBot das Ende bestätigt? Sonst steht das Gerät dort vielleicht noch in der Liste. */
+export interface LoggedOut {
+  confirmed: boolean;
+}
+
 /** Ein Teil der Übersicht: der Wert oder warum er fehlt. */
 export interface Part<T> {
   value: T | null;
@@ -161,13 +166,13 @@ export const loginCode = (code: string, consent: boolean) => call<LoginUpdate>('
 export const loginSecond = (attemptId: string, input: string) => call<LoginUpdate>('darkbot_login_second', { attemptId, input });
 export const loginConfirm = (attemptId: string) => call<void>('darkbot_login_confirm', { attemptId });
 /** Ohne ID: was gerade läuft. */
-export const loginCancel = (attemptId: string | null) => call<void>('darkbot_login_cancel', { attemptId });
+export const loginCancel = (attemptId: string | null) => call<LoggedOut>('darkbot_login_cancel', { attemptId });
 export const loginOpenBrowser = (attemptId: string) => call<void>('darkbot_login_open_browser', { attemptId });
 
 /** Feste Seiten von DarkBot, geöffnet von Rust. Auf `account` verwaltet man sein Konto. */
 export const openPage = (page: 'privacy' | 'terms' | 'account') => call<void>('darkbot_open_page', { page });
 
-export const logout = () => call<{ confirmed: boolean }>('darkbot_logout');
+export const logout = () => call<LoggedOut>('darkbot_logout');
 export async function loadOverview(): Promise<Overview> {
   const o = await call<Overview>('darkbot_overview');
   const part = <T>({ value, error }: Part<T>): Part<T> => ({ value, error: error && dated(error, o.fetchedAt) });

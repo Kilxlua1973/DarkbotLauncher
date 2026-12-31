@@ -24,7 +24,7 @@ interface DarkbotLoginState {
   failure: Problem | null;
   /** Abgebrochen oder „Nein“: Es wurde nichts gespeichert. */
   cancelled: boolean;
-  /** Hier abgemeldet, aber DarkBot weiß davon noch nichts. */
+  /** Abgemeldet oder abgebrochen, aber DarkBot hat es nicht bestätigt. */
   leftBehind: boolean;
   signingOut: boolean;
   signOutFailure: Problem | null;
@@ -60,7 +60,8 @@ export const useDarkbotLogin = create<DarkbotLoginState>()((set, get) => {
   /** Ereignisse können vor der Antwort auf den Start da sein. */
   let early: { id: string; update?: LoginUpdate; problem?: Problem } | null = null;
 
-  const discard = (id: string | null) => void loginCancel(id).catch(() => undefined);
+  const discard = (id: string | null) =>
+    void loginCancel(id).then(({ confirmed }) => !confirmed && set({ leftBehind: true }), () => undefined);
 
   const run = async <T>(
     busy: Busy,

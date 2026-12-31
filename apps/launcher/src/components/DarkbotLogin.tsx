@@ -241,10 +241,11 @@ export function DarkbotLogin({ state }: { state: AccountState }) {
   return (
     <section ref={area} tabIndex={-1} aria-label={t('darkbot.signIn')} className="flex max-w-5xl flex-col gap-6">
       <div className="flex max-w-3xl flex-col gap-2">
-        {state.signedOut ? (
-          <p className="text-warning">{t(`darkbot.ended.${state.signedOut.reason}`)}</p>
-        ) : (
-          leftBehind && <p className="text-warning">{t('darkbot.leftBehind')}</p>
+        {state.signedOut && <p className="text-warning">{t(`darkbot.ended.${state.signedOut.reason}`)}</p>}
+        {leftBehind && (
+          <p role="status" className="text-warning">
+            {t('darkbot.leftBehind')}
+          </p>
         )}
         <p className="text-text">{t('darkbot.intro')}</p>
         <p className="text-sm text-text-muted">{t('darkbot.optional')}</p>

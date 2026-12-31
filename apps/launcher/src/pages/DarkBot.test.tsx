@@ -119,7 +119,7 @@ describe('signed out', () => {
 
 describe('confirming in the browser', () => {
   it('shows the number and how long it is valid, and can be cancelled', async () => {
-    const rust = show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: () => step.browser(), darkbot_login_open_browser: null, darkbot_login_cancel: null });
+    const rust = show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: () => step.browser(), darkbot_login_open_browser: null, darkbot_login_cancel: { confirmed: true } });
     await click('Browser öffnen');
     expect(await screen.findByText('42')).toBeInTheDocument();
     expect(screen.getByRole('timer')).toHaveTextContent(/^Gültig noch (2:00|1:5\d)$/);
@@ -131,7 +131,7 @@ describe('confirming in the browser', () => {
     expect(rust.sent('darkbot_login_open_browser')).toEqual([{ attemptId: 'a1' }]);
     await click('Abbrechen');
     expect(rust.sent('darkbot_login_cancel')).toEqual([{ attemptId: 'a1' }]);
-    expect(screen.getByRole('status')).toHaveTextContent('Abgebrochen. Es wurde nichts gespeichert.');
+    expect(screen.getByRole('status')).toHaveTextContent('Abgebrochen. In diesem Launcher wurde nichts gespeichert.');
   });
 
   it('once the page is open only the number is missing', async () => {
@@ -328,11 +328,21 @@ describe('is this you?', () => {
   });
 
   it('no: nothing is kept', async () => {
-    const rust = await reach({ darkbot_login_cancel: null });
+    const rust = await reach({ darkbot_login_cancel: { confirmed: true } });
     await click('Nein, das bin ich nicht');
     expect(rust.sent('darkbot_login_cancel')).toEqual([{ attemptId: 'a1' }]);
     expect(rust.sent('darkbot_login_confirm')).toEqual([]);
-    expect(screen.getByText('Abgebrochen. Es wurde nichts gespeichert.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(de['darkbot.cancelled']);
+  });
+
+  it('no, but DarkBot does not know: says that the device may still be listed there', async () => {
+    // Auch neben dem Grund, aus dem DarkBot die vorige Anmeldung beendet hat.
+    const ended = { ...SIGNED_OUT, signedOut: { reason: 'expired', at: 1 } };
+    await reach({ darkbot_state: ended, darkbot_login_cancel: { confirmed: false } });
+    await click('Nein, das bin ich nicht');
+    expect(await screen.findByText(de['darkbot.leftBehind'])).toBeInTheDocument();
+    expect(screen.getByText(de['darkbot.cancelled'])).toBeInTheDocument();
+    expect(screen.getByText(de['darkbot.ended.expired'])).toBeInTheDocument();
   });
 
   it('if it cannot be stored, a second yes is possible', async () => {
@@ -551,11 +561,11 @@ describe('signing out', () => {
     expect(screen.getByRole('region', { name: 'DarkBot' })).toHaveFocus();
   });
 
-  it('without a connection it says that DarkBot still lists this device', async () => {
+  it('without a connection it says that DarkBot may still list this device', async () => {
     const answers = signedIn();
     answers.darkbot_logout = () => ((answers.darkbot_state = SIGNED_OUT), { confirmed: false });
     await signOut(answers);
-    expect(await screen.findByText(/^Hier bist du abgemeldet\. DarkBot war aber nicht erreichbar/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Hier bist du abgemeldet\. DarkBot hat das aber nicht bestätigt/)).toBeInTheDocument();
   });
 
   it('if it fails, one is still signed in and knows why', async () => {
@@ -592,7 +602,7 @@ describe('signing out', () => {
       expect(sent('darkbot_logout')).toHaveLength(1);
     });
 
-    it('the hint that DarkBot still lists this device waits, and stays', async () => {
+    it('the hint that DarkBot may still list this device waits, and stays', async () => {
       const { lookElsewhere, finish } = await leaving();
       await lookElsewhere(() => finish(false));
       expect(await screen.findByText(de['darkbot.leftBehind'])).toBeInTheDocument();
