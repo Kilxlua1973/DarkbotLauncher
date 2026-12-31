@@ -7,7 +7,7 @@ DarkBot-App; ein eigenes Backend oder eine eigene Datenbank gibt es nicht. Zum S
 
 | Weg | So geht es |
 |---|---|
-| **Im Browser bestätigen** | Der Launcher zeigt eine zweistellige Zahl und öffnet dark-bot.eu im eigenen Browser. Dort, mit dem DarkBot-Konto angemeldet, die Zahl eintippen. Gilt 2 Minuten. |
+| **Im Browser bestätigen** | Der Launcher zeigt eine zweistellige Zahl und öffnet dark-bot.eu im eigenen Browser. Dort, mit dem DarkBot-Konto angemeldet, die Zahl eintippen. Gilt nur kurz; wie lange, legt DarkBot fest, und der Launcher zählt mit. |
 | **Code vom Bot** | DarkBot privat `\login` schreiben (WhatsApp, Discord oder Telegram) und den Code `DARK-XXXX-XXXX` im Launcher eintippen. Gilt nur kurz und nur einmal. |
 
 - **Voraussetzung für den Weg im Browser:** Es muss die Seite geben, auf die der Link von DarkBot zeigt

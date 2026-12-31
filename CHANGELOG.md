@@ -2,10 +2,6 @@
 
 ## Unveröffentlicht
 
-- Neue Seite „DarkBot“: Melde dich mit deinem DarkBot-Konto an, im Browser oder mit dem Code aus `\login`. Dann siehst du,
-  ob DarkBot online ist, wie es deinen Bots geht, deine Meldungen und alle angemeldeten Geräte. Jedes Gerät lässt sich
-  dort abmelden. Zum Spielen brauchst du das Konto nicht.
-
 ## 0.1.0 – erste Version
 
 Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst ein.
@@ -25,6 +21,10 @@ Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst 
 - Live-Log mit Suche (Zugangsdaten sind immer ausgeblendet). Bei einem Absturz stehen Ursache und Lösung da; das Log
   lässt sich nach Rückfrage zu mclo.gs hochladen.
 - Schnellstart der letzten Instanzen im Tray, 8 Themes, hoher Kontrast, Schriftgröße, Deutsch und Englisch.
+- Seite „DarkBot“: Melde dich mit deinem DarkBot-Konto an, im Browser oder mit dem Code aus `\login`. Dann siehst du,
+  ob DarkBot online ist, wie es deinen Bots geht, deine Meldungen und alle angemeldeten Geräte. Jedes Gerät lässt sich
+  dort abmelden. Zum Spielen brauchst du das Konto nicht.
 - Der Launcher aktualisiert sich selbst, aber nie, während ein Spiel läuft. In den Einstellungen abschaltbar.
+- Unter Einstellungen → Über stehen die Lizenzen aller mitgelieferten Bausteine.
 
 Noch nicht dabei: Spielen mit Forge und NeoForge. Solche Instanzen lassen sich schon übernehmen, aber noch nicht starten.
