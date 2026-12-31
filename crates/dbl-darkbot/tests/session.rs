@@ -124,7 +124,7 @@ async fn a_lost_answer_sends_the_same_token_again() {
     w.sign_in(1).await;
     a_day_later(&w);
     // Das erste neue Paar (2) kommt nie an, DarkBot gibt mit demselben alten Token ein weiteres (3).
-    w.once("POST", "/sitzung/erneuern", renewed(2).set_delay(Duration::from_millis(1200))).await;
+    w.once("POST", "/sitzung/erneuern", renewed(2).set_delay(Duration::from_millis(3200))).await;
     w.on("POST", "/sitzung/erneuern", renewed(3)).await;
     w.on("GET", "/ich", me(json!({}))).await;
     w.service.profile().await.unwrap();

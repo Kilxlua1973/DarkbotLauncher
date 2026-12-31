@@ -168,7 +168,7 @@ async fn a_short_outage_while_waiting_does_not_end_the_sign_in() {
     let w = World::new("hiccup").await;
     mount_qr(&w, &w.api.uri()).await;
     w.once("POST", "/anmeldung/qr/status", ResponseTemplate::new(502)).await;
-    let slow = ok(json!({ "ok": true, "status": "offen" })).set_delay(Duration::from_millis(1200));
+    let slow = ok(json!({ "ok": true, "status": "offen" })).set_delay(Duration::from_millis(3200));
     w.once("POST", "/anmeldung/qr/status", slow).await;
     let brake = json!({ "ok": false, "fehler": { "code": "gebremst", "text": "…", "wiederInS": 1 } });
     w.once("POST", "/anmeldung/qr/status", ResponseTemplate::new(429).set_body_json(brake)).await;
@@ -239,7 +239,7 @@ async fn a_wrong_code_and_a_refused_person() {
 #[tokio::test]
 async fn a_code_is_never_sent_twice_when_the_answer_is_lost() {
     let w = World::new("lost-code").await;
-    w.on("POST", "/anmeldung/bot", issued(1, json!({})).set_delay(Duration::from_millis(1200))).await;
+    w.on("POST", "/anmeldung/bot", issued(1, json!({})).set_delay(Duration::from_millis(3200))).await;
     assert!(matches!(w.service.login_code(CODE, true).await.unwrap_err(), DarkbotError::Offline(_)));
     assert_eq!(w.count("/anmeldung/bot").await, 1);
     w.once("POST", "/anmeldung/bot", ResponseTemplate::new(500)).await;

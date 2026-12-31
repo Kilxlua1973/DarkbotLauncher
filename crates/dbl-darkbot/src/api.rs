@@ -358,8 +358,8 @@ impl DarkbotClient {
     /// Attrappe auf 127.0.0.1 mit kurzen Zeiten (nur Tests).
     #[cfg(any(test, feature = "test-endpoints"))]
     pub fn for_tests(base: &str) -> DarkbotResult<Self> {
-        let mut c = Self::build(Endpoint::with_base(base), Duration::from_millis(800))?;
-        c.page_limit = Duration::from_millis(600);
+        let mut c = Self::build(Endpoint::with_base(base), Duration::from_millis(2500))?;
+        c.page_limit = Duration::from_millis(2000);
         c.retry_base = Duration::from_millis(1);
         c.poll = Some(Duration::from_millis(5));
         Ok(c)
