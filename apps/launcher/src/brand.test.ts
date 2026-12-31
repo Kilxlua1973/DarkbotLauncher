@@ -18,6 +18,12 @@ describe('Branding ist überall gleich', () => {
     expect(conf.app.windows[0].title).toBe(APP_NAME);
   });
 
+  it('Das Fenster öffnet mittig und passt auf kleine Bildschirme', () => {
+    const [win] = JSON.parse(read('apps/launcher/src-tauri/tauri.conf.json')).app.windows;
+    // 60: Platz für die Titelleiste, die Tauri nur unter Windows mitrechnet.
+    expect(win).toMatchObject({ center: true, preventOverflow: { width: 0, height: 60 } });
+  });
+
   it('Favicon ist exakt das Logo', () => {
     expect(read('apps/launcher/public/favicon.svg')).toBe(read('branding/logo.svg'));
   });
