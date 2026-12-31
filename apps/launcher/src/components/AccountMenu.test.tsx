@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   setActiveAccount: vi.fn(),
 }));
 vi.mock('../lib/accounts', async (orig) => ({ ...(await orig<typeof import('../lib/accounts')>()), ...api }));
+const retryKeychain = vi.hoisted(() => vi.fn<() => Promise<void>>());
+vi.mock('../lib/darkbot', async (orig) => ({ ...(await orig<typeof import('../lib/darkbot')>()), retryKeychain }));
 
 const acc = (name: string, extra: Partial<AccountSummary> = {}): AccountSummary => ({
   id: `${name}-id`,
@@ -105,6 +107,22 @@ describe('AccountMenu', () => {
     renderUi();
     await userEvent.click(await screen.findByRole('button', { name: /Nicht angemeldet/ }));
     expect(screen.getByText(/bis der Launcher geschlossen wird/)).toBeInTheDocument();
+  });
+
+  it('looks for the keychain again on request, without a restart', async () => {
+    api.listAccounts.mockResolvedValue({ persistent: false, desktop: true, accounts: [] });
+    retryKeychain.mockRejectedValueOnce({ code: 'KEYCHAIN_UNAVAILABLE', message: 'locked' }).mockResolvedValue();
+    renderUi();
+    await userEvent.click(await screen.findByRole('button', { name: /Nicht angemeldet/ }));
+    expect(retryKeychain).not.toHaveBeenCalled();
+    const again = screen.getByRole('button', { name: 'Erneut versuchen' });
+    await userEvent.click(again);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/prüfe den Schlüsselbund/);
+    api.listAccounts.mockResolvedValue({ persistent: true, desktop: true, accounts: [acc('Alex', { active: true })] });
+    await userEvent.click(again);
+    await waitFor(() => expect(screen.queryByText(/bis der Launcher geschlossen wird/)).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Alex').length).toBeGreaterThan(0);
   });
 });
 

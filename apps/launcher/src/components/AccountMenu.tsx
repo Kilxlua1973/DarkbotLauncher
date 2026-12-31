@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../i18n';
 import { activeAccount, isCommandError, listAccounts, removeAccount, setActiveAccount, type AccountSummary } from '../lib/accounts';
+import { retryKeychain } from '../lib/darkbot';
 import { useAuth } from '../stores/auth';
 import { useAuthErrorText } from './LoginDialog';
 import { SkinHead } from './SkinHead';
@@ -26,6 +27,8 @@ export function AccountMenu() {
     onSettled: refresh,
   };
   const makeActive = useMutation({ mutationFn: setActiveAccount, ...handlers });
+  // Only on click: this can open the system's unlock dialog.
+  const keychain = useMutation({ mutationFn: retryKeychain, ...handlers });
   const remove = useMutation({
     mutationFn: removeAccount,
     ...handlers,
@@ -68,7 +71,14 @@ export function AccountMenu() {
 
       {open && (
         <div role="region" aria-label={t('account.menu')} className="flex flex-col gap-2 rounded-dbl border border-border bg-bg p-2">
-          {view && !view.persistent && <p className="text-xs text-warning">{t('account.notPersistent')}</p>}
+          {view && !view.persistent && (
+            <p className="text-xs text-warning">
+              {t('account.notPersistent')}{' '}
+              <button type="button" disabled={keychain.isPending} onClick={() => keychain.mutate()} className="underline hover:text-text disabled:opacity-50">
+                {t('login.retry')}
+              </button>
+            </p>
+          )}
           <ul className="flex flex-col gap-1">
             {list.map((a: AccountSummary) => (
               <li key={a.id} className="flex flex-col gap-1 rounded-dbl px-2 py-1">
