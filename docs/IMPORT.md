@@ -65,10 +65,11 @@ Wird eine verknüpfte Instanz dupliziert, benutzt die Kopie denselben Ordner. Di
 Ein Modloader, den der Launcher nicht kennt, wird zu Vanilla mit Hinweis: Die Welten zählen mehr. Lässt sich eine
 Instanz gar nicht lesen, steht sie mit dem Grund in der Liste, statt zu verschwinden.
 
-Fabric und Quilt starten schon (`docs/LOADER.md`). Instanzen mit Forge, NeoForge und anderen kommen mit, starten aber erst
-nach einem späteren Update. Sie stehen auf der Startseite deshalb hinten und nicht im Tray-Menü.
+Fabric, Quilt, Forge und NeoForge starten (`docs/LOADER.md`). Instanzen mit OptiFine, LiteLoader oder Legacy Fabric kommen
+mit, starten aber erst nach einem späteren Update. Sie stehen auf der Startseite deshalb hinten und nicht im Tray-Menü.
+NeoForge für 1.20.1 (Nummern `47.1.x`) gibt es hier nicht: In den Einstellungen der Instanz Forge wählen.
 
-Minecraft selbst (und Fabric oder Quilt) kommt nicht aus dem anderen Launcher, sondern wird neu und geprüft geladen. Nach
+Minecraft selbst (und der Modloader) kommt nicht aus dem anderen Launcher, sondern wird neu und geprüft geladen. Nach
 dem Import bietet das Ergebnis dafür „Spieldateien jetzt laden“ an. Von selbst startet das nicht: Viele Versionen zusammen
 brauchen mehrere GB. Sonst lädt „Installieren / Reparieren“ sie beim ersten Start.
 

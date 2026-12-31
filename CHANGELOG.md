@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+- Modloader Forge und NeoForge: beim Anlegen oder später in den Einstellungen der Instanz wählen, der Launcher lädt und
+  richtet alles ein. Forge geht ab Minecraft 1.7.10, NeoForge ab 1.20.2. Instanzen damit aus anderen Launchern starten
+  jetzt auch.
+
 ## 0.1.3 – 2026-12-31
 
 - „Spielen“ mit einem Klick: Hast du noch keine Instanz, legt der Launcher eine mit der neuesten Minecraft-Version an, lädt
