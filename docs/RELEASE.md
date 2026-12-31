@@ -187,10 +187,9 @@ cd ~/DarkbotLauncher
 node scripts/website.mjs WEBSEITE/db/launcher.json
 ```
 
-Beim allerersten Mal muss die Seite vorher einmal umgestellt werden: Bis dahin zeigt sie nur Downloads von dark-bot.eu
-an, mit GitHub-Adressen bliebe der Bereich leer. Der Befehl merkt das und bricht dann ab. Das Umstellen macht
-`launcher-seite.py` (liegt auf dem Server im Auftrag „launcher-lizenzen“ unter `webseite/`, mit `LIESMICH.md`): ohne
-Zusatz zeigt es nur, was es ändern würde, erst mit `--machen` ändert es etwas.
+Die Seite ist seit dem 31.12.2026 darauf umgestellt und live. Bricht der Befehl mit einem Hinweis auf GitHub-Adressen ab,
+wurde sie inzwischen mit einem alten Stand neu gebaut. Dann hilft `launcher-seite.py --machen` (liegt auf dem Server im
+Auftrag „launcher-lizenzen“ unter `webseite/`, mit `LIESMICH.md`).
 
 Die Installer selbst bleiben bei GitHub. Wer einen herunterlädt, zeigt GitHub dabei seine IP-Adresse. Das gehört in die
 Datenschutzerklärung der Webseite.
