@@ -10,7 +10,7 @@ describe('pages', () => {
     const areas = Object.entries(pages).flatMap(([file, text]) =>
       [...text.matchAll(/className="([^"]*\boverflow-auto\b[^"]*)"/g)].map((m) => ({ file, classes: m[1]!.split(' ') })),
     );
-    expect(areas.map((a) => a.file).sort()).toEqual(['./Home.tsx', './Instances.tsx', './Settings.tsx']);
+    expect(areas.map((a) => a.file).sort()).toEqual(['./DarkBot.tsx', './Home.tsx', './Instances.tsx', './Settings.tsx']);
     for (const { file, classes } of areas) expect(classes, file).toContain('relative');
   });
 });

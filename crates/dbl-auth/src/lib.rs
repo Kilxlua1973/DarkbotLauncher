@@ -15,6 +15,7 @@ pub mod accounts;
 pub mod cancel;
 pub mod config;
 pub mod error;
+pub mod files;
 pub mod flow;
 pub mod http;
 pub mod launch;

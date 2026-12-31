@@ -1,6 +1,7 @@
 //! Accounts. Im Launcher (und in jeder Datei) stehen nur ungefährliche Metadaten.
-//! Zugangsdaten (Microsoft-Refresh-Token, Minecraft-Access-Token) liegen ausschließlich in
-//! der Keychain des Betriebssystems, unter dem Schlüssel aus [`keychain_entry`].
+//! Zugangsdaten (Microsoft-Refresh-Token, Minecraft-Access-Token, Erneuerungstoken des
+//! DarkBot-Kontos) liegen ausschließlich in der Keychain des Betriebssystems, unter dem
+//! Schlüssel aus [`keychain_entry`].
 
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +59,8 @@ pub struct Account {
 pub enum TokenKind {
     MicrosoftRefresh,
     MinecraftAccess,
+    /// Erneuerungstoken des DarkBot-Kontos (Crate `dbl-darkbot`).
+    DarkbotRefresh,
 }
 
 /// (Dienst, Benutzer) für die Keychain. Dienst ist immer die App-ID, der Benutzer die
@@ -66,6 +69,7 @@ pub fn keychain_entry(account_id: &str, kind: TokenKind) -> (&'static str, Strin
     let suffix = match kind {
         TokenKind::MicrosoftRefresh => "msa-refresh",
         TokenKind::MinecraftAccess => "mc-access",
+        TokenKind::DarkbotRefresh => "darkbot-refresh",
     };
     (APP_ID, format!("{account_id}:{suffix}"))
 }
@@ -93,6 +97,11 @@ mod tests {
         let (dienst, user) = keychain_entry("acc-1", TokenKind::MicrosoftRefresh);
         assert_eq!(dienst, "de.darkbot.launcher");
         assert_eq!(user, "acc-1:msa-refresh");
+        // Jede Art hat ihren eigenen Eintrag, sonst überschreibt ein Token das andere.
+        let alle = [TokenKind::MicrosoftRefresh, TokenKind::MinecraftAccess, TokenKind::DarkbotRefresh];
+        let namen: std::collections::HashSet<String> = alle.iter().map(|k| keychain_entry("acc-1", *k).1).collect();
+        assert_eq!(namen.len(), alle.len());
+        assert!(namen.contains("acc-1:darkbot-refresh"));
     }
 
     #[test]

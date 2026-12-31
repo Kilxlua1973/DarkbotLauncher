@@ -4,8 +4,8 @@
 # und wird gezielt mit `cargo build -p darkbot-launcher` oder über `pnpm tauri build` gebaut.
 [workspace]
 resolver = "2"
-members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-download", "crates/dbl-java", "crates/dbl-loaders", "crates/dbl-instances", "crates/dbl-import", "crates/dbl-launch", "apps/launcher/src-tauri"]
-default-members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-download", "crates/dbl-java", "crates/dbl-loaders", "crates/dbl-instances", "crates/dbl-import", "crates/dbl-launch"]
+members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-darkbot", "crates/dbl-download", "crates/dbl-java", "crates/dbl-loaders", "crates/dbl-instances", "crates/dbl-import", "crates/dbl-launch", "apps/launcher/src-tauri"]
+default-members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-darkbot", "crates/dbl-download", "crates/dbl-java", "crates/dbl-loaders", "crates/dbl-instances", "crates/dbl-import", "crates/dbl-launch"]
 
 [workspace.package]
 version = "0.1.0"

@@ -10,13 +10,15 @@ Tauri 2 (Rust) + React + TypeScript + Tailwind.
 
 Phase 1: Login mit Microsoft, Versionen und Downloads, Java automatisch, Instanzen mit Einstellungen,
 Spielstart mit Live-Log und Crash-Analyse, Import aus anderen Launchern, Tray und Schnellstart, Auto-Updater, Installer
-über GitHub Actions. Phase 2 hat begonnen: Fabric und Quilt gehen, Forge und NeoForge folgen.
+über GitHub Actions. Phase 2 hat begonnen: Fabric und Quilt gehen, Forge und NeoForge folgen. Mit dem DarkBot-Konto
+anmelden geht auch: Status, Bots, Meldungen und Geräte auf einer eigenen Seite.
 Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 
 | Doku | Inhalt |
 |---|---|
 | [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Aufbau, Bausteine, Datenordner |
 | [docs/auth.md](docs/auth.md) | Microsoft-Login, Tokens, Keychain |
+| [docs/KONTO.md](docs/KONTO.md) | DarkBot-Konto: Anmeldung, was gespeichert und gesendet wird |
 | [docs/DOWNLOADS.md](docs/DOWNLOADS.md) | Versionen und Download-Motor |
 | [docs/JAVA.md](docs/JAVA.md) | Java-Laufzeiten |
 | [docs/START.md](docs/START.md) | Instanzen, Spielstart, Log, Crash-Analyse, Tray, Export/Import |
@@ -49,6 +51,7 @@ Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung ei
 | `apps/launcher` | Tauri-App (Oberfläche in `src/`, Rust-Hülle in `src-tauri/`) |
 | `crates/dbl-core` | gemeinsame Typen und Regeln (Instanzen, Accounts, Einstellungen, Themes, Rollen) |
 | `crates/dbl-auth` | Microsoft-/Minecraft-Login, Konten, Tokens |
+| `crates/dbl-darkbot` | DarkBot-Konto: Anmeldung, Sitzung, Geräte, Bots, Meldungen |
 | `crates/dbl-download` | Versionen, Download-Motor |
 | `crates/dbl-java` | Java-Laufzeiten (Mojang, Adoptium) |
 | `crates/dbl-instances` | Instanzen auf der Platte, Export/Import |

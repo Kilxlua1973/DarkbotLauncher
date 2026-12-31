@@ -1,14 +1,16 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { ACCOUNTS_KEY } from './components/AccountMenu';
 import { LoginDialog } from './components/LoginDialog';
 import { Sidebar } from './components/Sidebar';
 import { SplashScreen } from './components/SplashScreen';
+import { DarkBot } from './pages/DarkBot';
 import { Home } from './pages/Home';
 import { Instances } from './pages/Instances';
 import { Placeholder } from './pages/Placeholder';
 import { Settings } from './pages/Settings';
 import { listenAuthEvents } from './lib/accounts';
+import { darkbotData, darkbotState, listenDarkbotEvents } from './lib/darkbot';
 import { listenImportEvents } from './lib/importer';
 import { onFinished, onProgress } from './lib/versions';
 import { endedBadly, failedStart, INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
@@ -18,9 +20,11 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { FirstRun } from './components/FirstRun';
 import { useAuth } from './stores/auth';
 import { isTauri } from './lib/tauri';
+import { useDarkbotLogin } from './stores/darkbotLogin';
 import { useDownloads } from './stores/downloads';
 import { useImporter } from './stores/importer';
 import { useNav } from './stores/navigation';
+import { isOwner, useSession } from './stores/session';
 import { useSettings } from './stores/settings';
 import { applyTheme } from './theme/applyTheme';
 import { resolveTheme } from './theme/themes';
@@ -165,6 +169,54 @@ function useAuthEvents() {
   }, [qc]);
 }
 
+/** Das DarkBot-Konto, einmal für die ganze App: Ereignisse aus Rust und die Rolle vom Server. */
+function useDarkbot() {
+  const qc = useQueryClient();
+  const { data: state } = useQuery(darkbotState);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const refresh = () => void qc.invalidateQueries({ queryKey: darkbotState.queryKey });
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void listenDarkbotEvents({
+      login: (update) => {
+        if (!alive) return;
+        useDarkbotLogin.getState().onStep(update);
+        // Im Browser bestätigt: Das Fenster kommt nach vorn, und zwar mit der Seite, auf der es weitergeht.
+        if (update.step.kind !== 'browser' && useDarkbotLogin.getState().attempt === update) useNav.getState().go('darkbot');
+      },
+      loginFailed: (id, problem) => alive && useDarkbotLogin.getState().onFailed(id, problem),
+      changed: refresh,
+    }).then((fn) => {
+      if (!alive) return fn();
+      stop = fn;
+      // Erst jetzt geht nichts mehr verloren: Was vorher war, steht im Stand.
+      refresh();
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [qc]);
+
+  useEffect(() => useDarkbotLogin.getState().restore(state?.login ?? null), [state?.login]);
+
+  // Nur was DarkBot in diesem Lauf bestätigt hat. Ohne Konto ist auch die Rolle weg.
+  const role = state?.account ? (state.profile?.role ?? null) : null;
+  useEffect(() => {
+    useSession.getState().setConfirmedRole(role);
+    if (!isOwner(role) && useNav.getState().page === 'owner') useNav.getState().go('home');
+  }, [role]);
+
+  // Nach dem Abmelden oder einem Wechsel bleibt nichts vom vorigen Konto im Speicher.
+  const { username, signedInAt } = state?.account ?? {};
+  useEffect(() => {
+    if (!username || !signedInAt) return;
+    return () => qc.removeQueries({ queryKey: darkbotData({ username, signedInAt }) });
+  }, [qc, username, signedInAt]);
+}
+
 export function useAppliedTheme() {
   const { themeId, highContrast, fontScale, reducedMotion, language } = useSettings();
   const systemDark = useSystemDark();
@@ -185,6 +237,7 @@ export function App({ splashMs = 900 }: AppProps) {
   useAuthEvents();
   useGameEvents();
   useImportEvents();
+  useDarkbot();
   useEffect(() => {
     void startSettingsSync();
   }, []);
@@ -218,6 +271,8 @@ export function App({ splashMs = 900 }: AppProps) {
             <Settings />
           ) : page === 'instances' ? (
             <Instances />
+          ) : page === 'darkbot' ? (
+            <DarkBot />
           ) : (
             <Placeholder page={page} />
           )}

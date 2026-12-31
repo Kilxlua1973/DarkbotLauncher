@@ -57,11 +57,14 @@ pub enum LoginEvent {
     BrowserOpenFailed,
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AuthResult<T> + Send + 'static) -> AuthResult<T> {
+/// Datei- und Schlüsselbundzugriffe neben den asynchronen Threads (der Schlüsselbund kann auf
+/// eine Freigabe warten).
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AuthResult<T> + Send + 'static) -> AuthResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| AuthError::Storage(e.to_string()))?
 }
 
-type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+/// Uhr in Unix-Sekunden, in Tests stellbar.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct AccountService<S: TokenStore> {
     client: AuthClient,
@@ -225,6 +228,8 @@ impl<S: TokenStore> AccountService<S> {
         let lock = self.account_lock(account_id);
         let _guard = lock.lock().await;
 
+        // Asked before loading: a keychain that comes back in between must not look like a sign-out.
+        let unavailable = self.store.volatile_fallback();
         let (path, store, id, now) = (self.path.clone(), self.store.clone(), account_id.to_string(), self.now());
         let (account, cached, refresh) = blocking(move || {
             let file = AccountsFile::load_or_recover(&path, now)?;
@@ -239,7 +244,7 @@ impl<S: TokenStore> AccountService<S> {
             }
         }
         let Some(refresh) = refresh else {
-            if self.store.volatile_fallback() {
+            if unavailable {
                 // The keychain is unavailable right now: the token may well be there.
                 // Never mark the account as signed out for that.
                 return Err(AuthError::KeychainUnavailable("Schlüsselbund nicht erreichbar".into()));

@@ -5,13 +5,12 @@
 //! ID, which is exactly the key their keychain entries already use.
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 
 use dbl_core::account::{normalize_uuid, Account, AccountStatus};
 use serde::{Deserialize, Serialize};
 
-use crate::{AuthError, AuthResult};
+use crate::{files, AuthError, AuthResult};
 
 pub const ACCOUNTS_FORMAT: u32 = 2;
 
@@ -104,13 +103,8 @@ impl AccountsFile {
         match Self::read(path, now)? {
             Read::Ok(f) => Ok(f),
             Read::Corrupt(_) => {
-                let backup = path.with_extension(format!("json.damaged-{now}"));
-                match fs::rename(path, &backup) {
-                    // Already moved by a concurrent call: fine as well.
-                    Ok(()) => Ok(Self::default()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-                    Err(e) => Err(AuthError::Storage(e.to_string())),
-                }
+                files::set_aside(path, now)?;
+                Ok(Self::default())
             }
         }
     }
@@ -144,24 +138,8 @@ impl AccountsFile {
     /// Writes atomically: temporary file, flush to disk, rename. A crash while writing
     /// keeps the old file intact.
     pub fn save(&self, path: &Path) -> AuthResult<()> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| AuthError::Storage(e.to_string()))?;
-        }
         let json = serde_json::to_string_pretty(self).map_err(|e| AuthError::Storage(e.to_string()))?;
-        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = path.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
-        let write = || -> std::io::Result<()> {
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(json.as_bytes())?;
-            f.sync_all()?;
-            Ok(())
-        };
-        if let Err(e) = write() {
-            let _ = fs::remove_file(&tmp);
-            return Err(AuthError::Storage(e.to_string()));
-        }
-        fs::rename(&tmp, path).map_err(|e| AuthError::Storage(e.to_string()))
+        files::write_atomic(path, &json)
     }
 
     pub fn get(&self, id: &str) -> Option<&Account> {

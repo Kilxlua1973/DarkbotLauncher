@@ -1,9 +1,9 @@
-//! Rollen. Wichtig: Der Launcher entscheidet NIE selbst über Rechte. Diese Logik läuft
-//! im Backend bei jeder Anfrage; der Launcher nutzt den Typ nur zur Anzeige dessen,
-//! was der Server bestätigt hat.
+//! Rollen. Wichtig: Der Launcher entscheidet NIE selbst über Rechte. Das macht die DarkBot-API
+//! bei jeder Anfrage; der Launcher nutzt den Typ nur zur Anzeige dessen, was der Server
+//! bestätigt hat (`nutzer` → User, `team` → Moderator, `owner` → Owner, siehe `dbl-darkbot`).
 //!
-//! Wer Owner ist, steht ausschließlich in der Server-Konfiguration (`OWNER_MC_UUID`).
-//! Die Owner-Rolle kann deshalb über die API weder vergeben noch entzogen werden.
+//! Wer Owner ist, legt allein der Server fest. Die Owner-Rolle ist hier deshalb weder
+//! vergebbar noch entziehbar.
 
 use serde::{Deserialize, Serialize};
 

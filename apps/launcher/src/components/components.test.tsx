@@ -44,7 +44,7 @@ describe('Sidebar', () => {
 
   it('zeigt alle Menüpunkte, aber ohne Server-Bestätigung keinen Owner', () => {
     withQuery(<Sidebar />);
-    for (const name of ['Start', 'Instanzen', 'Mods', 'Welten', 'Cosmetics', 'Freunde', 'Server', 'Einstellungen']) {
+    for (const name of ['Start', 'Instanzen', 'DarkBot', 'Mods', 'Welten', 'Cosmetics', 'Freunde', 'Server', 'Einstellungen']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
     expect(screen.queryByRole('button', { name: 'Owner' })).toBeNull();

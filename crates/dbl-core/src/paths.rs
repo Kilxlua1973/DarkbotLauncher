@@ -5,6 +5,7 @@
 //!   launcher.db        SQLite: Spielzeit, Hash-Verzeichnis, Cache (keine Zugangsdaten!)
 //!   settings.json      Einstellungen
 //!   accounts.json      Kontoliste (UUID, Name, Skin; Tokens nur in der Keychain)
+//!   darkbot.json       DarkBot-Konto (Name, DarkBot-ID, Gerätekennung; Token nur in der Keychain)
 //!   store/ab/abcd…     jede Datei (Mod, Library) genau einmal, abgelegt unter ihrem SHA1
 //!   assets/            Mojang-Assets (indexes/, objects/), einmal für alle Instanzen
 //!   versions/          Client-JARs und Versions-JSON
@@ -57,6 +58,10 @@ impl DataDirs {
     /// Kontoliste (nur Metadaten, Tokens liegen in der Keychain).
     pub fn accounts_file(&self) -> PathBuf {
         self.root.join("accounts.json")
+    }
+    /// Angemeldetes DarkBot-Konto (nur Metadaten, das Erneuerungstoken liegt in der Keychain).
+    pub fn darkbot_file(&self) -> PathBuf {
+        self.root.join("darkbot.json")
     }
     pub fn store(&self) -> PathBuf {
         self.root.join("store")

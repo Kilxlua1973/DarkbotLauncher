@@ -762,6 +762,7 @@ version = "0.1.0"
 dependencies = [
  "dbl-auth",
  "dbl-core",
+ "dbl-darkbot",
  "dbl-download",
  "dbl-import",
  "dbl-instances",
@@ -829,6 +830,7 @@ dependencies = [
  "dbl-core",
  "getrandom 0.4.4",
  "keyring",
+ "keyring-core",
  "reqwest",
  "serde",
  "serde_json",
@@ -838,6 +840,7 @@ dependencies = [
  "url",
  "uuid",
  "wiremock",
+ "zbus-secret-service-keyring-store",
 ]
 
 [[package]]
@@ -848,6 +851,23 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "uuid",
+]
+
+[[package]]
+name = "dbl-darkbot"
+version = "0.1.0"
+dependencies = [
+ "dbl-auth",
+ "dbl-core",
+ "dbl-darkbot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "url",
+ "uuid",
+ "wiremock",
 ]
 
 [[package]]

@@ -4,14 +4,18 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod accounts;
+mod darkbot;
 mod downloads;
 mod game;
 mod import;
 mod java;
+mod keychain;
 mod settings;
 mod shell;
 mod storage;
 mod updater;
+
+use std::sync::Arc;
 
 use dbl_core::brand;
 use dbl_core::paths::DataDirs;
@@ -101,8 +105,11 @@ pub fn run() {
             app.manage(settings::SettingsState::load(dirs.settings_file()));
             let dirs_root = dirs.root.clone();
             app.manage(updater::UpdateState::new());
-            app.manage(accounts::AccountsState::new(dirs.accounts_file()));
+            let keychain = Arc::new(keychain::Keychain::default());
+            app.manage(accounts::AccountsState::new(dirs.accounts_file(), keychain.clone()));
             accounts::refresh_in_background(app.handle().clone());
+            app.manage(darkbot::DarkbotState::new(dirs.darkbot_file(), keychain));
+            darkbot::refresh_in_background(app.handle().clone());
             let game = game::GameState::new(dirs.clone());
             // Copies that were interrupted last time. Listed now, before a new one can start.
             let leftovers = game.store().unfinished();
@@ -142,6 +149,21 @@ pub fn run() {
             accounts::account_refresh,
             accounts::account_set_active,
             accounts::account_remove,
+            darkbot::darkbot_state,
+            darkbot::darkbot_login_browser,
+            darkbot::darkbot_login_code,
+            darkbot::darkbot_login_second,
+            darkbot::darkbot_login_confirm,
+            darkbot::darkbot_login_cancel,
+            darkbot::darkbot_login_open_browser,
+            darkbot::darkbot_open_page,
+            darkbot::darkbot_logout,
+            darkbot::darkbot_keychain_retry,
+            darkbot::darkbot_overview,
+            darkbot::darkbot_messages,
+            darkbot::darkbot_messages_read,
+            darkbot::darkbot_devices,
+            darkbot::darkbot_device_end,
             downloads::versions_list,
             downloads::version_install,
             downloads::version_install_cancel,
@@ -181,7 +203,12 @@ pub fn run() {
             updater::update_whats_new,
         ])
         .build(tauri::generate_context!())
-        .map(|app| app.run(|handle, event| updater::on_run_event(handle, &event)));
+        .map(|app| {
+            app.run(|handle, event| {
+                darkbot::on_run_event(handle, &event);
+                updater::on_run_event(handle, &event);
+            })
+        });
     if let Err(err) = result {
         // Kein unwrap: Fehler verständlich ausgeben und mit Fehlercode beenden.
         eprintln!("{} konnte nicht starten: {err}", brand::APP_NAME);

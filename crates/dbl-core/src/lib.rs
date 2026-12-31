@@ -2,7 +2,7 @@
 //!
 //! Hier liegen nur Typen und reine Logik ohne Netzwerk, Dateisystem-Schreibzugriffe oder Tauri.
 //! Dadurch ist alles mit `cargo test` prüfbar und kann von jedem anderen Baustein
-//! (auth, download, launch, …) und später auch vom Backend genutzt werden.
+//! (auth, darkbot, download, launch, …) genutzt werden.
 
 // In Tests sind unwrap/expect/panic erlaubt, im Produktivcode verbietet sie die Workspace-Lint.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
