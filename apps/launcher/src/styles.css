@@ -3,23 +3,23 @@
 /* Alle Farben kommen aus CSS-Variablen (--dbl-*), gesetzt von applyTheme().
    Die Startwerte hier sind das Darkbot-Theme, damit beim Start nichts aufblitzt. */
 :root {
-  --dbl-background: #130f20;
-  --dbl-surface: #1b1530;
-  --dbl-surface-hover: #251d40;
-  --dbl-border: #2e2650;
-  --dbl-text: #ede9fe;
-  --dbl-text-muted: #a39dc0;
-  --dbl-primary: #7c3aed;
-  --dbl-primary-hover: #8b5cf6;
+  --dbl-background: #000000;
+  --dbl-surface: #0a0506;
+  --dbl-surface-hover: #1a070c;
+  --dbl-border: #3a0f18;
+  --dbl-text: #f5f1f2;
+  --dbl-text-muted: #ada2a5;
+  --dbl-primary: #a5122a;
+  --dbl-primary-hover: #c41a36;
   --dbl-primary-text: #ffffff;
-  --dbl-accent: #22d3ee;
-  --dbl-danger: #f43f5e;
-  --dbl-success: #22c55e;
-  --dbl-warning: #f59e0b;
-  --dbl-panel: #1a122e;
-  --dbl-panel-head: #301b59;
-  --dbl-panel-active: #321c5c;
-  --dbl-radius: 10px;
+  --dbl-accent: #ff2d46;
+  --dbl-danger: #ff7a6b;
+  --dbl-success: #4ade80;
+  --dbl-warning: #fbbf24;
+  --dbl-panel: #0c0103;
+  --dbl-panel-head: #2e050c;
+  --dbl-panel-active: #31050c;
+  --dbl-radius: 0px;
   --dbl-font-size: 14px;
   --dbl-font-family: 'Inter Variable';
   color-scheme: dark;
@@ -201,7 +201,7 @@ img.pixel {
 
 /* ── Ladebildschirm und Logo-Animation ─────────────────────────────── */
 .dbl-splash {
-  background: #130f20;
+  background: #000000;
   transition: opacity 300ms ease;
 }
 .dbl-splash--leaving {
@@ -225,11 +225,11 @@ img.pixel {
   0%,
   100% {
     opacity: 0.55;
-    filter: drop-shadow(0 0 0 #22d3ee);
+    filter: drop-shadow(0 0 0 #ff2d46);
   }
   50% {
     opacity: 1;
-    filter: drop-shadow(0 0 1.2px #22d3ee);
+    filter: drop-shadow(0 0 1.2px #ff2d46);
   }
 }
 /* Blinzeln: kurz (ca. 150 ms) sind die Augen eine geschlossene Linie. */

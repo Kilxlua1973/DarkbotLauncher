@@ -37,7 +37,7 @@ describe('App', () => {
     renderApp();
     expect(screen.getByRole('heading', { name: 'Willkommen' })).toBeInTheDocument();
     expect(document.documentElement.dataset.themeId).toBe('darkbot');
-    expect(document.documentElement.style.getPropertyValue('--dbl-background')).toBe('#130F20');
+    expect(document.documentElement.style.getPropertyValue('--dbl-background')).toBe('#000000');
   });
 
   it('wechselt Theme und Sprache sofort, ohne Neustart', async () => {

@@ -218,7 +218,7 @@ export function encodePng(cv) {
 }
 
 /** RGBA-Leinwand → 24-Bit-BMP (für NSIS/WiX). Transparenz wird auf `bg` gelegt. */
-export function encodeBmp(cv, bg = '#130F20') {
+export function encodeBmp(cv, bg = '#000000') {
   const [br, bgc, bb] = hex(bg);
   const rowSize = Math.ceil((cv.w * 3) / 4) * 4;
   const size = 54 + rowSize * cv.h;

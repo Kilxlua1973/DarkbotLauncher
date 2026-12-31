@@ -4,7 +4,7 @@ import type { Theme } from './tokens';
 const files = import.meta.glob<Theme>('../../../../resources/themes/*.json', { eager: true, import: 'default' });
 
 /** Reihenfolge wie im Auftrag; `system` folgt dem Betriebssystem. */
-export const THEME_ORDER = ['darkbot', 'hell', 'system', 'amoled', 'nether', 'end', 'ozean', 'wald'] as const;
+export const THEME_ORDER = ['darkbot', 'violett', 'hell', 'system', 'amoled', 'nether', 'end', 'ozean', 'wald'] as const;
 export type BuiltinThemeId = (typeof THEME_ORDER)[number];
 
 export const BUILTIN_THEMES: Record<string, Theme> = Object.fromEntries(

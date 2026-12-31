@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "violett",
+  "name": {
+    "de": "Violett",
+    "en": "Purple"
+  },
+  "author": "Darkbot",
+  "base": "dark",
+  "colors": {
+    "background": "#130F20",
+    "surface": "#1B1530",
+    "surfaceHover": "#251D40",
+    "border": "#2E2650",
+    "text": "#EDE9FE",
+    "textMuted": "#A39DC0",
+    "primary": "#7C3AED",
+    "primaryHover": "#8B5CF6",
+    "primaryText": "#FFFFFF",
+    "accent": "#22D3EE",
+    "danger": "#F43F5E",
+    "success": "#22C55E",
+    "warning": "#F59E0B"
+  },
+  "background": {
+    "kind": "none"
+  },
+  "glass": false,
+  "radius": 10,
+  "font": {
+    "family": "Inter",
+    "size": 14
+  },
+  "layout": {
+    "sidebar": "left",
+    "variant": "classic",
+    "compact": false
+  },
+  "animations": true
+}

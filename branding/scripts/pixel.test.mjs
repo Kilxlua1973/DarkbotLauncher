@@ -31,16 +31,16 @@ test('Pfade werden zu Rechtecken (auch mit negativen relativen Schritten)', () =
 
 test('Raster stimmt Feld für Feld', () => {
   assert.deepEqual(at(0, 0), [0, 0, 0, 0]); // Ecke leer
-  assert.deepEqual(at(7, 1), [0x22, 0xd3, 0xee, 1]); // Antenne
-  assert.deepEqual(at(7, 2), [0x5b, 0x21, 0xb6, 1]); // Antennenfuß
-  assert.deepEqual(at(3, 3), [0xa7, 0x8b, 0xfa, 1]); // Stirn hell
-  assert.deepEqual(at(2, 4), [0x7c, 0x3a, 0xed, 1]); // Kopf
-  assert.deepEqual(at(4, 5), [0x0b, 0x0a, 0x12, 1]); // Gesicht
-  assert.deepEqual(at(5, 6), [0x22, 0xd3, 0xee, 1]); // linkes Auge
-  assert.deepEqual(at(10, 7), [0x22, 0xd3, 0xee, 1]); // rechtes Auge
-  assert.deepEqual(at(1, 7), [0x5b, 0x21, 0xb6, 1]); // Ohr
+  assert.deepEqual(at(7, 1), [0xff, 0x2d, 0x46, 1]); // Antenne
+  assert.deepEqual(at(7, 2), [0x56, 0x08, 0x16, 1]); // Antennenfuß
+  assert.deepEqual(at(3, 3), [0xe0, 0x3a, 0x53, 1]); // Stirn hell
+  assert.deepEqual(at(2, 4), [0xa5, 0x12, 0x2a, 1]); // Kopf
+  assert.deepEqual(at(4, 5), [0x0b, 0x03, 0x05, 1]); // Gesicht
+  assert.deepEqual(at(5, 6), [0xff, 0x2d, 0x46, 1]); // linkes Auge
+  assert.deepEqual(at(10, 7), [0xff, 0x2d, 0x46, 1]); // rechtes Auge
+  assert.deepEqual(at(1, 7), [0x56, 0x08, 0x16, 1]); // Ohr
   // Mund: Akzent mit 50 % Deckkraft über der Gesichtsfläche
-  assert.deepEqual(at(6, 9), [Math.round((0x22 + 0x0b) / 2), Math.round((0xd3 + 0x0a) / 2), Math.round((0xee + 0x12) / 2), 1]);
+  assert.deepEqual(at(6, 9), [Math.round((0xff + 0x0b) / 2), Math.round((0x2d + 0x03) / 2), Math.round((0x46 + 0x05) / 2), 1]);
   assert.deepEqual(at(0, 15), [0, 0, 0, 0]);
 });
 
@@ -53,7 +53,7 @@ test('PNG ist dekodierbar und pixelgenau vergrößert', () => {
   const raw = inflateSync(png.subarray(41, 41 + idatLen));
   const pixel = (x, y) => [...raw.subarray(y * (64 * 4 + 1) + 1 + x * 4, y * (64 * 4 + 1) + 1 + x * 4 + 4)];
   // Feld (7,1) → Pixel 28..31 / 4..7, alle gleich (keine Weichzeichnung)
-  for (const [x, y] of [[28, 4], [31, 7], [29, 6]]) assert.deepEqual(pixel(x, y), [0x22, 0xd3, 0xee, 255]);
+  for (const [x, y] of [[28, 4], [31, 7], [29, 6]]) assert.deepEqual(pixel(x, y), [0xff, 0x2d, 0x46, 255]);
   assert.deepEqual(pixel(27, 4)[3], 0); // daneben transparent
 });
 
@@ -89,7 +89,7 @@ test('App-Icon 32 px ist pixelgenau (keine Mischfarben)', () => {
   const p = join(root, '..', 'apps', 'launcher', 'src-tauri', 'icons', '32x32.png');
   const png = readFileSync(p);
   const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
-  const allowed = new Set(['130f20', '7c3aed', 'a78bfa', '5b21b6', '0b0a12', '22d3ee', '176f80']);
+  const allowed = new Set(['000000', 'a5122a', 'e03a53', '560816', '0b0305', 'ff2d46', '851826']);
   for (let y = 0; y < 32; y++) {
     for (let x = 0; x < 32; x++) {
       const o = y * (32 * 4 + 1) + 1 + x * 4;

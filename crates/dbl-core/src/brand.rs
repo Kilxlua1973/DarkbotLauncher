@@ -20,12 +20,12 @@ pub const CONTACT: &str = match option_env!("DBL_CONTACT") {
 
 /// Markenfarben (#RRGGBB).
 pub mod colors {
-    pub const VIOLETT: &str = "#7C3AED";
-    pub const LICHT: &str = "#A78BFA";
-    pub const DUNKELVIOLETT: &str = "#5B21B6";
-    pub const AKZENT: &str = "#22D3EE";
-    pub const HINTERGRUND: &str = "#130F20";
-    pub const FAST_SCHWARZ: &str = "#0A0812";
+    pub const ROT: &str = "#A5122A";
+    pub const LICHT: &str = "#E03A53";
+    pub const DUNKELROT: &str = "#560816";
+    pub const AKZENT: &str = "#FF2D46";
+    pub const HINTERGRUND: &str = "#000000";
+    pub const FAST_SCHWARZ: &str = "#0B0305";
 }
 
 /// User-Agent für die Anmeldung bei Microsoft, Xbox und Minecraft: `DarkbotLauncher/<version>`.

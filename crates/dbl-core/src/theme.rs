@@ -13,11 +13,12 @@ pub const THEME_FORMAT: u32 = 1;
 
 /// IDs der eingebauten Themes. `system` ist kein eigenes JSON: es folgt dem Betriebssystem
 /// und nutzt `darkbot` (dunkel) bzw. `hell` (hell).
-pub const BUILTIN_IDS: [&str; 8] = ["darkbot", "hell", "system", "amoled", "nether", "end", "ozean", "wald"];
+pub const BUILTIN_IDS: [&str; 9] = ["darkbot", "violett", "hell", "system", "amoled", "nether", "end", "ozean", "wald"];
 
 /// Eingebaute Theme-Dateien (ohne `system`), zur Laufzeit ohne Dateizugriff verfügbar.
-pub const BUILTIN_JSON: [(&str, &str); 7] = [
+pub const BUILTIN_JSON: [(&str, &str); 8] = [
     ("darkbot", include_str!("../../../resources/themes/darkbot.json")),
+    ("violett", include_str!("../../../resources/themes/violett.json")),
     ("hell", include_str!("../../../resources/themes/hell.json")),
     ("amoled", include_str!("../../../resources/themes/amoled.json")),
     ("nether", include_str!("../../../resources/themes/nether.json")),
@@ -239,7 +240,7 @@ mod tests {
     #[test]
     fn alle_eingebauten_themes_sind_gueltig() {
         let themes = builtin_themes().unwrap();
-        assert_eq!(themes.len(), 7);
+        assert_eq!(themes.len(), 8);
         for (t, (id, _)) in themes.iter().zip(BUILTIN_JSON.iter()) {
             assert_eq!(&t.id, id, "Dateiname und id passen nicht");
             assert!(BUILTIN_IDS.contains(&t.id.as_str()));
@@ -250,7 +251,7 @@ mod tests {
     fn darkbot_nutzt_die_markenfarben() {
         let t = Theme::from_json(BUILTIN_JSON[0].1).unwrap();
         assert_eq!(t.colors.background, crate::brand::colors::HINTERGRUND);
-        assert_eq!(t.colors.primary, crate::brand::colors::VIOLETT);
+        assert_eq!(t.colors.primary, crate::brand::colors::ROT);
         assert_eq!(t.colors.accent, crate::brand::colors::AKZENT);
         assert_eq!(t.base, Base::Dark);
     }
@@ -259,7 +260,7 @@ mod tests {
     fn css_variablen() {
         let t = Theme::from_json(BUILTIN_JSON[0].1).unwrap();
         let vars = t.css_variables();
-        assert!(vars.contains(&("--dbl-primary".into(), "#7C3AED".into())));
+        assert!(vars.contains(&("--dbl-primary".into(), "#A5122A".into())));
         assert!(vars.iter().any(|(k, _)| k == "--dbl-radius"));
     }
 

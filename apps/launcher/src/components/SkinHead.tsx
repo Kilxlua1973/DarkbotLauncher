@@ -20,7 +20,7 @@ export function SkinHead({ skinUrl, size = 32, name }: Props) {
     return (
       <span role="img" aria-label={name} className="pixelated inline-block shrink-0 rounded-sm bg-primary" style={box}>
         <svg viewBox="0 0 8 8" width={size} height={size} shapeRendering="crispEdges" aria-hidden="true">
-          <path d="M1 3h2v1H1z M5 3h2v1H5z M3 5h2v1H3z" fill="#0B0A12" />
+          <path d="M1 3h2v1H1z M5 3h2v1H5z M3 5h2v1H3z" fill="#0B0305" />
         </svg>
       </span>
     );

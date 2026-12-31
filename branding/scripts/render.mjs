@@ -2,7 +2,7 @@
 // Aufruf: node branding/scripts/render.mjs   (danach: pnpm --filter launcher icons)
 //
 // Ausgabe in branding/out/:
-//   icon-1024.png            Quelle für `tauri icon` (Hintergrund #130F20)
+//   icon-1024.png            Quelle für `tauri icon` (Hintergrund schwarz)
 //   logo-<n>.png             Logo ohne Hintergrund, 16…512 px (nur Vielfache von 16 → scharf)
 //   favicon-32.png           Favicon (die Oberfläche nutzt zusätzlich logo.svg)
 //   tray/tray-color[@2x].png Tray für dunkle Taskleisten (farbig)
@@ -19,11 +19,11 @@ import { canvas, drawGrid, drawText, encodeBmp, encodeIcns, encodeIco, encodePng
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const out = join(root, 'out');
-const BG = '#130F20';
-const VIOLETT = '#7C3AED';
-const LICHT = '#A78BFA';
-const AKZENT = '#22D3EE';
-const FACE = [11, 10, 18]; // #0B0A12, Gesichtsfläche
+const BG = '#000000';
+const ROT = '#A5122A';
+const LICHT = '#E03A53';
+const AKZENT = '#FF2D46';
+const FACE = [11, 3, 5]; // #0B0305, Gesichtsfläche
 
 const grid = rasterize(readFileSync(join(root, 'logo.svg'), 'utf8'));
 
@@ -53,7 +53,7 @@ files.push(write('favicon-32.png', encodePng(logoCanvas(32, 2))));
 // Einfarbige Vorlage: alles außer der Gesichtsfläche wird zur Silhouette, Gesicht bleibt frei,
 // Augen/Antenne/Mund bleiben sichtbar. macOS färbt solche Vorlagen selbst passend ein.
 const isFace = (c) => c[3] === 1 && Math.round(c[0]) === FACE[0] && Math.round(c[1]) === FACE[1] && Math.round(c[2]) === FACE[2];
-const mono = (c) => (c[3] === 0 || isFace(c) ? null : [19, 15, 32, 1]);
+const mono = (c) => (c[3] === 0 || isFace(c) ? null : [0, 0, 0, 1]);
 for (const [suffix, cell] of [['', 2], ['@2x', 4]]) {
   files.push(write(`tray/tray-color${suffix}.png`, encodePng(logoCanvas(16 * cell, cell))));
   files.push(write(`tray/tray-mono${suffix}.png`, encodePng(logoCanvas(16 * cell, cell, null, mono))));
@@ -71,20 +71,20 @@ for (const [suffix, cell] of [['', 2], ['@2x', 4]]) {
 {
   const cv = canvas(164, 314, BG);
   // dezentes Pixelraster als Hintergrund
-  for (let y = 0; y < 314; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < 164; x += 8) fillRect(cv, x, y, 1, 1, VIOLETT, 0.25);
+  for (let y = 0; y < 314; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < 164; x += 8) fillRect(cv, x, y, 1, 1, ROT, 0.45);
   drawGrid(cv, grid, 18, 40, 8);
   drawText(cv, 'DARKBOT', Math.floor((164 - textWidth('DARKBOT', 3)) / 2), 196, 3, LICHT);
   drawText(cv, 'LAUNCHER', Math.floor((164 - textWidth('LAUNCHER', 2)) / 2), 228, 2, AKZENT);
   files.push(write('installer/nsis-sidebar.bmp', encodeBmp(cv)));
 }
 {
-  const cv = canvas(493, 58, '#F6F4FB');
+  const cv = canvas(493, 58, '#F7F3F4');
   fillRect(cv, 493 - 70, 0, 70, 58, BG);
   drawGrid(cv, grid, 493 - 59, 5, 3);
-  files.push(write('installer/wix-banner.bmp', encodeBmp(cv, '#F6F4FB')));
+  files.push(write('installer/wix-banner.bmp', encodeBmp(cv, '#F7F3F4')));
 }
 {
-  const cv = canvas(493, 312, '#F6F4FB');
+  const cv = canvas(493, 312, '#F7F3F4');
   fillRect(cv, 0, 0, 164, 312, BG);
   drawGrid(cv, grid, 18, 40, 8);
   drawText(cv, 'DARKBOT', Math.floor((164 - textWidth('DARKBOT', 3)) / 2), 196, 3, LICHT);

@@ -20,7 +20,7 @@ describe('eingebaute Themes', () => {
 
   it('Darkbot nutzt die Markenfarben', () => {
     const t = BUILTIN_THEMES.darkbot!;
-    expect([t.colors.background, t.colors.primary, t.colors.accent]).toEqual(['#130F20', '#7C3AED', '#22D3EE']);
+    expect([t.colors.background, t.colors.primary, t.colors.accent]).toEqual(['#000000', '#A5122A', '#FF2D46']);
   });
 });
 

@@ -11,10 +11,10 @@ export function SplashScreen({ leaving = false }: { leaving?: boolean }) {
       aria-live="polite"
     >
       <Logo size={128} animated />
-      <h1 className="font-pixel text-3xl tracking-wide text-[#A78BFA]">
-        DARKBOT <span className="text-[#22D3EE]">LAUNCHER</span>
+      <h1 className="font-pixel text-3xl tracking-wide text-[#F5F1F2]">
+        DARKBOT <span className="text-[#FF2D46]">LAUNCHER</span>
       </h1>
-      <p className="dbl-splash__dots font-pixel text-sm text-[#A39DC0]">{t('app.loading')}</p>
+      <p className="dbl-splash__dots font-pixel text-sm text-[#ADA2A5]">{t('app.loading')}</p>
     </div>
   );
 }

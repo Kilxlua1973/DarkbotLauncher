@@ -8,25 +8,25 @@
   "author": "Darkbot",
   "base": "dark",
   "colors": {
-    "background": "#130F20",
-    "surface": "#1B1530",
-    "surfaceHover": "#251D40",
-    "border": "#2E2650",
-    "text": "#EDE9FE",
-    "textMuted": "#A39DC0",
-    "primary": "#7C3AED",
-    "primaryHover": "#8B5CF6",
+    "background": "#000000",
+    "surface": "#0A0506",
+    "surfaceHover": "#1A070C",
+    "border": "#3A0F18",
+    "text": "#F5F1F2",
+    "textMuted": "#ADA2A5",
+    "primary": "#A5122A",
+    "primaryHover": "#C41A36",
     "primaryText": "#FFFFFF",
-    "accent": "#22D3EE",
-    "danger": "#F43F5E",
-    "success": "#22C55E",
-    "warning": "#F59E0B"
+    "accent": "#FF2D46",
+    "danger": "#FF7A6B",
+    "success": "#4ADE80",
+    "warning": "#FBBF24"
   },
   "background": {
     "kind": "none"
   },
   "glass": false,
-  "radius": 10,
+  "radius": 0,
   "font": {
     "family": "Inter",
     "size": 14
