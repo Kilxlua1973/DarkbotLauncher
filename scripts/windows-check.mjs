@@ -1,0 +1,315 @@
+// Der fertige Installer auf einem frischen Windows, so wie ihn jemand zum ersten Mal benutzt:
+//   node scripts/windows-check.mjs ORDNER-MIT-INSTALLERN BILDER-ORDNER
+// Still installieren, starten, bedienen (über die Fernsteuerung von WebView2), Minecraft mit Fabric und Java laden,
+// beide Wege der Microsoft-Anmeldung bis zu Microsofts Seite gehen, beenden, entfernen. Angemeldet wird niemand.
+// Das Ergebnis steht auch auf der Übersichtsseite des Laufs. Läuft in release.yml, nur für Windows.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+const NAME = 'Darkbot Launcher';
+const EXE = 'darkbot-launcher.exe';
+const PORT = 9333;
+
+/** DLLs, die das Programm beim Start verlangt (Import-Tabelle der exe). */
+export function imports(b) {
+  const pe = b.readUInt32LE(0x3c);
+  const optional = pe + 24;
+  const sections = optional + b.readUInt16LE(pe + 20);
+  const at = (rva) => {
+    for (let s = sections; s < sections + b.readUInt16LE(pe + 6) * 40; s += 40) {
+      const start = b.readUInt32LE(s + 12);
+      if (rva >= start && rva < start + b.readUInt32LE(s + 16)) return rva - start + b.readUInt32LE(s + 20);
+    }
+    throw new Error('Import-Tabelle nicht lesbar');
+  };
+  const names = [];
+  const table = b.readUInt32LE(optional + (b.readUInt16LE(optional) === 0x20b ? 120 : 104));
+  for (let d = at(table); b.readUInt32LE(d + 12) !== 0; d += 20) {
+    const n = at(b.readUInt32LE(d + 12));
+    names.push(b.toString('latin1', n, b.indexOf(0, n)));
+  }
+  return names;
+}
+
+/** Gehört nicht zu Windows und fehlt auf einem frischen Gerät (Visual-C++-Laufzeit). */
+export const missingOnFreshWindows = (dlls) => dlls.filter((d) => /^(vcruntime|msvcp|concrt|vcomp|mfc)\d*/i.test(d));
+
+const results = [];
+const note = (kind, text) => console.log(`::${kind} title=Frisches Windows::${text.replaceAll('%', '%25').replaceAll('\r', '').replaceAll('\n', '%0A')}`);
+function check(name, good, detail = '') {
+  results.push({ name, good: Boolean(good) });
+  console.log(`${good ? 'OK    ' : 'FEHLER'} ${name}${detail ? ` – ${detail}` : ''}`);
+  if (!good) note('error', `${name}${detail ? `\n${detail}` : ''}`);
+}
+
+const powershell = (code) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', code], { encoding: 'utf8' }).trim();
+const running = () => Number(powershell(`@(Get-Process ${EXE.replace('.exe', '')} -ErrorAction SilentlyContinue).Count`));
+async function until(what, seconds) {
+  for (const end = Date.now() + seconds * 1000; ; await sleep(500)) {
+    const value = await what();
+    if (value || Date.now() > end) return value;
+  }
+}
+
+/** Steuert die Oberfläche des Launchers über das Chrome-DevTools-Protokoll. */
+class Ui {
+  static async open() {
+    const target = await until(async () => {
+      const list = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json(), () => []);
+      return list.find((t) => t.type === 'page' && t.url.includes('tauri.localhost'));
+    }, 90);
+    if (!target) throw new Error('Das Fenster des Launchers ist nicht aufgegangen.');
+    const ui = new Ui();
+    ui.waiting = new Map();
+    ui.next = 0;
+    ui.ws = new WebSocket(target.webSocketDebuggerUrl);
+    ui.ws.onmessage = (m) => {
+      const { id, result, error } = JSON.parse(m.data);
+      const p = ui.waiting.get(id);
+      ui.waiting.delete(id);
+      if (error) p?.reject(new Error(error.message));
+      else p?.resolve(result);
+    };
+    await new Promise((resolve, reject) => {
+      ui.ws.onopen = resolve;
+      ui.ws.onerror = () => reject(new Error('Keine Verbindung zur Oberfläche.'));
+    });
+    return ui;
+  }
+
+  send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      this.waiting.set(++this.next, { resolve, reject });
+      this.ws.send(JSON.stringify({ id: this.next, method, params }));
+    });
+  }
+
+  async run(fn, ...args) {
+    const expression = `(${fn})(...${JSON.stringify(args)})`;
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+
+  text() {
+    return this.run(() => document.body.innerText);
+  }
+
+  /** Wartet, bis einer der Texte zu sehen ist, und gibt ihn zurück. */
+  async see(texts, seconds = 20) {
+    const list = [texts].flat();
+    const found = await until(async () => {
+      const now = await this.text();
+      return list.find((t) => now.includes(t));
+    }, seconds);
+    if (!found) throw new Error(`Nicht zu sehen: ${list.join(' / ')}\nZu sehen war:\n${(await this.text()).slice(0, 1500)}`);
+    return found;
+  }
+
+  /** Klickt einen Knopf nach seiner Aufschrift, bei einem offenen Dialog den Knopf darin. */
+  async click(label, seconds = 20) {
+    const clicked = await until(
+      () =>
+        this.run((wanted) => {
+          const same = (b) => [b.innerText.trim(), b.getAttribute('aria-label')].includes(wanted);
+          const dialog = document.querySelector('[role=dialog][aria-modal=true]');
+          const usable = [...(dialog ?? document).querySelectorAll('button')].filter((b) => same(b) && !b.disabled && b.getClientRects().length);
+          const button = usable.at(-1);
+          button?.click();
+          return Boolean(button);
+        }, label),
+      seconds,
+    );
+    if (!clicked) throw new Error(`Kein Knopf „${label}“.\nZu sehen war:\n${(await this.text()).slice(0, 1500)}`);
+  }
+
+  escape() {
+    return this.run(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  }
+
+  async picture(file) {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(file, Buffer.from(data, 'base64'));
+  }
+}
+
+function desktopPicture(file) {
+  powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen;
+    $p = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($p);
+    $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $p.Save('${file}')`);
+}
+
+function start(exe) {
+  const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=*` };
+  spawn(exe, [], { env, detached: true, stdio: 'ignore' }).unref();
+}
+
+/** Schließt das Fenster wie mit dem X und wartet, bis das Programm weg ist. */
+async function close() {
+  powershell(`Get-Process ${EXE.replace('.exe', '')} | ForEach-Object { $_.CloseMainWindow() } | Out-Null`);
+  return until(() => running() === 0, 20);
+}
+
+async function use(ui, texts, out) {
+  const pic = (name) => ui.picture(join(out, `${name}.png`));
+  const data = join(homedir(), '.darkbot-launcher');
+
+  await ui.see(texts['tutorial.welcome.title'], 40);
+  await pic('1-erster-start');
+  check('Einführung beim ersten Start', true);
+  await ui.click(texts['tutorial.skip']);
+
+  // Anmeldung mit Code: Microsoft muss die Registrierung des Launchers annehmen und einen Code geben.
+  await ui.click(texts['nav.home']);
+  await ui.click(texts['account.signIn']);
+  await ui.see(texts['login.title']);
+  await ui.click(texts['account.signInCode']);
+  await ui.see(texts['login.codeIntro'], 40);
+  const code = await ui.run(() => {
+    const p = document.querySelector('[role=dialog] .select-all');
+    const shown = p.innerText;
+    p.innerText = '••••••••'; // gehört nicht in ein Bild
+    return { ok: /^[A-Z0-9]{6,12}$/.test(shown), address: document.body.innerText.match(/https:\/\/\S+/)?.[0] };
+  });
+  await pic('2-anmeldung-mit-code');
+  check('Microsoft gibt einen Anmelde-Code', code.ok && /^https:\/\/(www\.)?microsoft\.com\//.test(code.address ?? ''), code.address);
+  await ui.click(texts['login.cancel']);
+
+  // Anmeldung im Browser: Der Launcher öffnet Microsofts Seite im Browser des Geräts.
+  await ui.see(texts['account.signInCode']);
+  await ui.click(texts['account.signIn']);
+  await ui.see(texts['login.step.waiting_for_browser']);
+  const titles = () => powershell("(Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -match 'edge|chrome|firefox' }).MainWindowTitle -join ' | '");
+  const page = await until(() => /microsoft|sign in|anmelden/i.test(titles()) && titles(), 60);
+  await sleep(4000);
+  desktopPicture(join(out, '3-anmeldung-im-browser.png'));
+  check('Browser öffnet Microsofts Anmeldeseite', page && !(await ui.text()).includes(texts['login.browserFailed']), page || titles());
+  await ui.click(texts['login.cancel']);
+  await ui.see(texts['account.signInCode']);
+  await ui.escape();
+
+  // Eine Instanz mit Fabric: lädt Minecraft, den Mod-Lader und Java von den echten Servern.
+  await ui.click(texts['nav.instances']);
+  await until(() => ui.run((label) => ![...document.querySelectorAll('button')].find((b) => b.innerText.trim() === label)?.disabled, texts['instances.create']), 60);
+  await ui.run(() => {
+    const select = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'fabric'));
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'fabric');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await ui.see(texts['instances.loaderVersion'], 40);
+  const began = Date.now();
+  await ui.click(texts['instances.create'], 40);
+  await sleep(6000);
+  await pic('4-laden');
+  const ready = texts['versions.done'].split('{version}').at(-1).split('{')[0].trim();
+  await until(async () => (await ui.text()).includes(ready) || (await ui.run(() => Boolean(document.querySelector('[role=alert]')))), 15 * 60);
+  await pic('5-geladen');
+  const line = (await ui.text()).split('\n').find((l) => l.includes(ready));
+  const alert = await ui.run(() => [...document.querySelectorAll('[role=alert]')].map((a) => a.innerText).join(' | '));
+  check('Minecraft mit Fabric und Java geladen', line && !alert, `${line ?? ''} ${alert} (${Math.round((Date.now() - began) / 1000)} s)`.trim());
+  const java = readdirSync(join(data, 'java'), { recursive: true }).find((f) => /bin[\\/]java\.exe$/.test(f));
+  const version = java ? spawnSync(join(data, 'java', java), ['-version'], { encoding: 'utf8' }) : { stderr: 'java.exe fehlt' };
+  check('Das geladene Java läuft', version.status === 0, version.stderr.split('\n')[0].trim());
+
+  // Ohne Konto startet nichts, der Launcher bittet um die Anmeldung.
+  await ui.click(texts['nav.home']);
+  await ui.click(texts['home.play']);
+  await ui.see(texts['account.passwordNote']);
+  check('„Spielen“ ohne Konto führt zur Anmeldung', true);
+  await ui.escape();
+
+  for (const [name, nav] of [['6-darkbot', 'nav.darkbot'], ['7-einstellungen', 'nav.settings']]) {
+    await ui.click(texts[nav]);
+    await sleep(1500);
+    await pic(name);
+  }
+  desktopPicture(join(out, '8-fenster.png'));
+}
+
+async function main([folder, out]) {
+  if (process.platform !== 'win32' || !folder || !out) throw new Error('Aufruf (nur Windows): node scripts/windows-check.mjs INSTALLER-ORDNER BILDER-ORDNER');
+  mkdirSync(out, { recursive: true });
+  const files = readdirSync(folder, { recursive: true }).map((f) => join(folder, f));
+  const setup = files.find((f) => /_x64-setup\.exe$/.test(f));
+  const msi = files.find((f) => /_x64_.*\.msi$/.test(f));
+  const home = join(process.env.LOCALAPPDATA, NAME);
+  const exe = join(home, EXE);
+  const links = [join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs', `${NAME}.lnk`), join(homedir(), 'Desktop', `${NAME}.lnk`)];
+  const entry = () => spawnSync('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`], { encoding: 'utf8' });
+  if (!setup) throw new Error(`Kein Installer in ${folder}`);
+  console.log(powershell('(Get-CimInstance Win32_OperatingSystem).Caption + " " + [Environment]::OSVersion.Version'));
+  if (existsSync(exe) || existsSync(join(homedir(), '.darkbot-launcher'))) throw new Error('Hier war der Launcher schon einmal, das ist kein frisches Windows.');
+
+  const installed = spawnSync(setup, ['/S'], { timeout: 240_000 });
+  check('Installieren ohne Rückfrage', installed.status === 0 && existsSync(exe), `Ende ${installed.status}`);
+  if (!existsSync(exe)) return;
+  check('Startmenü, Desktop und „Apps“', links.every(existsSync) && entry().status === 0, /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(entry().stdout)?.[1]);
+  const foreign = missingOnFreshWindows(imports(readFileSync(exe)));
+  check('Braucht nichts, was auf einem frischen Windows fehlt', foreign.length === 0, foreign.join(', '));
+
+  const { en } = await import('../apps/launcher/src/i18n/en.ts');
+  const { de } = await import('../apps/launcher/src/i18n/de.ts');
+  const began = Date.now();
+  let ui;
+  try {
+    start(exe);
+    ui = await Ui.open();
+    const texts = (await ui.see([en['nav.instances'], de['nav.instances']], 60)) === de['nav.instances'] ? de : en;
+    check('Launcher startet', true, `${((Date.now() - began) / 1000).toFixed(1)} s`);
+    await use(ui, texts, out);
+
+    // Ein zweiter Start holt nur das offene Fenster nach vorn.
+    spawnSync(exe, [], { timeout: 20_000 });
+    check('Zweiter Start: weiter nur ein Launcher', running() === 1, String(running()));
+    ui.ws.close();
+    check('Schließen beendet den Launcher', await close());
+
+    start(exe);
+    ui = await Ui.open();
+    await ui.see(texts['home.welcome'], 60);
+    await sleep(3000);
+    const again = await ui.text();
+    await ui.picture(join(out, '9-zweiter-start.png'));
+    check('Nach dem Neustart ist die Instanz noch da', !again.includes(texts['home.noInstance']) && !again.includes(texts['tutorial.welcome.title']));
+    ui.ws.close();
+    await close();
+  } catch (e) {
+    check('Bedienung', false, e.message);
+    try {
+      desktopPicture(join(out, 'fehler-fenster.png'));
+      await ui?.picture(join(out, 'fehler.png'));
+    } catch (f) {
+      console.log(String(f));
+    }
+    spawnSync('taskkill', ['/F', '/T', '/IM', EXE]);
+  }
+
+  const data = join(homedir(), '.darkbot-launcher');
+  spawnSync(join(home, 'uninstall.exe'), ['/S'], { timeout: 120_000 });
+  await until(() => !existsSync(exe), 60);
+  check('Entfernen: Programm, Verknüpfungen und Eintrag weg', !existsSync(exe) && !links.some(existsSync) && entry().status !== 0);
+  check('Entfernen: Instanzen und Welten bleiben', existsSync(join(data, 'instances')));
+
+  if (msi) {
+    const target = join(process.env.ProgramFiles, NAME, EXE);
+    const put = spawnSync('msiexec', ['/i', msi, '/qn', '/norestart'], { timeout: 240_000 });
+    const there = existsSync(target);
+    const gone = spawnSync('msiexec', ['/x', msi, '/qn', '/norestart'], { timeout: 240_000 });
+    check('MSI: installieren und entfernen', put.status === 0 && there && gone.status === 0 && !existsSync(target), `Ende ${put.status} und ${gone.status}`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main(process.argv.slice(2));
+  } catch (e) {
+    check('Ablauf', false, e.message);
+  }
+  const good = results.filter((r) => r.good);
+  note(good.length === results.length ? 'notice' : 'warning', `${good.length} von ${results.length} in Ordnung:\n${good.map((r) => r.name).join('\n')}`);
+  process.exitCode = good.length === results.length ? 0 : 1;
+}

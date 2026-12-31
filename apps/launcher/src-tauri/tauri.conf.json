@@ -54,6 +54,7 @@
     },
     "windows": {
       "nsis": {
+        "languages": ["English", "German"],
         "headerImage": "../../../branding/out/installer/nsis-header.bmp",
         "sidebarImage": "../../../branding/out/installer/nsis-sidebar.bmp",
         "installerIcon": "icons/icon.ico"
