@@ -153,6 +153,7 @@ async fn ersatzadresse_und_nicht_wiederholbare_fehler() {
         dest: dir.join("f.bin"),
         sha1: Some(sha1_bytes(&body)),
         sha256: None,
+        sha512: None,
         size: Some(1000),
     };
     let (tx, _) = watch::channel(Progress::default());
@@ -165,6 +166,27 @@ async fn ersatzadresse_und_nicht_wiederholbare_fehler() {
     let (tx, _) = watch::channel(Progress::default());
     let err = downloader().run(vec![t], fast(), tx, Cancel::default()).await.unwrap_err();
     assert!(err.to_string().contains("HTTP 404"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn sha512_wird_geprueft() {
+    let s = MockServer::start().await;
+    let dir = temp_dir("sha512");
+    Mock::given(path("/mod.jar"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"abc".to_vec()))
+        .mount(&s)
+        .await;
+    let run = |sha512: String| {
+        let t = Task::new(format!("{}/mod.jar", s.uri()), dir.join("mod.jar"), None, Some(3)).with_sha512(sha512);
+        let (tx, _) = watch::channel(Progress::default());
+        async move { downloader().run(vec![t], fast(), tx, Cancel::default()).await }
+    };
+    assert!(run("0".repeat(128)).await.is_err());
+    assert!(!dir.join("mod.jar").exists(), "eine falsche Datei kommt nie ans Ziel");
+    let good = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+    assert_eq!(run(good.to_string()).await.unwrap().downloaded, 1);
+    assert_eq!(run(good.to_string()).await.unwrap().skipped, 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -37,35 +37,50 @@ pub struct Task {
     pub sha1: Option<String>,
     /// Zusätzliche SHA256-Prüfung (Quellen außer Mojang, z. B. Adoptium).
     pub sha256: Option<String>,
+    /// Zusätzliche SHA512-Prüfung (Modrinth).
+    pub sha512: Option<String>,
     pub size: Option<u64>,
 }
 
 impl Task {
     pub fn new(url: impl Into<String>, dest: impl Into<PathBuf>, sha1: Option<String>, size: Option<u64>) -> Self {
-        Self { urls: vec![url.into()], dest: dest.into(), sha1, sha256: None, size }
+        Self { urls: vec![url.into()], dest: dest.into(), sha1, sha256: None, sha512: None, size }
     }
 
     pub fn with_sha256(mut self, sha256: impl Into<String>) -> Self {
         self.sha256 = Some(sha256.into());
         self
     }
+
+    pub fn with_sha512(mut self, sha512: impl Into<String>) -> Self {
+        self.sha512 = Some(sha512.into());
+        self
+    }
 }
 
-/// SHA1 immer, SHA256 nur wenn verlangt.
+/// SHA1 immer, SHA256 und SHA512 nur wenn verlangt.
 #[derive(Clone)]
 struct Hashers {
     sha1: Sha1,
     sha256: Option<sha2::Sha256>,
+    sha512: Option<sha2::Sha512>,
 }
 
 impl Hashers {
     fn for_task(task: &Task) -> Self {
-        Self { sha1: Sha1::new(), sha256: task.sha256.as_ref().map(|_| sha2::Sha256::new()) }
+        Self {
+            sha1: Sha1::new(),
+            sha256: task.sha256.as_ref().map(|_| sha2::Sha256::new()),
+            sha512: task.sha512.as_ref().map(|_| sha2::Sha512::new()),
+        }
     }
 
     fn update(&mut self, data: &[u8]) {
         self.sha1.update(data);
         if let Some(h) = self.sha256.as_mut() {
+            h.update(data);
+        }
+        if let Some(h) = self.sha512.as_mut() {
             h.update(data);
         }
     }
@@ -77,8 +92,18 @@ impl Hashers {
             (None, _) => true,
             (Some(_), None) => false,
         };
-        sha1_ok && sha256_ok
+        let sha512_ok = match (&task.sha512, self.sha512) {
+            (Some(e), Some(h)) => to_hex(&h.finalize()).eq_ignore_ascii_case(e),
+            (None, _) => true,
+            (Some(_), None) => false,
+        };
+        sha1_ok && sha256_ok && sha512_ok
     }
+}
+
+/// Hat die Datei `path` alle Prüfsummen der Aufgabe?
+fn matches(task: &Task, path: &Path, size: Option<u64>) -> bool {
+    file_matches(path, task.sha1.as_deref(), task.sha256.as_deref(), task.sha512.as_deref(), size)
 }
 
 #[derive(Debug, Clone)]
@@ -346,10 +371,8 @@ fn file_label(dest: &Path) -> String {
 
 async fn run_task(shared: &Shared, task: &Task) -> DownloadResult<Outcome> {
     // Schon da und korrekt? Dann nichts tun. (Prüfen in eigenem Thread: große Dateien.)
-    let (dest, sha1, sha256, size) = (task.dest.clone(), task.sha1.clone(), task.sha256.clone(), task.size);
-    let valid = tokio::task::spawn_blocking(move || file_matches(&dest, sha1.as_deref(), sha256.as_deref(), size))
-        .await
-        .unwrap_or(false);
+    let t = task.clone();
+    let valid = tokio::task::spawn_blocking(move || matches(&t, &t.dest, t.size)).await.unwrap_or(false);
     if valid {
         let bytes = task.size.unwrap_or(0);
         shared.progress.send_modify(|p| p.done_bytes += bytes);
@@ -407,11 +430,8 @@ async fn download_inner(shared: &Shared, task: &Task, url: &str, counted: &mut u
 
     // .part schon vollständig (Absturz kurz vor dem Umbenennen)? Dann nur prüfen und übernehmen.
     if existing > 0 && task.size == Some(existing) {
-        let (p, sha1, sha256) = (part.clone(), task.sha1.clone(), task.sha256.clone());
-        let ok =
-            tokio::task::spawn_blocking(move || file_matches(&p, sha1.as_deref(), sha256.as_deref(), Some(existing)))
-                .await
-                .unwrap_or(false);
+        let (p, t) = (part.clone(), task.clone());
+        let ok = tokio::task::spawn_blocking(move || matches(&t, &p, Some(existing))).await.unwrap_or(false);
         if ok {
             tokio::fs::rename(&part, &task.dest).await.map_err(|e| DownloadError::io(&task.dest, &e))?;
             *counted += existing;
