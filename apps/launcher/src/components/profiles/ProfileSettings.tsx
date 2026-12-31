@@ -10,6 +10,7 @@ import { setProfilePicture } from '../../lib/content';
 import { INSTANCES_KEY, LOADER_KINDS, LOADER_NAMES, STARTABLE_LOADERS, type InstanceView, type LoaderKind } from '../../lib/game';
 import {
   formatEnv,
+  companionVersions,
   getInstance,
   isDangerousArg,
   joinArgs,
@@ -57,6 +58,7 @@ interface Form {
   launchBehavior: string;
   qpKind: 'none' | 'world' | 'server' | 'realm';
   qpValue: string;
+  gameMenu: boolean;
   jvmText: string;
   envText: string;
   linked: string;
@@ -81,6 +83,7 @@ function toForm(i: Instance): Form {
     launchBehavior: i.launchBehavior ?? '',
     qpKind: qp?.kind ?? 'none',
     qpValue: qp?.kind === 'world' ? qp.name : qp?.kind === 'server' ? qp.address : qp?.kind === 'realm' ? qp.id : '',
+    gameMenu: i.gameMenu,
     jvmText: joinArgs(i.jvmArgs),
     envText: formatEnv(i.env),
     linked: i.linkedGameDir ?? '',
@@ -106,6 +109,7 @@ function toPatch(f: Form, original: Instance): Partial<Instance> {
     resolution: f.customResolution ? { width: f.width, height: f.height, fullscreen: f.fullscreen } : null,
     launchBehavior: (f.launchBehavior || null) as LaunchBehaviorOverride,
     quickPlay,
+    gameMenu: f.gameMenu,
     jvmArgs: splitArgs(f.jvmText),
     env: parseEnv(f.envText),
     linkedGameDir: f.linked.trim() || null,
@@ -143,6 +147,25 @@ const builtinOf = (p: InstanceView): PictureChoice | null => {
 };
 const gb = (mb: number, language: string) => (mb / 1024).toLocaleString(language, { maximumFractionDigits: 1 });
 
+/** Loaders that take our mod for the menu in the game. */
+const MENU_LOADERS = ['fabric', 'quilt'];
+
+function GameMenuSwitch({ on, possible, versions, onChange }: { on: boolean; possible: boolean; versions: string[]; onChange: (on: boolean) => void }) {
+  const t = useT();
+  const hint = useId();
+  return (
+    <div className="grid grid-cols-1 gap-1">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={possible && on} disabled={!possible} aria-describedby={hint} onChange={(e) => onChange(e.target.checked)} />
+        {t('instanceSettings.gameMenu')}
+      </label>
+      <p id={hint} className="text-xs text-text-muted">
+        {possible ? t('instanceSettings.gameMenuHint') : t('instanceSettings.gameMenuNot', { versions: versions.join(', ') })}
+      </p>
+    </div>
+  );
+}
+
 export function ProfileSettings({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
@@ -157,6 +180,7 @@ export function ProfileSettings({ id, onClose }: { id: string; onClose: () => vo
   const versions = useQuery({ queryKey: ['versions', false, false], queryFn: () => listVersions(false, false), staleTime: 10 * 60 * 1000 });
   const accounts = useQuery({ queryKey: ACCOUNTS_KEY, queryFn: listAccounts });
   const java = useQuery({ queryKey: ['java'], queryFn: listJava, staleTime: 60 * 1000 });
+  const withMenu = useQuery({ queryKey: ['companion'], queryFn: companionVersions, staleTime: Infinity });
   const [form, setForm] = useState<Form | null>(null);
   const [initial, setInitial] = useState<Form | null>(null);
   const [picture, setPicture] = useState<PictureChoice | null>(null);
@@ -440,6 +464,15 @@ export function ProfileSettings({ id, onClose }: { id: string; onClose: () => vo
               )}
             </Labelled>
           </div>
+
+          {withMenu.data && withMenu.data.length > 0 && (
+            <GameMenuSwitch
+              on={form.gameMenu}
+              possible={MENU_LOADERS.includes(form.loaderKind) && withMenu.data.includes(form.minecraft)}
+              versions={withMenu.data}
+              onChange={(gameMenu) => set({ gameMenu })}
+            />
+          )}
 
           <details>
             <summary className="cursor-pointer text-sm font-semibold">{t('instanceSettings.advanced')}</summary>

@@ -128,7 +128,6 @@ fn pieces(text: &str) -> Vec<String> {
 /// (then neither half would be masked). Of a line without end, everything but the last
 /// `longest secret` bytes is passed on; a secret starting there is completed by the next read.
 async fn read_lines<R: AsyncRead + Unpin>(r: R, stream: Stream, tx: mpsc::Sender<LogLine>, masker: TokenMasker) {
-    let keep = masker.longest().max(1);
     let mut reader = BufReader::new(r);
     let mut pending: Vec<u8> = Vec::new();
     let send_all = |text: &str| {
@@ -144,6 +143,8 @@ async fn read_lines<R: AsyncRead + Unpin>(r: R, stream: Stream, tx: mpsc::Sender
         }
     };
     loop {
+        // Asked every time: with another account in the game there can be a longer one.
+        let keep = masker.longest().max(1);
         // A read error ends the stream like its end.
         let n = (&mut reader).take(MAX_LINE).read_until(b'\n', &mut pending).await.unwrap_or_default();
         let line_done = n == 0 || pending.ends_with(b"\n");

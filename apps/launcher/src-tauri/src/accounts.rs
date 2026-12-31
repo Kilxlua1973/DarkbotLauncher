@@ -60,6 +60,24 @@ impl AccountsState {
         Ok(session?)
     }
 
+    /// The accounts without tokens, for the menu in the game.
+    pub(crate) async fn summaries(&self) -> Result<Vec<AccountSummary>, CommandError> {
+        Ok(self.service().await?.0.summaries().await?)
+    }
+
+    /// Session for switching to this account while the game runs. Without an answer from
+    /// Microsoft there is none: with an old token every server would turn the player away.
+    pub(crate) async fn switch_session(
+        &self,
+        app: &AppHandle,
+        account_id: &str,
+    ) -> Result<dbl_auth::session::Session, CommandError> {
+        let (service, _) = self.service().await?;
+        let session = service.launch_session(account_id, false).await;
+        emit_accounts_changed(app);
+        Ok(session?)
+    }
+
     /// Skin and capes of an account, after `change` if there is one.
     pub(crate) async fn wardrobe(
         &self,

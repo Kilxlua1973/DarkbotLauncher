@@ -24,6 +24,8 @@ export interface Instance {
   icon?: string | null;
   launchBehavior: LaunchBehaviorOverride;
   quickPlay: QuickPlayTarget | null;
+  /** The DarkBot menu in the game, where there is one (see `companionVersions`). */
+  gameMenu: boolean;
   playtimeSecs: number;
   lastPlayedAt: number | null;
 }
@@ -42,6 +44,8 @@ export const exportInstance = (id: string, path: string) => invoke<{ path: strin
 export const importInstance = (path: string) => invoke<InstanceView>('instance_import', { path });
 export const openInstanceFolder = (id: string) => invoke<void>('instance_open_folder', { id });
 export const createShortcut = (id: string) => invoke<string>('instance_shortcut', { id });
+/** The Minecraft versions the DarkBot menu exists for (with Fabric or Quilt). */
+export const companionVersions = () => invoke<string[]>('companion_versions');
 export const systemMemory = () => invoke<SystemMemory>('system_memory');
 
 /** `-Xss1M "-Dname=a b"` → `['-Xss1M', '-Dname=a b']` (quotes group, like a shell, but nothing runs). */

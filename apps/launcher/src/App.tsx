@@ -158,6 +158,7 @@ function useAuthEvents() {
       },
       failed: (e) => s.onFailed(e.attemptId, e),
       accountsChanged: refresh,
+      loginWanted: s.open,
     }).then((fn) => {
       if (alive) stop = fn;
       else fn();

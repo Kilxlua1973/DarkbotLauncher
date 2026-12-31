@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "darkbot",
+  "version": "${version}",
+  "name": "DarkBot",
+  "description": "Menü, Anzeigen und Kontowechsel im Spiel. Gehört zum Darkbot Launcher.",
+  "authors": ["Mexify"],
+  "contact": { "homepage": "https://dark-bot.eu/launcher", "sources": "https://github.com/Kilxlua1973/DarkbotLauncher" },
+  "license": "UNLICENSED",
+  "icon": "darkbot/icon.png",
+  "environment": "client",
+  "entrypoints": { "client": ["eu.darkbot.mod.mc.DarkBotMod"] },
+  "mixins": ["darkbot.mixins.json"],
+  "depends": { "fabricloader": ">=0.17.0", "minecraft": ["26.4", "26.4.1"], "java": ">=25" }
+}

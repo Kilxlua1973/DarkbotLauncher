@@ -1,0 +1,114 @@
+package eu.darkbot.mod.mc;
+
+import eu.darkbot.mod.Core;
+import eu.darkbot.mod.Features;
+import eu.darkbot.mod.Keys;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Where the mixins lead to: they themselves stay as thin as possible. */
+public final class Hooks {
+    private static final Logger LOG = LoggerFactory.getLogger("DarkBot");
+
+    /** What this version has built, apart from the displays. */
+    static final Set<String> BUILT = Set.of(
+        "crosshair", "bossbar", "scoreboard", "title", "actionbar", "tablist", "chat", "hotbar", "effecticons", "menusize", "clearwindows",
+        "fullbright", "zoom", "freelook", "fov", "nofog", "sky", "time", "weather", "outline", "hitboxes", "hitcolour", "itemphysics", "glint",
+        "shinypotions", "handitem", "lowfire", "lowshield", "hidearmor", "oldanimations", "nohurtcam", "particles", "nametags", "arrowtrail",
+        "tnttime", "health", "itemnames", "sprint", "dropstack", "invsearch", "slotlock", "autotext", "waypoints", "streamer", "nopopups",
+        "reconnect", "shulker", "confirm", "playermenu", "cleanshot", "tips", "darkcraft");
+
+    static volatile boolean ready;
+    private static boolean started;
+    private static boolean failed;
+    private static int cleanShot;
+
+    private Hooks() {}
+
+    /** Something of ours went wrong: the game goes on without it. */
+    private static void broken(String where, Throwable e) {
+        if (!failed) LOG.error("[DarkBot] {}", where, e);
+        failed = true;
+    }
+
+    public static void tick() {
+        if (!ready || failed) return;
+        try {
+            if (!started) {
+                started = true;
+                Core.start(new McGame(), BUILT, System.getenv(), LOG::info);
+            }
+            Core.tick();
+            Tints.tick();
+            Trail.tick();
+            if (Core.game().inWorld()) Connection.playing();
+        } catch (RuntimeException e) {
+            broken("tick", e);
+        }
+    }
+
+    public static boolean active() {
+        return started && !failed;
+    }
+
+    public static void frame(GuiGraphicsExtractor g) {
+        if (!active()) return;
+        if (cleanShot > 0) return;
+        try {
+            Core.frame(new McCanvas(g));
+        } catch (RuntimeException e) {
+            broken("frame", e);
+        }
+    }
+
+    /** True: the game does not get this key. */
+    public static boolean key(int action, KeyEvent e) {
+        if (!active() || action < 0) return false;
+        int code = Codes.ofKey(e.key());
+        return code != Keys.NONE && Core.key(code, action == 1);
+    }
+
+    public static boolean button(MouseButtonInfo b, int action) {
+        if (!active()) return false;
+        int button = Codes.ofButton(b.button());
+        if (action == 1 && button < 2 && !Core.game().windowOpen()) Core.tracker().click(button == 0, System.currentTimeMillis());
+        return Core.key(Keys.MOUSE + button, action == 1);
+    }
+
+    public static boolean scroll(double by) {
+        return active() && !Core.game().windowOpen() && Features.ZOOM.scrolled(by);
+    }
+
+    /** The mouse moved by so many degrees. True: the figure does not turn. */
+    public static boolean turn(double right, double down) {
+        if (!active()) return false;
+        Core.tracker().turn(right, down);
+        if (!Features.FREELOOK.active()) return false;
+        // The game multiplies with this too when it turns the figure.
+        Features.FREELOOK.turn(right * 0.15, down * 0.15);
+        return true;
+    }
+
+    /** Hides everything but the world for a moment and takes the picture then. */
+    static void shootClean() {
+        if (cleanShot == 0) cleanShot = 3;
+    }
+
+    public static boolean hidesHud() {
+        return cleanShot > 0;
+    }
+
+    /** After each frame. */
+    public static void frameDone() {
+        if (cleanShot == 0 || --cleanShot != 1) return;
+        Minecraft mc = Minecraft.getInstance();
+        Screenshot.grab(mc, false);
+        cleanShot = 0;
+    }
+}

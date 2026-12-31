@@ -79,6 +79,8 @@ export interface AuthEventHandlers {
   finished: (e: { attemptId: string; account: AccountSummary }) => void;
   failed: (e: { attemptId: string } & CommandError) => void;
   accountsChanged: () => void;
+  /** Somebody in a running game wants to add an account. */
+  loginWanted: () => void;
 }
 
 /** Subscribes to all login events; returns one function that unsubscribes everything. */
@@ -90,6 +92,7 @@ export async function listenAuthEvents(h: AuthEventHandlers): Promise<UnlistenFn
     listen<{ attemptId: string; account: AccountSummary }>('auth-finished', (e) => h.finished(e.payload)),
     listen<{ attemptId: string } & CommandError>('auth-failed', (e) => h.failed(e.payload)),
     listen('accounts-changed', () => h.accountsChanged()),
+    listen('account-login-wanted', () => h.loginWanted()),
   ]);
   return () => offs.forEach((off) => off());
 }

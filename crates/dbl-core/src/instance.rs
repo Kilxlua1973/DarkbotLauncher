@@ -19,6 +19,11 @@ pub const MIN_MEMORY_MB: u32 = 512;
 pub const MAX_MEMORY_MB: u32 = 64 * 1024;
 const MAX_NAME_LEN: usize = 64;
 
+/// Was in älteren Dateien noch nicht steht und eingeschaltet ist.
+fn yes() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {
@@ -62,6 +67,9 @@ pub struct Instance {
     /// Direkt in eine Welt oder auf einen Server starten (Quick Play).
     #[serde(default)]
     pub quick_play: Option<QuickPlayTarget>,
+    /// Das DarkBot-Menü im Spiel, wo es eines gibt (Fabric und Quilt, bestimmte Versionen).
+    #[serde(default = "yes")]
+    pub game_menu: bool,
 
     pub created_at: i64,
     pub last_played_at: Option<i64>,
@@ -213,6 +221,7 @@ impl Instance {
             launch_behavior: None,
             source: None,
             quick_play: None,
+            game_menu: true,
             created_at: now,
             last_played_at: None,
             playtime_secs: 0,

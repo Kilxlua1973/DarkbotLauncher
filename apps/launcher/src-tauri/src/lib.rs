@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod accounts;
+mod companion;
 mod content;
 mod darkbot;
 mod downloads;
@@ -11,6 +12,7 @@ mod game;
 mod import;
 mod java;
 mod keychain;
+mod link;
 mod pictures;
 mod profile;
 mod settings;
@@ -154,6 +156,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             ui_error,
+            companion::companion_versions,
             accounts::accounts_list,
             accounts::account_login_browser,
             accounts::account_login_device,

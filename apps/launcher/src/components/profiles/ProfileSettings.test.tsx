@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   exportInstance: vi.fn(),
   openInstanceFolder: vi.fn(),
   createShortcut: vi.fn(),
+  companionVersions: vi.fn(),
 }));
 const game = vi.hoisted(() => ({ listInstances: vi.fn(), deleteInstance: vi.fn(), restoreInstance: vi.fn() }));
 vi.mock('../../lib/game', async (orig) => ({ ...(await orig<typeof import('../../lib/game')>()), ...game }));
@@ -59,6 +60,7 @@ const base: Instance = {
   linkedGameDir: null,
   launchBehavior: null,
   quickPlay: null,
+  gameMenu: true,
   playtimeSecs: 0,
   lastPlayedAt: null,
 };
@@ -83,6 +85,7 @@ beforeEach(() => {
   game.listInstances.mockResolvedValue({ instances: [survival()], broken: 0 });
   api.getInstance.mockResolvedValue(base);
   api.updateInstance.mockImplementation(async (_id: string, p: Partial<Instance>) => ({ ...base, ...p }));
+  api.companionVersions.mockResolvedValue(['26.4', '26.4.1']);
   api.systemMemory.mockResolvedValue({ totalMb: 16384, recommended: { minMb: 512, maxMb: 2048 } });
   loaders.listLoaderVersions.mockImplementation(async (kind: string, mc: string) =>
     kind === 'quilt'
@@ -92,6 +95,34 @@ beforeEach(() => {
         ? [{ version: '0.17.2', stable: true }, { version: '0.17.1', stable: true }]
         : [{ version: '0.18.0-beta.1', stable: false }, { version: '0.18.0', stable: true }],
   );
+});
+
+describe('Das DarkBot-Menü im Spiel', () => {
+  const menu = () => screen.findByRole('checkbox', { name: 'DarkBot-Menü im Spiel' });
+
+  it('lässt sich ausschalten, wo es eins gibt', async () => {
+    api.getInstance.mockResolvedValue({ ...base, game: { minecraft: '26.4.1', loader: { kind: 'fabric', version: '0.18.0' } } });
+    renderIt();
+    expect(await menu()).toBeChecked();
+    expect(await menu()).toHaveAccessibleDescription(/rechten Umschalttaste/);
+    await userEvent.click(await menu());
+    await userEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(api.updateInstance).toHaveBeenCalledWith('i1', { gameMenu: false }));
+  });
+
+  it('sagt, wofür es das Menü gibt', async () => {
+    renderIt();
+    expect(await menu()).toBeDisabled();
+    expect(await menu()).not.toBeChecked();
+    expect(await menu()).toHaveAccessibleDescription('Das Menü gibt es mit Fabric oder Quilt für Minecraft 26.4, 26.4.1.');
+  });
+
+  it('fehlt ganz, wenn dieser Launcher ohne die Mod gebaut ist', async () => {
+    api.companionVersions.mockResolvedValue([]);
+    renderIt();
+    await screen.findByRole('combobox', { name: 'Konto' });
+    expect(screen.queryByRole('checkbox', { name: 'DarkBot-Menü im Spiel' })).toBeNull();
+  });
 });
 
 describe('Einstellungen eines Profils', () => {

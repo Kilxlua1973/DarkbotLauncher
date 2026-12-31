@@ -6,6 +6,7 @@
 
 use std::io::Write;
 use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use crate::session::Session;
 use crate::Secret;
@@ -73,29 +74,48 @@ impl LaunchAuth {
     }
 }
 
-/// Replaces exact secret values in any text with `***`.
-#[derive(Debug, Clone, Default)]
+/// Replaces exact secret values in any text with `***`. All clones share one list: what is
+/// learned while the game runs (the player switched the account) is masked everywhere from then on.
+#[derive(Clone, Default)]
 pub struct TokenMasker {
-    secrets: Vec<String>,
+    /// The longest first.
+    secrets: Arc<RwLock<Vec<String>>>,
+}
+
+impl std::fmt::Debug for TokenMasker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TokenMasker(***)")
+    }
 }
 
 impl TokenMasker {
     pub fn new<'a>(secrets: impl IntoIterator<Item = &'a str>) -> Self {
+        let masker = Self::default();
+        masker.learn(secrets);
+        masker
+    }
+
+    /// Masks these too, in every clone.
+    pub fn learn<'a>(&self, secrets: impl IntoIterator<Item = &'a str>) {
+        let mut all = self.secrets.write().unwrap_or_else(PoisonError::into_inner);
         // Short values could match normal text; real tokens are hundreds of characters long.
-        let mut secrets: Vec<String> = secrets.into_iter().filter(|s| s.len() >= 8).map(str::to_string).collect();
-        secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        Self { secrets }
+        for s in secrets.into_iter().filter(|s| s.len() >= 8) {
+            if !all.iter().any(|known| known == s) {
+                all.push(s.to_string());
+            }
+        }
+        all.sort_by_key(|s| std::cmp::Reverse(s.len()));
     }
 
     /// Length of the longest secret (0 without secrets): a text cut into pieces must keep
     /// this much back, so no secret is split between two pieces.
     pub fn longest(&self) -> usize {
-        self.secrets.first().map_or(0, String::len)
+        self.secrets.read().unwrap_or_else(PoisonError::into_inner).first().map_or(0, String::len)
     }
 
     pub fn mask(&self, text: &str) -> String {
         let mut out = text.to_string();
-        for s in &self.secrets {
+        for s in self.secrets.read().unwrap_or_else(PoisonError::into_inner).iter() {
             if out.contains(s.as_str()) {
                 out = out.replace(s.as_str(), "***");
             }
@@ -187,6 +207,19 @@ mod tests {
         );
         assert_eq!(m.longest(), "c0ffee00-0000-4000-8000-000000000000".len(), "longest of all secrets");
         assert_eq!(format!("{:?}", a.access_token), "Secret(***)");
+    }
+
+    #[test]
+    fn a_new_token_is_masked_in_every_clone() {
+        let m = auth().masker();
+        let used_by_the_log = m.clone();
+        let other = "eyJhbGciOi.ANOTHER-AND-LONGER-ACCOUNT.signature";
+        assert_eq!(used_by_the_log.mask(other), other);
+        m.learn([other, "short"]);
+        assert_eq!(used_by_the_log.mask(&format!("session {other} short")), "session *** short");
+        assert_eq!(used_by_the_log.longest(), other.len());
+        assert_eq!(used_by_the_log.mask("eyJhbGciOi.TOKEN.signature"), "***", "the first one stays masked");
+        assert_eq!(format!("{m:?}"), "TokenMasker(***)");
     }
 
     #[test]

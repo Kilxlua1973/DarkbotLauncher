@@ -14,6 +14,7 @@ use dbl_download::version::VersionJson;
 use dbl_download::{Cancel, Options, Os, Progress};
 use dbl_instances::{InstanceError, InstanceStore};
 use dbl_java::{probe, JavaRequirement};
+use dbl_launch::link::{self, Link};
 use dbl_launch::mclogs::McLogs;
 use dbl_launch::{args, natives, prepare, process, Finding, LaunchError, LaunchInput, LogLine};
 use dbl_loaders::LoaderKind;
@@ -25,6 +26,7 @@ use uuid::Uuid;
 
 use crate::accounts::{self, AccountsState};
 use crate::downloads::{noted, CommandError, DownloadsState, Target};
+use crate::link::GameLine;
 use crate::settings::SettingsState;
 use dbl_core::settings::LaunchBehavior;
 use tauri::Manager;
@@ -586,7 +588,24 @@ async fn prepare_launch(
     .await
     .map_err(|e| err("LAUNCH_IO", e.to_string()))??;
 
-    let env: Vec<(String, String)> = inst.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut env: Vec<(String, String)> = inst.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    // Our menu in the game, and the line over which it switches the account. Without either the
+    // game starts just the same.
+    let (root, i) = (dirs.root.clone(), inst.clone());
+    let with_menu =
+        tokio::task::spawn_blocking(move || crate::companion::arguments(&root, &i)).await.ok().flatten();
+    let mut link = None;
+    if with_menu.is_some() {
+        match Link::open().await {
+            Ok(line) => {
+                masker.learn([line.key()]);
+                env.push((link::VARIABLE.to_string(), line.value()));
+                link = Some((line, GameLine { app: app.clone(), masker: masker.clone(), client_id }));
+            }
+            Err(e) => log::warn!("Leitung zum Spiel: {e}"),
+        }
+    }
+    let jvm_args = with_menu.unwrap_or_else(|| inst.jvm_args.clone());
     let quick_play = inst.quick_play.as_ref().map(|q| match q {
         QuickPlayTarget::World { name } => dbl_launch::QuickPlay::Singleplayer(name.clone()),
         QuickPlayTarget::Server { address } => dbl_launch::QuickPlay::Multiplayer(address.clone()),
@@ -601,7 +620,7 @@ async fn prepare_launch(
         natives_dir: &natives_dir,
         game_assets,
         memory: inst.memory,
-        extra_jvm: &inst.jvm_args,
+        extra_jvm: &jvm_args,
         resolution: inst.resolution,
         quick_play: quick_play.as_ref(),
         env,
@@ -617,7 +636,7 @@ async fn prepare_launch(
     let behavior = inst
         .launch_behavior
         .unwrap_or_else(|| app.try_state::<SettingsState>().map(|s| s.get().launch_behavior).unwrap_or_default());
-    Ok(Prepared { cmd, masker, log_file, behavior })
+    Ok(Prepared { cmd, masker, log_file, behavior, link })
 }
 
 /// Runs the game in the background. Log lines are sent in batches (about every 150 ms), so
@@ -628,10 +647,11 @@ struct Prepared {
     masker: dbl_auth::launch::TokenMasker,
     log_file: PathBuf,
     behavior: LaunchBehavior,
+    link: Option<(Link, GameLine)>,
 }
 
 fn spawn_game(app: AppHandle, id: Uuid, run: Prepared, cancel: Cancel, store: InstanceStore) {
-    let Prepared { cmd, masker, log_file, behavior } = run;
+    let Prepared { cmd, masker, log_file, behavior, link } = run;
     const MAX_PENDING: usize = 20_000;
     let pending: Arc<Mutex<VecDeque<LogLine>>> = Arc::new(Mutex::new(VecDeque::new()));
     let done = Arc::new(AtomicBool::new(false));
@@ -647,6 +667,7 @@ fn spawn_game(app: AppHandle, id: Uuid, run: Prepared, cancel: Cancel, store: In
             }
         }
     });
+    let link = link.map(|(line, launcher)| tauri::async_runtime::spawn(line.serve(launcher)));
     tauri::async_runtime::spawn(async move {
         let started_at = now();
         let sink = pending.clone();
@@ -659,6 +680,10 @@ fn spawn_game(app: AppHandle, id: Uuid, run: Prepared, cancel: Cancel, store: In
             }
         })
         .await;
+        // The key of this game is worth nothing any more.
+        if let Some(link) = link {
+            link.abort();
+        }
         done.store(true, Ordering::SeqCst);
         let _ = ticker.await;
         let event = match result {
