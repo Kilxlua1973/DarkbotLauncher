@@ -32,6 +32,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The folder below the game folder (for data packs: below the world).
     pub fn folder(self) -> &'static str {
         match self {
             Self::Mod => "mods",
@@ -493,11 +494,42 @@ pub fn add(dir: &Path, kind: Kind, from: &Path) -> ContentResult<String> {
 
 /// Moves a file into the trash of the profile. Returns its key there, for [`put_back`].
 pub fn remove(dir: &Path, kind: Kind, name: &str, trash: &Path, now: i64) -> ContentResult<String> {
-    let path = file(dir, kind, name)?;
+    to_trash(&file(dir, kind, name)?, trash, now)
+}
+
+/// Moves a file or folder into a trash folder. Returns its key there, for [`put_back`].
+pub fn to_trash(path: &Path, trash: &Path, now: i64) -> ContentResult<String> {
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or(ContentError::NotFound)?;
     std::fs::create_dir_all(trash)?;
     let key = (now..).map(|t| format!("{t}~{name}")).find(|k| !trash.join(k).exists()).unwrap_or_default();
-    std::fs::rename(path, trash.join(&key))?;
+    move_to(path, &trash.join(&key))?;
     Ok(key)
+}
+
+/// Moves something, also to another drive (a linked game folder can be on one).
+pub fn move_to(from: &Path, to: &Path) -> ContentResult<()> {
+    match std::fs::rename(from, to) {
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            let copied = copy_all(from, to);
+            // The half that is too much: the original, or the unfinished copy.
+            let rest = if copied.is_ok() { from } else { to };
+            let removed = if rest.is_dir() { std::fs::remove_dir_all(rest) } else { std::fs::remove_file(rest) };
+            Ok(copied.and(removed)?)
+        }
+        moved => Ok(moved?),
+    }
+}
+
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !std::fs::symlink_metadata(from)?.is_dir() {
+        return std::fs::copy(from, to).map(|_| ());
+    }
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        copy_all(&e.path(), &to.join(e.file_name()))?;
+    }
+    Ok(())
 }
 
 /// Brings a removed file back into its folder.
@@ -511,7 +543,7 @@ pub fn put_back(dir: &Path, trash: &Path, key: &str) -> ContentResult<String> {
         return Err(ContentError::Exists(name.to_string()));
     }
     std::fs::create_dir_all(dir)?;
-    std::fs::rename(trash.join(key), to)?;
+    move_to(&trash.join(key), &to)?;
     Ok(name.to_string())
 }
 

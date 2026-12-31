@@ -130,7 +130,7 @@ pub fn come_back(app: &AppHandle) {
 /// shows why.
 pub fn start_from_shell(app: AppHandle, id: Uuid) {
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = crate::game::start(app.clone(), id).await {
+        if let Err(e) = crate::game::start(app.clone(), id, None).await {
             crate::game::tell_failed_start(&app, Some(id), e);
             show_main(&app);
         }

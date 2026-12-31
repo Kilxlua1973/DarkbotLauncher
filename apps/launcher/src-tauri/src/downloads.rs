@@ -1,5 +1,6 @@
 //! Tauri-Befehle für Versionen und Downloads. Logik liegt in `dbl-download`.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,6 +52,27 @@ impl DownloadsState {
     /// The download lock, if free right now (held while e.g. the cache is emptied).
     pub fn try_busy(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
         self.busy.try_lock().ok()
+    }
+
+    /// Runs `job` as the only download. The button "Cancel" in the window reaches it.
+    pub async fn alone<T, F: Future<Output = Result<T, CommandError>>>(
+        &self,
+        app: &AppHandle,
+        job: impl FnOnce(Cancel) -> F,
+    ) -> Result<T, CommandError> {
+        let busy = |_| CommandError { code: "busy", message: "Es läuft schon ein Download.".into() };
+        let guard = self.busy.try_lock().map_err(busy)?;
+        let cancel = Cancel::default();
+        if let Ok(mut slot) = self.cancel.lock() {
+            *slot = Some(cancel.clone());
+        }
+        let result = job(cancel).await;
+        if let Ok(mut slot) = self.cancel.lock() {
+            *slot = None;
+        }
+        drop(guard); // free first, so a click right after the event is not "busy"
+        let _ = app.emit(FINISHED_EVENT, ());
+        result
     }
 
     /// The download lock (one install run at a time). A game start waits for it during its
@@ -247,22 +269,7 @@ async fn install_locked(app: &AppHandle, state: &DownloadsState, target: Target)
 async fn install_alone(app: &AppHandle, state: &DownloadsState, target: Target) -> Result<InstallView, CommandError> {
     let installer = state.installer()?;
     let java = state.java()?;
-    let guard = state
-        .busy
-        .try_lock()
-        .map_err(|_| CommandError { code: "busy", message: "Es läuft schon ein Download.".into() })?;
-    let cancel = Cancel::default();
-    if let Ok(mut slot) = state.cancel.lock() {
-        *slot = Some(cancel.clone());
-    }
-
-    let result = run_install(app, state, &installer, &java, &target, cancel).await;
-    if let Ok(mut slot) = state.cancel.lock() {
-        *slot = None;
-    }
-    drop(guard); // free first, so a click right after the event is not "busy"
-    let _ = app.emit(FINISHED_EVENT, ());
-    result
+    state.alone(app, |cancel| run_install(app, state, &installer, &java, &target, cancel)).await
 }
 
 async fn run_install(
@@ -331,14 +338,14 @@ pub fn download_options(app: &AppHandle) -> Options {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PhaseProgress {
-    /// `game` or `java`
+    /// `game`, `java` or `mods`
     phase: &'static str,
     #[serde(flatten)]
     progress: Progress,
 }
 
 /// Sends the progress as event [`PROGRESS_EVENT`], at most about every 150 ms.
-fn forward_progress(
+pub fn forward_progress(
     app: &AppHandle,
     phase: &'static str,
 ) -> (watch::Sender<Progress>, tauri::async_runtime::JoinHandle<()>) {

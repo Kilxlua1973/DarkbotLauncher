@@ -368,13 +368,21 @@ impl Modrinth {
     }
 
     /// The newest fitting version for each of these files.
+    /// `finished`: no test versions.
     pub async fn updates(
         &self,
         hashes: &[String],
         loaders: &[&str],
         minecraft: &str,
+        finished: bool,
     ) -> ContentResult<HashMap<String, Version>> {
-        let filter = serde_json::json!({ "loaders": loaders, "game_versions": [minecraft] });
+        let mut filter = serde_json::json!({ "game_versions": [minecraft] });
+        if !loaders.is_empty() {
+            filter["loaders"] = serde_json::json!(loaders);
+        }
+        if finished {
+            filter["version_types"] = serde_json::json!(["release"]);
+        }
         self.about_files(&["version_files", "update"], hashes, filter).await
     }
 

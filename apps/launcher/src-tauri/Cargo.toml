@@ -21,6 +21,7 @@ dbl-download = { path = "../../../crates/dbl-download" }
 dbl-java = { path = "../../../crates/dbl-java" }
 dbl-instances = { path = "../../../crates/dbl-instances" }
 dbl-import = { path = "../../../crates/dbl-import" }
+dbl-content = { path = "../../../crates/dbl-content" }
 dbl-launch = { path = "../../../crates/dbl-launch" }
 dbl-loaders = { path = "../../../crates/dbl-loaders" }
 uuid.workspace = true
@@ -35,6 +36,7 @@ tauri-plugin-updater = { version = "=2.14.1", default-features = false, features
 sysinfo = { version = "=0.40.5", default-features = false, features = ["system"] }
 tokio = { version = "=1.54.2", features = ["sync", "time", "macros"] }
 getrandom = "=0.4.4"
+base64 = "=0.23.1"
 serde.workspace = true
 serde_json.workspace = true
 

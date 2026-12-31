@@ -5,6 +5,8 @@
 //! - [`worlds`] and [`shots`]: worlds and screenshots
 //! - [`modrinth`]: search and versions from the official Modrinth server
 //! - [`plan`]: which files an addition or update means, with everything it needs
+//! - [`known`]: whose file is this?
+//! - [`take`]: things from another profile
 //! - [`pack`]: modpacks (`.mrpack`)
 //!
 //! Files from the internet are only ever loaded from the hosts in [`pack::HOSTS`], and never without
@@ -12,6 +14,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod known;
 pub mod modrinth;
 pub mod mods;
 pub mod names;
@@ -19,6 +22,7 @@ mod nbt;
 pub mod pack;
 pub mod plan;
 pub mod shots;
+pub mod take;
 pub mod worlds;
 
 use thiserror::Error;

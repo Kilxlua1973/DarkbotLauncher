@@ -1,5 +1,6 @@
 //! The worlds of a profile (`saves/`).
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -78,6 +79,44 @@ pub fn list(game_dir: &Path) -> Vec<World> {
     found
 }
 
+/// Packs a world into a zip, with its folder at the top: unpacked into `saves` it is back.
+pub fn backup(game_dir: &Path, name: &str, dest: &Path) -> ContentResult<()> {
+    let dir = folder(game_dir, name)?;
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = dest.with_extension("tmp");
+    let packed = pack(&dir, name, &tmp).and_then(|()| Ok(std::fs::rename(&tmp, dest)?));
+    if packed.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    packed
+}
+
+fn pack(dir: &Path, name: &str, to: &Path) -> ContentResult<()> {
+    let bad = |e: zip::result::ZipError| ContentError::Io(e.to_string());
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(File::create(to)?));
+    let options = zip::write::SimpleFileOptions::default().large_file(true);
+    let mut stack = vec![(dir.to_path_buf(), name.to_string())];
+    while let Some((dir, inside)) = stack.pop() {
+        zip.add_directory(format!("{inside}/"), options).map_err(bad)?;
+        for e in std::fs::read_dir(&dir)? {
+            let e = e?;
+            let Ok(name) = e.file_name().into_string() else { continue };
+            let inside = format!("{inside}/{name}");
+            let kind = e.file_type()?;
+            if kind.is_dir() {
+                stack.push((e.path(), inside));
+            } else if kind.is_file() && name != "session.lock" {
+                zip.start_file(inside, options).map_err(bad)?;
+                std::io::copy(&mut File::open(e.path())?, &mut zip)?;
+            }
+        }
+    }
+    zip.finish().map_err(bad)?.into_inner().map_err(|e| ContentError::Io(e.to_string()))?.sync_all()?;
+    Ok(())
+}
+
 /// Size of a folder; links are not followed.
 fn size(dir: &Path) -> u64 {
     let mut total = 0;
@@ -128,6 +167,13 @@ mod tests {
         assert!(found[2].bytes > 1);
 
         assert!(folder(&game, "alt").is_ok());
+        let zip = game.join("sicherung/alt.zip");
+        backup(&game, "alt", &zip).unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(zip).unwrap()).unwrap();
+        for name in ["alt/", "alt/level.dat", "alt/icon.png", "alt/region/"] {
+            assert!(zip.by_name(name).is_ok(), "{name}");
+        }
+        assert!(backup(&game, "../saves/alt", &game.join("x.zip")).is_err() && !game.join("x.zip").exists());
         for bad in ["keine-welt", "..", "../saves/alt", "", "fehlt"] {
             assert!(folder(&game, bad).is_err(), "{bad}");
         }

@@ -37,7 +37,7 @@ async fn versions(s: &MockServer, project: &str, list: Value) {
 const FIT: Fit = Fit { loaders: &["fabric"], minecraft: "1.21.10" };
 
 fn want(project: &str) -> Wanted {
-    Wanted { project: project.into(), version: None }
+    Wanted { project: project.into(), version: None, optional: false }
 }
 
 #[tokio::test]
@@ -93,9 +93,14 @@ async fn exact_versions_and_conflicts() {
     assert_eq!(p.files[1].version, "a1", "the named one is for another Minecraft version");
     assert_eq!(p.conflicts, [("menu".to_string(), "feind".to_string())]);
     // The player may choose any version.
-    let p = plan(&api(&s).await, FIT, &[Wanted { project: "api".into(), version: Some("a0".into()) }], &there)
-        .await
-        .unwrap();
+    let p = plan(
+        &api(&s).await,
+        FIT,
+        &[Wanted { project: "api".into(), version: Some("a0".into()), optional: false }],
+        &there,
+    )
+    .await
+    .unwrap();
     assert_eq!(p.files[0].version, "a0");
 }
 
@@ -171,7 +176,7 @@ async fn files_are_recognised_and_errors_have_names() {
         .respond_with(ResponseTemplate::new(200).set_body_json(found))
         .mount(&s)
         .await;
-    let updates = api(&s).await.updates(std::slice::from_ref(&hash), &["fabric"], "1.21.10").await.unwrap();
+    let updates = api(&s).await.updates(std::slice::from_ref(&hash), &["fabric"], "1.21.10", true).await.unwrap();
     assert_eq!(updates[&hash].id, "m2");
 
     for (status, code) in [(404, "MODRINTH_UNKNOWN"), (429, "MODRINTH_LIMITED"), (503, "MODRINTH_DOWN")] {

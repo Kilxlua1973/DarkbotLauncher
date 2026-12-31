@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dbl_core::instance::{Instance, JavaChoice, Loader, Memory, QuickPlayTarget};
+use dbl_core::instance::{Instance, JavaChoice, Loader, Memory, PackSource, QuickPlayTarget};
 use dbl_core::paths::DataDirs;
 use dbl_download::version::VersionJson;
 use dbl_download::{Cancel, Options, Os, Progress};
@@ -39,8 +39,8 @@ pub const START_FAILED_EVENT: &str = "game-start-failed";
 pub struct GameState {
     dirs: DataDirs,
     store: InstanceStore,
-    /// Running (or starting) games: instance → stop switch.
-    running: Mutex<HashMap<Uuid, Cancel>>,
+    /// Running (or starting) games.
+    running: Mutex<HashMap<Uuid, Run>>,
     /// Instances that are being duplicated, exported, imported or deleted. Whoever needs both locks
     /// `running` first.
     copying: Mutex<HashSet<Uuid>>,
@@ -49,9 +49,15 @@ pub struct GameState {
     mclogs: Result<Arc<McLogs>, String>,
 }
 
+struct Run {
+    stop: Cancel,
+    /// When the game itself started; none: it is still being prepared.
+    since: Option<i64>,
+}
+
 /// As long as this lives, the launcher works with the instance's files: the game would change them
 /// meanwhile.
-struct Copying<'a> {
+pub struct Copying<'a> {
     state: &'a GameState,
     id: Uuid,
 }
@@ -81,8 +87,17 @@ impl GameState {
         self.dirs.root.clone()
     }
 
+    pub fn dirs(&self) -> &DataDirs {
+        &self.dirs
+    }
+
     pub fn store(&self) -> &InstanceStore {
         &self.store
+    }
+
+    pub fn view(&self, inst: &Instance) -> InstanceView {
+        let since = self.running.lock().ok().and_then(|r| r.get(&inst.id).map(|run| run.since));
+        InstanceView::new(inst, since)
     }
 
     /// One instance from its id (as the UI sends it).
@@ -98,7 +113,7 @@ impl GameState {
         self.running.lock().map(|r| !r.is_empty()).unwrap_or(false)
     }
 
-    fn is_running(&self, id: &Uuid) -> bool {
+    pub fn is_running(&self, id: &Uuid) -> bool {
         self.running.lock().map(|r| r.contains_key(id)).unwrap_or(false)
     }
 
@@ -115,12 +130,19 @@ impl GameState {
         if self.copying.lock().is_ok_and(|c| c.contains(&id)) {
             return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
         }
-        running.insert(id, cancel);
+        running.insert(id, Run { stop: cancel, since: None });
         Ok(())
     }
 
+    /// The game itself is running now.
+    fn started(&self, id: &Uuid, since: i64) {
+        if let Some(run) = self.running.lock().ok().as_mut().and_then(|r| r.get_mut(id)) {
+            run.since = Some(since);
+        }
+    }
+
     /// Marks the instance as being copied until the result is dropped.
-    fn begin_copy(&self, id: Uuid) -> Result<Copying<'_>, CommandError> {
+    pub fn begin_copy(&self, id: Uuid) -> Result<Copying<'_>, CommandError> {
         let running = self.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
         if running.contains_key(&id) {
             return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
@@ -156,7 +178,7 @@ impl GameState {
     }
 }
 
-fn err(code: &'static str, message: impl Into<String>) -> CommandError {
+pub fn err(code: &'static str, message: impl Into<String>) -> CommandError {
     CommandError { code, message: message.into() }
 }
 
@@ -178,7 +200,7 @@ impl From<accounts::CommandError> for CommandError {
     }
 }
 
-fn parse_id(id: &str) -> Result<Uuid, CommandError> {
+pub fn parse_id(id: &str) -> Result<Uuid, CommandError> {
     Uuid::parse_str(id).map_err(|_| err("INSTANCE_NOT_FOUND", "unbekannte Instanz"))
 }
 
@@ -202,6 +224,15 @@ pub struct InstanceView {
     /// Uses the game folder of another launcher.
     linked: bool,
     running: bool,
+    /// When the running game started (none while it is being prepared).
+    running_since: Option<i64>,
+    created_at: i64,
+    /// `builtin:<name>`, or the name of the profile's own picture.
+    icon: Option<String>,
+    /// It goes directly to this server.
+    server: Option<String>,
+    /// It was made from a modpack.
+    pack: Option<PackSource>,
 }
 
 pub fn loader_name(l: &Loader) -> &'static str {
@@ -218,7 +249,12 @@ pub fn loader_name(l: &Loader) -> &'static str {
 }
 
 impl InstanceView {
-    fn new(i: &Instance, running: bool) -> Self {
+    /// `running`: none = it is not running, `Some(None)` = it is being prepared.
+    pub fn new(i: &Instance, running: Option<Option<i64>>) -> Self {
+        let server = match &i.quick_play {
+            Some(QuickPlayTarget::Server { address }) => Some(address.clone()),
+            _ => None,
+        };
         Self {
             id: i.id.to_string(),
             name: i.name.clone(),
@@ -230,7 +266,12 @@ impl InstanceView {
             last_played_at: i.last_played_at,
             playtime_secs: i.playtime_secs,
             linked: i.linked_game_dir.is_some(),
-            running,
+            running: running.is_some(),
+            running_since: running.flatten(),
+            created_at: i.created_at,
+            icon: i.icon.clone(),
+            server,
+            pack: i.source.clone(),
         }
     }
 }
@@ -248,10 +289,7 @@ pub async fn instances_list(state: State<'_, GameState>) -> Result<InstancesView
     let store = state.store.clone();
     let (list, broken) =
         tokio::task::spawn_blocking(move || store.list()).await.map_err(|e| err("INSTANCE_IO", e.to_string()))?;
-    Ok(InstancesView {
-        instances: list.iter().map(|i| InstanceView::new(i, state.is_running(&i.id))).collect(),
-        broken: broken.len(),
-    })
+    Ok(InstancesView { instances: list.iter().map(|i| state.view(i)).collect(), broken: broken.len() })
 }
 
 /// Mod loader for a new instance (the version as `loader_versions` lists it).
@@ -261,6 +299,16 @@ pub struct NewLoader {
     version: String,
 }
 
+/// What a new profile can have from the start.
+#[derive(Debug, Default, Deserialize)]
+pub struct NewExtras {
+    /// `builtin:<name>`; an own picture comes afterwards.
+    icon: Option<String>,
+    group: Option<String>,
+    /// Go directly to this server.
+    server: Option<String>,
+}
+
 #[tauri::command]
 pub async fn instance_create(
     app: AppHandle,
@@ -268,22 +316,29 @@ pub async fn instance_create(
     name: String,
     version: String,
     loader: Option<NewLoader>,
+    extras: Option<NewExtras>,
 ) -> Result<InstanceView, CommandError> {
     let loader = match loader {
         None => Loader::Vanilla,
         Some(NewLoader { kind: LoaderKind::Fabric, version }) => Loader::Fabric { version },
         Some(NewLoader { kind: LoaderKind::Quilt, version }) => Loader::Quilt { version },
     };
-    let store = state.store.clone();
-    let created = tokio::task::spawn_blocking(move || store.create_with_loader(&name, &version, loader, now()))
+    let extras = extras.unwrap_or_default();
+    let mut inst = Instance::new(name.trim(), version.trim(), now());
+    inst.game.loader = loader;
+    inst.icon = extras.icon;
+    inst.group = extras.group.map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
+    inst.quick_play = extras.server.map(|address| QuickPlayTarget::Server { address });
+    let (store, new) = (state.store.clone(), inst.clone());
+    let created = tokio::task::spawn_blocking(move || store.create_from(&new))
         .await
         .map_err(|e| err("INSTANCE_IO", e.to_string()))
         .and_then(|r| Ok(r?));
-    let inst = noted("Instanz anlegen", created)?;
+    noted("Instanz anlegen", created)?;
     log::info!("Instanz {} angelegt ({})", inst.id, inst.game.minecraft);
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
-    Ok(InstanceView::new(&inst, false))
+    Ok(state.view(&inst))
 }
 
 /// Whether files have to be loaded before the instance can start: it is new, or its download was
@@ -309,9 +364,10 @@ fn installed_version(dirs: &DataDirs, version_id: &str) -> Result<(VersionJson, 
     Ok((v, os))
 }
 
-/// Moves the instance to `backups/deleted/` (not while it is running or being copied).
+/// Moves the instance into the trash (not while it is running or being copied). Returns its key
+/// there, for `trash_restore`.
 #[tauri::command]
-pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
+pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: String) -> Result<String, CommandError> {
     let id = parse_id(&id)?;
     let _busy = state.begin_copy(id)?;
     let store = state.store.clone();
@@ -319,10 +375,10 @@ pub async fn instance_delete(app: AppHandle, state: State<'_, GameState>, id: St
         .await
         .map_err(|e| err("INSTANCE_IO", e.to_string()))
         .and_then(|r| Ok(r?));
-    noted("Instanz löschen", deleted)?;
+    let key = noted("Instanz löschen", deleted)?;
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
-    Ok(())
+    Ok(key)
 }
 
 #[derive(Clone, Serialize)]
@@ -356,14 +412,14 @@ struct ExitedEvent {
 }
 
 /// Starts an instance. Returns once the game process is being started; log lines, status and
-/// the end arrive as events.
+/// the end arrive as events. `target`: directly into this world or onto this server, only this time.
 #[tauri::command]
-pub async fn game_launch(app: AppHandle, id: String) -> Result<(), CommandError> {
-    start(app, parse_id(&id)?).await
+pub async fn game_launch(app: AppHandle, id: String, target: Option<QuickPlayTarget>) -> Result<(), CommandError> {
+    start(app, parse_id(&id)?, target).await
 }
 
 /// The start itself, also used by the tray and `--launch`.
-pub async fn start(app: AppHandle, id: Uuid) -> Result<(), CommandError> {
+pub async fn start(app: AppHandle, id: Uuid, target: Option<QuickPlayTarget>) -> Result<(), CommandError> {
     // try_state: a `--launch` can arrive while the app is still setting up.
     let not_ready = || err("UNKNOWN_ERROR", "Der Launcher startet noch.");
     let state = app.try_state::<GameState>().ok_or_else(not_ready)?;
@@ -372,8 +428,10 @@ pub async fn start(app: AppHandle, id: Uuid) -> Result<(), CommandError> {
     let cancel = Cancel::default();
     log::info!("Start der Instanz {id}");
     state.begin(id, cancel.clone())?;
-    match prepare_launch(&app, &state, &accounts, &downloads, id, &cancel).await {
+    match prepare_launch(&app, &state, &accounts, &downloads, id, target, &cancel).await {
         Ok(run) => {
+            state.started(&id, now());
+            let _ = app.emit(INSTANCES_EVENT, ());
             crate::shell::on_game_started(&app, run.behavior);
             spawn_game(app.clone(), id, run, cancel, state.store.clone());
             Ok(())
@@ -434,13 +492,18 @@ async fn prepare_launch(
     accounts: &AccountsState,
     downloads: &DownloadsState,
     id: Uuid,
+    target: Option<QuickPlayTarget>,
     cancel: &Cancel,
 ) -> Result<Prepared, CommandError> {
     emit_status(app, &id, "preparing", false);
     // No install at the same time (same version or Java folder); held until the game starts.
     let store = state.store.clone();
     let (inst, game_dir) = tokio::task::spawn_blocking(move || -> Result<_, InstanceError> {
-        let inst = store.load(&id)?;
+        let mut inst = store.load(&id)?;
+        if target.is_some() {
+            inst.quick_play = target;
+            inst.validate()?;
+        }
         let dir = store.open_game_dir(&inst)?;
         Ok((inst, dir))
     })
@@ -644,8 +707,8 @@ fn spawn_game(app: AppHandle, id: Uuid, run: Prepared, cancel: Cancel, store: In
 #[tauri::command]
 pub async fn game_stop(state: State<'_, GameState>, id: String) -> Result<(), CommandError> {
     let id = parse_id(&id)?;
-    if let Some(c) = state.running.lock().ok().and_then(|r| r.get(&id).cloned()) {
-        c.cancel();
+    if let Some(run) = state.running.lock().ok().as_ref().and_then(|r| r.get(&id)) {
+        run.stop.cancel();
     }
     Ok(())
 }
@@ -692,7 +755,7 @@ pub async fn game_log_open(app: AppHandle, url: String) -> Result<(), CommandErr
 }
 
 /// The end of a (big) log file, starting at a line beginning.
-fn read_tail(path: &std::path::Path, max: u64) -> std::io::Result<String> {
+pub fn read_tail(path: &std::path::Path, max: u64) -> std::io::Result<String> {
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     let start = len.saturating_sub(max);
@@ -718,7 +781,10 @@ pub async fn instance_get(state: State<'_, GameState>, id: String) -> Result<Ins
     Ok(tokio::task::spawn_blocking(move || store.load(&id)).await.map_err(blocking_err)??)
 }
 
-/// Changes the given fields (checked in Rust); not while the instance runs.
+/// Fields the running game does not care about.
+const ALWAYS: [&str; 4] = ["name", "icon", "group", "favorite"];
+
+/// Changes the given fields (checked in Rust); while the instance runs only [`ALWAYS`].
 #[tauri::command]
 pub async fn instance_update(
     app: AppHandle,
@@ -727,11 +793,12 @@ pub async fn instance_update(
     patch: serde_json::Value,
 ) -> Result<Instance, CommandError> {
     let id = parse_id(&id)?;
-    if state.is_running(&id) {
+    let harmless = patch.as_object().is_some_and(|p| p.keys().all(|k| ALWAYS.contains(&k.as_str())));
+    if !harmless && state.is_running(&id) {
         return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
     }
     let store = state.store.clone();
-    let inst = tokio::task::spawn_blocking(move || store.update(&id, &patch)).await.map_err(blocking_err)??;
+    let inst = tokio::task::spawn_blocking(move || store.update(&id, &patch, now())).await.map_err(blocking_err)??;
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
     Ok(inst)
@@ -818,7 +885,7 @@ pub async fn instance_import(
         .map_err(blocking_err)??;
     let _ = app.emit(INSTANCES_EVENT, ());
     crate::shell::refresh_tray(&app);
-    Ok(InstanceView::new(&inst, false))
+    Ok(state.view(&inst))
 }
 
 /// Opens the game folder of the instance in the file manager.
@@ -877,6 +944,14 @@ mod tests {
         assert_eq!(code(state.begin(b, Cancel::default())), None);
         assert_eq!(code(state.begin_copy(b).map(|_| ())), Some("GAME_RUNNING"));
         assert_eq!(code(state.begin(b, Cancel::default())), Some("GAME_RUNNING"));
+        // Being prepared first, then with the time it really started.
+        let mut inst = Instance::new("B", "1.21.10", 5);
+        inst.id = b;
+        let since = |i: &Instance| (state.view(i).running, state.view(i).running_since);
+        assert_eq!(since(&inst), (true, None));
+        state.started(&b, 77);
+        assert_eq!(since(&inst), (true, Some(77)));
+        assert_eq!(since(&Instance::new("C", "1.21.10", 5)), (false, None));
 
         drop(copy);
         assert!(!state.any_copying());

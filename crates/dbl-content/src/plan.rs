@@ -25,6 +25,8 @@ pub struct Wanted {
     pub project: String,
     /// Exactly this one, instead of the newest fitting.
     pub version: Option<String>,
+    /// Without a fitting version it is only left out.
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,7 +94,7 @@ pub async fn plan(api: &Modrinth, fit: Fit<'_>, wanted: &[Wanted], there: &BTree
             },
         };
         let Some((version, file)) = version.as_ref().and_then(|v| Some((v, v.file()?))) else {
-            if needed_by.is_none() {
+            if needed_by.is_none() && !want.optional {
                 return Err(ContentError::NoVersion(want.project));
             }
             done.insert(want.project.clone());
@@ -109,8 +111,10 @@ pub async fn plan(api: &Modrinth, fit: Fit<'_>, wanted: &[Wanted], there: &BTree
         for d in &version.dependencies {
             let Some(project) = d.project_id.clone() else { continue };
             match d.dependency_type.as_str() {
-                "required" => queue
-                    .push_back((Wanted { project, version: d.version_id.clone() }, Some(version.project_id.clone()))),
+                "required" => queue.push_back((
+                    Wanted { project, version: d.version_id.clone(), optional: false },
+                    Some(version.project_id.clone()),
+                )),
                 "incompatible" => not_with.push((version.project_id.clone(), project)),
                 _ => {}
             }

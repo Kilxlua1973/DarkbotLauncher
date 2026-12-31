@@ -4,12 +4,15 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod accounts;
+mod content;
 mod darkbot;
 mod downloads;
 mod game;
 mod import;
 mod java;
 mod keychain;
+mod pictures;
+mod profile;
 mod settings;
 mod shell;
 mod storage;
@@ -69,6 +72,7 @@ pub fn run() {
     let result = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(pictures::SCHEME, pictures::handle)
         .on_window_event(shell::on_window_event)
         .on_menu_event(|app, event| shell::handle_menu(app, event.id().as_ref()))
         .setup(|app| {
@@ -103,6 +107,12 @@ pub fn run() {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             );
+            // Before anything of a new version touches the profiles.
+            match profile::backup_before_new_version(&dirs.root, brand::VERSION) {
+                Ok(true) => log::info!("Profile und Einstellungen gesichert"),
+                Ok(false) => {}
+                Err(e) => log::warn!("Sicherung vor der neuen Version: {e}"),
+            }
             app.manage(settings::SettingsState::load(dirs.settings_file()));
             let dirs_root = dirs.root.clone();
             app.manage(updater::UpdateState::new());
@@ -126,6 +136,7 @@ pub fn run() {
             }
             app.manage(game);
             app.manage(import::ImportState::default());
+            app.manage(content::ContentState::new());
             app.manage(downloads::DownloadsState::new(dirs));
             // A tray icon is optional (some Linux desktops have none).
             if let Err(e) = shell::setup_tray(app.handle()) {
@@ -194,6 +205,40 @@ pub fn run() {
             game::instance_import,
             game::instance_open_folder,
             game::system_memory,
+            content::content_list,
+            content::content_identify,
+            content::content_set_enabled,
+            content::content_remove,
+            content::content_restore,
+            content::content_add_files,
+            content::content_add_missing,
+            content::content_install,
+            content::content_updates,
+            content::content_take,
+            content::mods_search,
+            content::mods_versions,
+            content::mods_projects,
+            content::mods_open_page,
+            content::pack_check,
+            content::pack_import,
+            content::pack_install,
+            profile::worlds_list,
+            profile::world_backup,
+            profile::world_delete,
+            profile::world_restore,
+            profile::shots_list,
+            profile::shots_all,
+            profile::shot_delete,
+            profile::shot_restore,
+            profile::logs_list,
+            profile::log_read,
+            profile::files_list,
+            profile::files_open,
+            profile::picture_read,
+            profile::instance_picture_set,
+            profile::trash_list,
+            profile::trash_restore,
+            profile::trash_purge,
             import::import_scan,
             import::import_run,
             import::import_cancel,
