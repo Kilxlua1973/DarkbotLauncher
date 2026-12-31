@@ -23,7 +23,7 @@ function show(more: Record<string, unknown> = {}) {
     update_status: { state: 'upToDate' },
     java_list: { installed: [], detected: [] },
     storage_usage: { items: [{ key: 'cache', bytes: 5 * 1024 * 1024 }], total: 5 * 1024 * 1024 },
-    app_info: { name: 'Darkbot Launcher', version: '0.1.0', legalNotice: 'Kein offizielles Minecraft-Produkt.' },
+    app_info: { name: 'Darkbot Launcher', version: '0.1.0' },
     storage_open_folder: null,
     ...more,
   });
@@ -39,7 +39,7 @@ const search = () => screen.getByRole('textbox', { name: 'Einstellungen durchsuc
 const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 beforeEach(() => {
-  useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null });
+  useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null, fontScale: 1 });
   useNav.setState({ page: 'settings', previous: 'home' });
 });
 afterEach(endRust);
@@ -103,6 +103,12 @@ describe('Einstellungen', () => {
     await userEvent.type(search(), '{Escape}');
     expect(search()).toHaveValue('');
     expect(headings()).toHaveLength(4);
+    // Nach dem Kreuz kann man gleich weitertippen.
+    await userEvent.type(search(), 'papier');
+    await userEvent.click(screen.getByRole('button', { name: 'Suche leeren' }));
+    await userEvent.keyboard('x');
+    expect(search()).toHaveValue('x');
+    await userEvent.clear(search());
     // Ein Klick auf einen Bereich beendet die Suche.
     await userEvent.type(search(), 'java');
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Bereiche' })).getByRole('button', { name: 'Java' }));
@@ -199,6 +205,30 @@ describe('Einstellungen', () => {
     expect(useSettings.getState().accentColor).toBeNull();
   });
 
+  it('die Schriftgröße gilt erst beim Loslassen, sonst läuft der Regler dem Zeiger davon', async () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Design' }));
+    const slider = screen.getByRole('slider', { name: 'Schriftgröße' });
+    for (const value of ['1.1', '1.3']) fireEvent.change(slider, { target: { value } });
+    expect(slider).toHaveAttribute('aria-valuetext', '130 %');
+    expect(useSettings.getState().fontScale).toBe(1);
+    fireEvent.pointerUp(slider);
+    expect(useSettings.getState().fontScale).toBe(1.3);
+    await waitFor(() => expect(scrolled.mock.contexts).toEqual([slider]));
+    fireEvent.change(slider, { target: { value: '1.4' } });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(useSettings.getState().fontScale).toBe(1.4);
+    scrolled.mockRestore();
+  });
+
+  it('der Hinweis zu Minecraft steht in der gewählten Sprache da', async () => {
+    useSettings.setState({ language: 'en' });
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'About and legal' }));
+    expect(await screen.findByText(/^Not an official Minecraft product/)).toBeInTheDocument();
+  });
+
   it('zeigt im Browser keine Schalter, die dort nichts tun', () => {
     useSettings.setState({ language: 'de' });
     render(
@@ -214,7 +244,7 @@ describe('Einstellungen', () => {
 
 it('shows the licenses of everything the launcher contains', async () => {
   show();
-  await userEvent.click(screen.getByRole('button', { name: 'Über & Rechtliches' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Über und Rechtliches' }));
   await userEvent.click(screen.getByRole('button', { name: 'Lizenzen der verwendeten Bausteine' }));
   const list = await screen.findByRole('region', { name: 'Lizenzen der verwendeten Bausteine' });
   for (const [name, version] of Object.entries(pkg.dependencies)) expect(list).toHaveTextContent(`${name} ${version} (`);

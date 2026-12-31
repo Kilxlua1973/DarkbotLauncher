@@ -224,6 +224,6 @@ Datenschutzerklärung der Webseite.
   ```
   `scripts/dev` ersetzt `pkg-config` und `pnpm`, falls sie auf dem Rechner fehlen.
 - Neue oder aktualisierte Bausteine: `node scripts/licenses.mjs` erneuert die Liste der Lizenzen, die im Launcher unter
-  Einstellungen → Über & Rechtliches steht. Bei einer Lizenz, die dort nicht vorgesehen ist, bricht es ab. „CI“ prüft beides mit.
+  Einstellungen → Über und Rechtliches steht. Bei einer Lizenz, die dort nicht vorgesehen ist, bricht es ab. „CI“ prüft beides mit.
 - GitHub baut mit genau einer Rust-Version (`toolchain: 1.101.0` in beiden Workflows), weil neue Versionen oft neue
   Warnungen bringen und Warnungen hier als Fehler zählen. Erst lokal mit der neuen Version testen, dann dort anheben.

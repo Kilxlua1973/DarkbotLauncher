@@ -1,13 +1,12 @@
 // Zugang zum Rust-Backend. Läuft die Oberfläche ohne Tauri (z. B. `pnpm dev` im Browser),
 // gibt es Ersatzwerte, damit man das Design auch ohne Desktop-Build ansehen kann.
 import { invoke } from '@tauri-apps/api/core';
-import { APP_NAME, APP_ID, LEGAL_NOTICE_DE } from '../brand';
+import { APP_NAME, APP_ID } from '../brand';
 
 export interface AppInfo {
   name: string;
   id: string;
   version: string;
-  legalNotice: string;
   userAgent: string;
 }
 
@@ -21,7 +20,6 @@ export async function getAppInfo(): Promise<AppInfo> {
     name: APP_NAME,
     id: APP_ID,
     version: __APP_VERSION__,
-    legalNotice: LEGAL_NOTICE_DE,
     userAgent: `DarkbotLauncher/${__APP_VERSION__} (browser-vorschau)`,
   };
 }

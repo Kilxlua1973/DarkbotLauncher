@@ -1,5 +1,5 @@
 // Farbwähler: großes Feld für Sättigung und Helligkeit, Leiste für den Farbton, dazu Hex und RGB zum Tippen.
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useT } from '../../i18n';
 import { hsvToRgb, parseHex, rgbToHsv, toHex, type Hsv, type Rgb } from '../../theme/accent';
 import { PanelButton } from './parts';
@@ -16,6 +16,11 @@ function dragging(move: (x: number, y: number) => void) {
     move(clamp((e.clientX - box.left) / box.width), clamp((e.clientY - box.top) / box.height));
   };
   return {
+    // Sonst markiert ein Ziehen über den Rand die Beschriftungen, und das nächste Ziehen nimmt den markierten Text mit.
+    onMouseDown: (e: MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.currentTarget.focus();
+    },
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       if (e.button !== 0) return;
       report(e);
@@ -55,13 +60,24 @@ export function ColorPicker({ color, onApply, onClose }: { color: string; onAppl
     if (field === 'hex') return parseHex(text);
     return /^\s*\d{1,3}\s*$/.test(text) ? { ...rgb, [field]: Math.min(255, Number(text)) } : null;
   };
-  const type = (field: Field, text: string) => {
-    setTyped({ field, text });
-    const color = read(field, text);
-    if (!color) return;
+  const take = (color: Rgb) => {
     const next = rgbToHsv(color);
     // Grau hat keinen Farbton und Schwarz auch keine Sättigung: Dann bleiben die Regler stehen.
     setHsv((now) => ({ h: next.s === 0 ? now.h : next.h, s: next.v === 0 ? now.s : next.s, v: next.v }));
+  };
+  const type = (field: Field, text: string) => {
+    setTyped({ field, text });
+    const color = read(field, text);
+    // „#3b8“ kann auch der Anfang von „#3b82f6“ sein: Die Kurzform gilt erst, wenn das Feld fertig ist.
+    const short = field === 'hex' && text.trim().replace('#', '').length === 3;
+    if (color && !short) take(color);
+  };
+  /** Das Feld ist fertig. Etwas Halbes bleibt rot stehen, bis es stimmt oder jemand anders weitermacht. */
+  const finish = () => {
+    const color = typed && read(typed.field, typed.text);
+    if (!color) return;
+    take(color);
+    setTyped(null);
   };
 
   const onFieldKey = (e: KeyboardEvent) => {
@@ -105,7 +121,9 @@ export function ColorPicker({ color, onApply, onClose }: { color: string; onAppl
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onApply(hex);
+          const color = typed ? read(typed.field, typed.text) : rgb;
+          if (color) onApply(toHex(color));
+          else e.currentTarget.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
         }}
       >
         <div className="flex items-center justify-between gap-4 border-b-2 border-accent bg-panel-head px-5 py-3">
@@ -173,7 +191,7 @@ export function ColorPicker({ color, onApply, onClose }: { color: string; onAppl
                     autoComplete="off"
                     aria-invalid={read(field, text) === null}
                     onChange={(e) => type(field, e.target.value)}
-                    onBlur={() => setTyped(null)}
+                    onBlur={finish}
                     className="min-h-11 w-full border border-border bg-bg px-3 text-base text-text aria-invalid:border-danger"
                   />
                 </label>

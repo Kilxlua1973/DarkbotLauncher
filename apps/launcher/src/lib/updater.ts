@@ -15,7 +15,8 @@ export async function updateStatus(): Promise<UpdateStatus> {
   if (!isTauri()) return { state: 'disabled' };
   return invoke<UpdateStatus>('update_status');
 }
-export const checkForUpdate = () => invoke<void>('update_check');
+/** Without `download` a new version is only shown, not loaded. */
+export const checkForUpdate = (download: boolean) => invoke<void>('update_check', { download });
 export const installUpdate = () => invoke<void>('update_install');
 export async function whatsNew(): Promise<string | null> {
   if (!isTauri()) return null;

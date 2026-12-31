@@ -29,7 +29,6 @@ struct AppInfo {
     name: &'static str,
     id: &'static str,
     version: &'static str,
-    legal_notice: &'static str,
     user_agent: String,
 }
 
@@ -39,7 +38,6 @@ fn app_info() -> AppInfo {
         name: brand::APP_NAME,
         id: brand::APP_ID,
         version: brand::VERSION,
-        legal_notice: brand::LEGAL_NOTICE_DE,
         user_agent: brand::user_agent(),
     }
 }

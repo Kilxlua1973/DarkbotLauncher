@@ -11,7 +11,7 @@ export function AboutSection() {
   const { data: info } = useQuery({ queryKey: ['appInfo'], queryFn: getAppInfo, staleTime: Infinity });
   return (
     <Section id="about">
-      <Row label={`${info?.name ?? 'Darkbot Launcher'} · ${t('settings.version')} ${info?.version ?? '…'}`} hint={info?.legalNotice} />
+      <Row label={`${info?.name ?? 'Darkbot Launcher'} · ${t('settings.version')} ${info?.version ?? '…'}`} hint={t('settings.legalNotice')} />
       <Row label={t('settings.tutorial')} hint={t('settings.tutorialHint')}>
         <PanelButton onClick={showTutorialAgain}>{t('tutorial.again')}</PanelButton>
       </Row>

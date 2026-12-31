@@ -60,7 +60,7 @@ export function UpdateBanner() {
     return (
       <div role="status" className={bar}>
         <span className="flex-1">{t('update.available', { version: status.version })}</span>
-        <button type="button" onClick={() => checkForUpdate().catch((e: unknown) => setError(e))} className="rounded-dbl border border-border px-3 py-1">
+        <button type="button" onClick={() => checkForUpdate(true).catch((e: unknown) => setError(e))} className="rounded-dbl border border-border px-3 py-1">
           {t('update.download')}
         </button>
         <button type="button" onClick={hide} className="underline">

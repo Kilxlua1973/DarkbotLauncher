@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,7 +77,10 @@ describe('the sections from settings.json', () => {
   function show(sections: ReactNode, saved = base) {
     let now = saved;
     api.getSettings.mockImplementation(async () => now);
-    api.updateSettings.mockImplementation(async (p: { updates?: object }) => (now = { ...now, ...p, updates: { ...now.updates, ...p.updates } }));
+    api.updateSettings.mockImplementation(
+      async (p: { updates?: object; downloads?: object }) =>
+        (now = { ...now, ...p, updates: { ...now.updates, ...p.updates }, downloads: { ...now.downloads, ...p.downloads } }),
+    );
     useSettings.setState({ language: 'de' });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}>{sections}</QueryClientProvider>);
@@ -126,7 +129,36 @@ describe('the sections from settings.json', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Du hast die neueste Version.');
     await userEvent.click(screen.getByRole('button', { name: 'Jetzt prüfen' }));
-    expect(updater.checkForUpdate).toHaveBeenCalledOnce();
+    expect(updater.checkForUpdate).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('without automatic updates a check only looks, and loading takes a second click', async () => {
+    updater.updateStatus.mockResolvedValue({ state: 'upToDate' });
+    show(<BehaviorSection />);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Automatische Updates' }));
+    await screen.findByRole('switch', { name: 'Bei neuer Version Bescheid sagen' });
+    updater.updateStatus.mockResolvedValue({ state: 'available', version: '9.9.9', notes: null });
+    await userEvent.click(screen.getByRole('button', { name: 'Jetzt prüfen' }));
+    expect(updater.checkForUpdate).toHaveBeenLastCalledWith(false);
+    await userEvent.click(await screen.findByRole('button', { name: 'Herunterladen' }));
+    expect(updater.checkForUpdate).toHaveBeenLastCalledWith(true);
+  });
+
+  it('saving the speed limit does not take back a slider that is being moved', async () => {
+    show(<DownloadsSection />);
+    const limit = await screen.findByRole('spinbutton', { name: 'Geschwindigkeitslimit' });
+    await userEvent.clear(limit);
+    await userEvent.type(limit, '2048');
+    const slider = screen.getByRole('slider', { name: 'Gleichzeitige Downloads' });
+    // Pressing the slider leaves the field: the limit is saved while the slider already moves.
+    fireEvent.blur(limit);
+    fireEvent.change(slider, { target: { value: '26' } });
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ downloads: { speedLimitKbps: 2048 } }));
+    await waitFor(() => expect(limit).toHaveValue(2048));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(slider).toHaveValue('26');
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(api.updateSettings).toHaveBeenLastCalledWith({ downloads: { parallel: 26 } }));
   });
 
   it('a development build says that it gets no updates, and has no switch that does nothing', async () => {

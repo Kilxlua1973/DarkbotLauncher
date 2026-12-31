@@ -60,7 +60,7 @@ describe('App', () => {
   it('zeigt auf der Über-Seite den rechtlichen Hinweis', async () => {
     renderApp();
     await userEvent.click(screen.getByRole('button', { name: 'Einstellungen' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Über & Rechtliches' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Über und Rechtliches' }));
     expect(await screen.findByText(/Nicht von Mojang oder Microsoft genehmigt/)).toBeInTheDocument();
   });
 });

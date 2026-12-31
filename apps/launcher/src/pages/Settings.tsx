@@ -37,6 +37,7 @@ export function Settings() {
   const [query, setQuery] = useState('');
   const [reached, setReached] = useState<SectionId | null>(null);
   const content = useRef<HTMLDivElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   // Nach einem Klick links bleibt der Abschnitt markiert, auch wenn er nicht ganz nach oben rücken kann.
   const jumped = useRef(false);
   const folder = useMutation({ mutationFn: () => openDataFolder() });
@@ -103,12 +104,12 @@ export function Settings() {
           >
             <SettingsIcon name="close" size={12} />
           </button>
-          {folder.error != null && (
-            <p role="alert" className="w-full text-sm text-danger">
-              {errText(folder.error)}
-            </p>
-          )}
         </header>
+        {folder.error != null && (
+          <p role="alert" className="border-b border-border px-5 py-3 text-sm text-danger">
+            {errText(folder.error)}
+          </p>
+        )}
 
         {/* Mit wenig Platz (kleines Fenster, große Schrift) steht alles untereinander und rollt zusammen. */}
         <div className="dbl-scroll relative min-h-0 flex-1 overflow-auto @[44rem]:flex @[44rem]:overflow-hidden">
@@ -116,6 +117,7 @@ export function Settings() {
             <div role="search" className="relative">
               <SettingsIcon name="search" size={12} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted" />
               <input
+                ref={searchField}
                 aria-label={t('settings.search')}
                 placeholder={t('settings.searchPlaceholder')}
                 value={query}
@@ -129,7 +131,10 @@ export function Settings() {
                 <button
                   type="button"
                   aria-label={t('settings.searchClear')}
-                  onClick={() => setQuery('')}
+                  onClick={() => {
+                    setQuery('');
+                    searchField.current?.focus();
+                  }}
                   className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-text-muted hover:text-text"
                 >
                   <SettingsIcon name="close" size={12} />

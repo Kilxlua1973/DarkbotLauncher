@@ -286,16 +286,17 @@ pub async fn update_status(state: tauri::State<'_, UpdateState>) -> Result<Statu
     Ok(state.get())
 }
 
-/// "Check now": checks and downloads (whatever the mode says).
+/// "Check now" and "Download". Without `download` a new version is only shown: the settings
+/// promise that nothing is loaded before the player wants it, unless updates are automatic.
 #[tauri::command]
-pub async fn update_check(app: AppHandle) -> Result<(), CommandError> {
+pub async fn update_check(app: AppHandle, download: bool) -> Result<(), CommandError> {
     if !enabled() {
         return Err(CommandError {
             code: "UPDATE_DISABLED",
             message: "Updates gibt es nur in veröffentlichten Versionen.".into(),
         });
     }
-    if let Err(message) = check_once(&app, true).await {
+    if let Err(message) = check_once(&app, download).await {
         set(&app, Status::Error { message: message.clone() });
         return Err(CommandError { code: "UPDATE_FAILED", message });
     }

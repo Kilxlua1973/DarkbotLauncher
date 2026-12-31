@@ -49,17 +49,36 @@ describe('Farbwähler', () => {
     expect(onApply).toHaveBeenCalledExactlyOnceWith('#FFB8A6');
   });
 
-  it('Unsinn ändert nichts und verschwindet beim Verlassen des Feldes, zu viel wird 255', async () => {
-    const { input } = open();
-    for (const [name, text, after] of [['B', 'x', '153'], ['Hex', '#ec48', '#EECC44'], ['G', '999', '255']] as const) {
+  it('ein halber Farbcode gilt nicht, auch nicht seine ersten drei Zeichen', async () => {
+    const { input, apply } = open();
+    await userEvent.clear(input('Hex'));
+    await userEvent.type(input('Hex'), '#3b82f');
+    expect(input('G')).toHaveValue('72');
+    await userEvent.type(input('Hex'), '{Enter}');
+    await apply();
+    expect(onApply).not.toHaveBeenCalled();
+    expect(input('Hex')).toHaveValue('#3b82f');
+    expect(input('Hex')).toBeInvalid();
+    expect(input('Hex')).toHaveFocus();
+    await userEvent.type(input('Hex'), '6');
+    expect(input('Hex')).toBeValid();
+    await apply();
+    expect(onApply).toHaveBeenCalledExactlyOnceWith('#3B82F6');
+  });
+
+  it('Unsinn verschwindet, sobald es woanders weitergeht, zu viel wird 255, die Kurzform gilt beim Verlassen', async () => {
+    const { input, field } = open();
+    await userEvent.clear(input('B'));
+    await userEvent.type(input('B'), 'x');
+    expect(input('B')).toBeInvalid();
+    fireEvent.keyDown(field, { key: 'ArrowRight' });
+    expect(input('B')).toBeValid();
+    for (const [name, text, after] of [['G', '999', '255'], ['Hex', '#ec4', '#EECC44']] as const) {
       await userEvent.clear(input(name));
       await userEvent.type(input(name), text);
       expect(input(name)).toHaveValue(text);
-      if (name === 'G') expect(input(name)).toBeValid();
-      else expect(input(name)).toBeInvalid();
       await userEvent.tab();
       expect(input(name)).toHaveValue(after);
-      expect(input(name)).toBeValid();
     }
   });
 
@@ -98,6 +117,10 @@ describe('Farbwähler', () => {
       area.setPointerCapture = () => void (held = true);
       area.hasPointerCapture = () => held;
     }
+    // Ohne das würde ein Ziehen über den Rand Text markieren und das nächste Ziehen ihn mitnehmen.
+    hue.focus();
+    expect(fireEvent.mouseDown(field)).toBe(false);
+    expect(field).toHaveFocus();
     // Nur darüberfahren ändert nichts.
     fireEvent.pointerMove(field, { clientX: 150, clientY: 70 });
     expect(input('Hex')).toHaveValue('#FF0000');

@@ -18,10 +18,6 @@ pub const CONTACT: &str = match option_env!("DBL_CONTACT") {
     None => "dark-bot.eu",
 };
 
-/// Rechtlicher Hinweis für die Über-Seite.
-pub const LEGAL_NOTICE_DE: &str =
-    "Kein offizielles Minecraft-Produkt. Nicht von Mojang oder Microsoft genehmigt oder mit ihnen verbunden.";
-
 /// Markenfarben (#RRGGBB).
 pub mod colors {
     pub const VIOLETT: &str = "#7C3AED";

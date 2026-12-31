@@ -1,5 +1,5 @@
 // Abschnitte, die das Aussehen betreffen: Sprache, Akzentfarbe, Theme, Barrierefreiheit.
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../i18n';
 import { useSettings, type Language } from '../../stores/settings';
 import { ACCENT_PRESETS, contrast, withAccent } from '../../theme/accent';
@@ -28,7 +28,8 @@ export function LanguageSection() {
 /** Der Haken auf einem Farbfeld, hell oder dunkel, je nachdem was man besser sieht. */
 const tickColor = (hex: string) => (contrast(hex, '#FFFFFF') >= 3 ? '#FFFFFF' : '#000000');
 
-const SWATCH = 'flex size-11 items-center justify-center border border-black/40 peer-checked:outline-2 peer-checked:outline-text peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent';
+// peer-focus, nicht peer-focus-visible: WebKit nimmt den Rahmen nach der ersten Pfeiltaste sonst wieder weg.
+const SWATCH = 'flex size-11 items-center justify-center border border-black/40 peer-checked:outline-2 peer-checked:outline-text peer-focus:outline-2 peer-focus:outline-offset-4 peer-focus:outline-accent';
 
 export function AccentSection() {
   const t = useT();
@@ -110,7 +111,7 @@ export function ThemeSection() {
           return (
             <label key={id} className="relative cursor-pointer">
               <input type="radio" name={group} aria-label={name} checked={themeId === id} onChange={() => setTheme(id)} className="peer sr-only" />
-              <span className="flex flex-col gap-2 border-2 border-border p-3 peer-checked:border-accent peer-checked:bg-panel-active peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent hover:border-text-muted">
+              <span className="flex flex-col gap-2 border-2 border-border p-3 peer-checked:border-accent peer-checked:bg-panel-active peer-focus:outline-2 peer-focus:outline-offset-2 peer-focus:outline-accent hover:border-text-muted">
                 <span className="flex h-10 overflow-hidden border border-border" aria-hidden="true">
                   {(['background', 'surface', 'primary', 'accent'] as const).map((role) => (
                     <span key={role} className="flex-1" style={{ background: colors[role] }} />
@@ -136,29 +137,51 @@ export function ThemeSection() {
 
 export function AccessibilitySection() {
   const t = useT();
-  const id = useId();
   const s = useSettings();
   return (
     <Section id="accessibility">
       <SwitchRow label={t('settings.highContrast')} hint={t('settings.highContrastHint')} checked={s.highContrast} onChange={s.setHighContrast} />
       <SwitchRow label={t('settings.reducedMotion')} hint={t('settings.reducedMotionHint')} checked={s.reducedMotion} onChange={s.setReducedMotion} />
-      <Row label={t('settings.fontScale')} hint={t('settings.fontScaleHint')} hintId={`${id}-hint`} htmlFor={id}>
-        <span className="flex items-center gap-3">
-          <input
-            id={id}
-            type="range"
-            min={0.8}
-            max={1.6}
-            step={0.1}
-            value={s.fontScale}
-            aria-describedby={`${id}-hint`}
-            aria-valuetext={`${Math.round(s.fontScale * 100)} %`}
-            onChange={(e) => s.setFontScale(Number(e.target.value))}
-            className="dbl-range"
-          />
-          <span className="w-12 text-right text-sm tabular-nums text-text">{Math.round(s.fontScale * 100)} %</span>
-        </span>
-      </Row>
+      <FontScale />
     </Section>
+  );
+}
+
+/** Mit der Schrift ändern sich auch Breite und Lage des Reglers. Darum gilt sie erst beim Loslassen, sonst läuft er dem Zeiger davon. */
+function FontScale() {
+  const t = useT();
+  const id = useId();
+  const slider = useRef<HTMLInputElement>(null);
+  const { fontScale, setFontScale } = useSettings();
+  const [value, setValue] = useState(fontScale);
+  useEffect(() => setValue(fontScale), [fontScale]);
+  const commit = () => {
+    if (value === fontScale) return;
+    setFontScale(value);
+    requestAnimationFrame(() => slider.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+  };
+  const percent = `${Math.round(value * 100)} %`;
+  return (
+    <Row label={t('settings.fontScale')} hint={t('settings.fontScaleHint')} hintId={`${id}-hint`} htmlFor={id}>
+      <span className="flex items-center gap-3">
+        <input
+          ref={slider}
+          id={id}
+          type="range"
+          min={0.8}
+          max={1.6}
+          step={0.1}
+          value={value}
+          aria-describedby={`${id}-hint`}
+          aria-valuetext={percent}
+          onChange={(e) => setValue(Number(e.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          onBlur={commit}
+          className="dbl-range"
+        />
+        <span className="w-12 text-right text-sm tabular-nums text-text">{percent}</span>
+      </span>
+    </Row>
   );
 }

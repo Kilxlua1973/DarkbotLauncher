@@ -52,7 +52,8 @@ export function BehaviorSection() {
 function Updates({ mode, setMode }: { mode: UpdateMode; setMode: (mode: UpdateMode) => void }) {
   const t = useT();
   const { data: status, refetch } = useQuery({ queryKey: ['update-status'], queryFn: updateStatus, refetchInterval: 5000 });
-  const check = useMutation({ mutationFn: () => checkForUpdate(), onSettled: () => void refetch() });
+  const check = useMutation({ mutationFn: (download: boolean) => checkForUpdate(download), onSettled: () => void refetch() });
+  const found = status?.state === 'available';
   if (status?.state === 'disabled') return <Row label={t('settings.autoUpdate')} hint={t('update.disabled')} />;
   return (
     <>
@@ -82,8 +83,9 @@ function Updates({ mode, setMode }: { mode: UpdateMode; setMode: (mode: UpdateMo
           </span>
         }
       >
-        <PanelButton disabled={check.isPending} onClick={() => check.mutate()}>
-          {t('update.checkNow')}
+        {/* Loads by itself only with automatic updates, otherwise after a second click. */}
+        <PanelButton disabled={check.isPending} onClick={() => check.mutate(found || mode === 'autoInstall')}>
+          {t(found ? 'update.download' : 'update.checkNow')}
         </PanelButton>
       </Row>
     </>
@@ -110,10 +112,9 @@ function Downloads({ saved, save }: { saved: Downloads; save: (downloads: Partia
   // Slider and number field: shown from local state, saved when let go (not per key stroke).
   const [parallel, setParallel] = useState(saved.parallel);
   const [limit, setLimit] = useState('');
-  useEffect(() => {
-    setParallel(saved.parallel);
-    setLimit(String(saved.speedLimitKbps ?? 0));
-  }, [saved]);
+  // Each on its own: saving the one must not take back what was just changed in the other.
+  useEffect(() => setParallel(saved.parallel), [saved.parallel]);
+  useEffect(() => setLimit(String(saved.speedLimitKbps ?? 0)), [saved.speedLimitKbps]);
   const commitParallel = () => {
     if (parallel !== saved.parallel) save({ parallel });
   };

@@ -1,6 +1,7 @@
 // Prüft, dass Oberfläche, Rust-Kern, Tauri-Konfiguration und Logo zusammenpassen.
 import { describe, expect, it } from 'vitest';
-import { APP_ID, APP_NAME, LEGAL_NOTICE_DE } from './brand';
+import { APP_ID, APP_NAME } from './brand';
+import { MESSAGES } from './i18n';
 import { readRepoFile as read } from './test/repo';
 
 describe('Branding ist überall gleich', () => {
@@ -8,7 +9,10 @@ describe('Branding ist überall gleich', () => {
     const rs = read('crates/dbl-core/src/brand.rs');
     expect(rs).toContain(`APP_NAME: &str = "${APP_NAME}"`);
     expect(rs).toContain(`APP_ID: &str = "${APP_ID}"`);
-    expect(rs.replace(/\s+/g, ' ')).toContain(`"${LEGAL_NOTICE_DE}"`);
+  });
+
+  it('Der Hinweis zu Minecraft steht im Launcher und in der README gleich, in beiden Sprachen', () => {
+    for (const { 'settings.legalNotice': notice } of Object.values(MESSAGES)) expect(read('README.md')).toContain(notice);
   });
 
   it('wie in tauri.conf.json', () => {

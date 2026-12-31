@@ -44,6 +44,14 @@ describe('UpdateBanner', () => {
     expect(up.installUpdate).toHaveBeenCalled();
   });
 
+  it('a found version is loaded on click', async () => {
+    up.updateStatus.mockResolvedValue({ state: 'available', version: '0.2.0', notes: null });
+    up.checkForUpdate.mockResolvedValue(undefined);
+    render(<UpdateBanner />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Herunterladen' }));
+    expect(up.checkForUpdate).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   it('shows what is new once after an update', async () => {
     up.whatsNew.mockResolvedValue('- Tray-Menü\n- Updates');
     render(<UpdateBanner />);
