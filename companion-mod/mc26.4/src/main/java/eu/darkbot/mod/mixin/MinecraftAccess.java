@@ -2,7 +2,7 @@ package eu.darkbot.mod.mixin;
 
 import com.mojang.authlib.minecraft.UserApiService;
 import com.mojang.authlib.services.signaling.MinecraftServicesSignalingService;
-import com.mojang.authlib.yggdrasil.ProfileResult;
+import com.mojang.authlib.services.ProfileResult;
 import com.mojang.realmsclient.gui.RealmsDataFetcher;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;

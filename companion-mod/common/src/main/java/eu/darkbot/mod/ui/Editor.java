@@ -84,7 +84,12 @@ public final class Editor implements View {
         if (b == null) return;
         Theme t = ui.theme();
         Feature f = m.feature();
-        ui.canvas().frame(b.x() - 1, b.y() - 1, b.w() + 2, b.h() + 2, over ? t.accent() : 0x60F5F1F2);
+        // At the edge of the window the frame lies on the display, or it could not be seen there.
+        float left = Math.max(0, b.x() - 1);
+        float top = Math.max(0, b.y() - 1);
+        float right = Math.min(ui.width(), b.x() + b.w() + 1);
+        float bottom = Math.min(ui.height(), b.y() + b.h() + 1);
+        ui.canvas().frame(left, top, right - left, bottom - top, over ? t.accent() : 0x60F5F1F2);
         if (!(m instanceof HudElement)) ui.small(ui.fit(Texts.name(f), b.w() - 4, true), b.x() + 2, b.y() + 2, over ? t.accent() : 0xC0F5F1F2);
         ui.area(b.x() - 2, b.y() - 2, b.w() + 4, b.h() + 4, button -> {
             Movable at = under(ui, Features.movable());

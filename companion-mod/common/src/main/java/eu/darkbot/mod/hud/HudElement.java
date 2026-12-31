@@ -61,8 +61,8 @@ public abstract class HudElement extends Feature implements Movable {
             return;
         }
         float s = (float) (size.get() / 100);
-        float x = Math.round(shareX * Math.max(0, c.width() - w * s));
-        float y = Math.round(shareY * Math.max(0, c.height() - h * s));
+        float x = place(shareX, c.width() - w * s);
+        float y = place(shareY, c.height() - h * s);
         box = new Box(x, y, w * s, h * s);
         c.push();
         c.move(x, y);
@@ -89,6 +89,11 @@ public abstract class HudElement extends Feature implements Movable {
         if (box == null) return;
         shareX = share(x, width - box.w());
         shareY = share(y, height - box.h());
+        box = new Box(place(shareX, width - box.w()), place(shareY, height - box.h()), box.w(), box.h());
+    }
+
+    private static float place(float share, float room) {
+        return Math.round(share * Math.max(0, room));
     }
 
     private static float share(float at, float room) {

@@ -25,11 +25,11 @@ public final class Names {
         String all = text.getString();
         if (hides.keySet().stream().noneMatch(all::contains)) return text;
         MutableComponent out = Component.empty();
-        text.visit((style, part) -> {
+        text.visitWithoutResult((style, part) -> {
             String clean = part;
             for (Map.Entry<String, String> e : hides.entrySet()) clean = clean.replace(e.getKey(), e.getValue());
             // The real name would stand in what appears under the mouse too.
-            out.append(Component.literal(clean).withStyle(clean.equals(part) ? style : style.withHoverEvent(null).withInsertion(null)));
+            out.append(Component.literal(clean).setStyle(clean.equals(part) ? style : style.withHoverEvent(null).withInsertion(null)));
             return Optional.empty();
         }, Style.EMPTY);
         return out;

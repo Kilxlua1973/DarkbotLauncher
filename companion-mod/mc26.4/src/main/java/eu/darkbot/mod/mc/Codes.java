@@ -3,7 +3,7 @@ package eu.darkbot.mod.mc;
 import eu.darkbot.mod.Keys;
 
 /** Minecraft 26.4 counts keys by their place on the keyboard (SDL), our settings by the codes of GLFW, as all versions before. */
-final class Codes {
+public final class Codes {
     private static final int[] OURS = new int[256];
     private static final int[] THEIRS = new int[400];
 
@@ -30,7 +30,7 @@ final class Codes {
     }
 
     /** {@link Keys#NONE} if we do not know it. */
-    static int ofKey(int theirs) {
+    public static int ofKey(int theirs) {
         return theirs >= 0 && theirs < OURS.length ? OURS[theirs] : Keys.NONE;
     }
 

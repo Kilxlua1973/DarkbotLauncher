@@ -227,7 +227,7 @@ public abstract sealed class Setting<T> {
 
         @Override
         Integer check(Integer wanted) {
-            return Keys.known(wanted) ? wanted : Keys.NONE;
+            return Keys.known(wanted) ? wanted : standard;
         }
 
         @Override

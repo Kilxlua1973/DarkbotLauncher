@@ -226,7 +226,7 @@ public final class AllTests {
                 for (Setting<?> s : f.shown()) {
                     if (!de.containsKey(f.id + "." + s.id) && !de.containsKey("set." + s.id)) missing.add(f.id + "." + s.id);
                     if (!(s instanceof Setting.Choice c)) continue;
-                    for (String o : c.options()) {
+                    for (String o : c.options) {
                         if (!de.containsKey(f.id + "." + c.id + "." + o) && !de.containsKey("set." + c.id + "." + o)) missing.add(f.id + "." + c.id + "." + o);
                     }
                 }
@@ -356,8 +356,8 @@ public final class AllTests {
                 if (b == null) continue;
                 m.moveTo(30, 40, 480, 270);
                 Box moved = m.box(480, 270);
-                near(30, moved.x(), 0.6);
-                near(40, moved.y(), 0.6);
+                near(Math.max(0, Math.min(30, 480 - b.w())), moved.x(), 0.6);
+                near(Math.max(0, Math.min(40, 270 - b.h())), moved.y(), 0.6);
                 m.moveTo(9999, 9999, 480, 270);
                 Box edge = m.box(480, 270);
                 yes(edge.x() + edge.w() <= 481 && edge.y() + edge.h() <= 271, m.feature().id + " ist draußen: " + edge);
@@ -599,7 +599,7 @@ public final class AllTests {
         v.draw(ui);
         ui.end();
         yes(c.clean(), "etwas blieb offen");
-        yes(c.touched[0] >= -0.51 && c.touched[1] >= -0.51 && c.touched[2] <= w + 0.51 && c.touched[3] <= h + 0.51, "ragt aus dem Fenster: " + java.util.Arrays.toString(c.touched));
+        yes(c.touched[0] >= -0.51 && c.touched[1] >= -0.51 && c.touched[2] <= w + 0.51 && c.touched[3] <= h + 0.51, "ragt aus dem Fenster " + w + "x" + h + ": " + java.util.Arrays.toString(c.touched) + " " + v.getClass().getSimpleName());
         return c;
     }
 
@@ -710,7 +710,8 @@ public final class AllTests {
 
     /** Tries places in a grid until `done` says yes. */
     private static float[] find(Ui ui, View v, FakeGame g, int w, int h, java.util.function.BooleanSupplier done) {
-        for (int y = 40; y < h - 10; y += 12) {
+        // Above are the tabs: a click there would lead somewhere else.
+        for (int y = h / 4 + 4; y < h - 10; y += 12) {
             for (int x = w / 4; x < w - 20; x += 20) {
                 draw(v, ui, w, h, x, y);
                 ui.pressed(0);

@@ -23,7 +23,7 @@ public final class Elements {
         return System.currentTimeMillis();
     }
 
-    private static String number(double v, int digits) {
+    private static String decimal(double v, int digits) {
         return String.format(Texts.german() ? Locale.GERMANY : Locale.ROOT, "%." + digits + "f", v);
     }
 
@@ -63,7 +63,7 @@ public final class Elements {
         double tps = Core.tracker().tps(now());
         if (tps < 0 && !sample) return List.of();
         double shown = tps < 0 ? 20 : tps;
-        return List.of(new Line(Texts.of("tps.short"), number(shown, 1), shown > 18 ? 0 : shown > 12 ? 0xFFFBBF24 : 0xFFFF6B6B));
+        return List.of(new Line(Texts.of("tps.short"), decimal(shown, 1), shown > 18 ? 0 : shown > 12 ? 0xFFFBBF24 : 0xFFFF6B6B));
     });
 
     public static final class Clock extends LineElement {
@@ -101,7 +101,7 @@ public final class Elements {
 
         private List<Line> lines() {
             double v = Core.tracker().speed(height.get());
-            return one("speed", unit.is("kmh") ? number(v * 3.6, 1) + " km/h" : number(v, 1) + " " + Texts.of("speed.unit"));
+            return one("speed", unit.is("kmh") ? decimal(v * 3.6, 1) + " km/h" : decimal(v, 1) + " " + Texts.of("speed.unit"));
         }
     }
 
@@ -109,7 +109,7 @@ public final class Elements {
 
     public static final HudElement REACH = (HudElement) new LineElement("reach", false, 0, 0.52f, (g, sample) -> {
         double reach = Core.tracker().reach(now());
-        return reach < 0 && !sample ? List.of() : one("reach", number(reach < 0 ? 3 : reach, 2));
+        return reach < 0 && !sample ? List.of() : one("reach", decimal(reach < 0 ? 3 : reach, 2));
     }).markCareful();
 
     public static final LineElement COMBO = new LineElement("combo", false, 0, 0.585f, (g, sample) -> {
@@ -169,7 +169,7 @@ public final class Elements {
     });
 
     public static final LineElement SATURATION = new LineElement("saturation", false, 0.68f, 0.93f, (g, sample) ->
-        g.inWorld() || sample ? one("saturation", number(g.inWorld() ? g.saturation() : 5, 1)) : List.of());
+        g.inWorld() || sample ? one("saturation", decimal(g.inWorld() ? g.saturation() : 5, 1)) : List.of());
 
     public static final class Counter extends HudElement {
         private Game.Gear item;
