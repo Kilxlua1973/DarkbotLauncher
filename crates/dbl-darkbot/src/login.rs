@@ -55,9 +55,10 @@ pub enum LoginStep {
 }
 
 impl LoginStep {
-    /// Muss jemand [`DarkbotService::login_wait`] laufen lassen?
+    /// Muss jemand [`DarkbotService::login_wait`] laufen lassen? Auch beim Passwort: Sonst merkte niemand,
+    /// dass die Zeit um ist.
     pub fn waits(&self) -> bool {
-        matches!(self, Self::Browser { .. } | Self::Second { approval: true, .. })
+        !matches!(self, Self::Confirm { .. })
     }
 }
 
@@ -275,17 +276,22 @@ impl<S: TokenStore> DarkbotService<S> {
         let login = self.running(attempt)?;
         let mut progress = login.progress.lock().await;
         login.cancel.check()?;
-        let second = match &progress.stage {
-            Stage::Second { second, .. } => second,
+        let (second, expires_at) = match &progress.stage {
+            Stage::Second { second, expires_at } => (second, *expires_at),
             // Die Freigabe auf dem anderen Gerät war schneller als die Eingabe.
             Stage::Confirm { .. } => return login.update().ok_or(DarkbotError::LoginExpired),
             _ => return Err(DarkbotError::LoginExpired),
         };
-        if input.expose().trim().is_empty() {
+        let answer = if self.now() >= expires_at {
+            // DarkBot kennt den Vorgang nicht mehr: Passwort und Code bleiben hier.
+            Err(DarkbotError::LoginExpired)
+        } else if input.expose().trim().is_empty() {
             let password = second.way == SecondWay::Password;
-            return Err(if password { DarkbotError::PasswordWrong } else { DarkbotError::CodeWrong });
-        }
-        match self.client.second_step(second.way, &second.ticket, input).await.map_err(second_step_error) {
+            Err(if password { DarkbotError::PasswordWrong } else { DarkbotError::CodeWrong })
+        } else {
+            self.client.second_step(second.way, &second.ticket, input).await.map_err(second_step_error)
+        };
+        match answer {
             Ok(answer) => {
                 let update = login.advance(&mut progress, answer, self.now());
                 login.cancel.check()?;
@@ -301,9 +307,9 @@ impl<S: TokenStore> DarkbotService<S> {
         }
     }
 
-    /// Wartet auf die Bestätigung im Browser bzw. auf einem bekannten Gerät und meldet jeden neuen
-    /// Schritt. Endet, sobald wieder der Nutzer dran ist. Ein Fehler (außer `Cancelled`) beendet den
-    /// Versuch. Läuft das Warten schon, kehrt ein zweiter Aufruf sofort zurück.
+    /// Begleitet den Versuch bis „Bist du das?“: wartet auf die Bestätigung im Browser bzw. auf einem
+    /// bekannten Gerät, meldet jeden neuen Schritt und hört auf, wenn die Zeit um ist. Ein Fehler (außer
+    /// `Cancelled`) beendet den Versuch. Läuft das Warten schon, kehrt ein zweiter Aufruf sofort zurück.
     pub async fn login_wait(&self, attempt: &str, on_step: &(dyn Fn(LoginUpdate) + Send + Sync)) -> DarkbotResult<()> {
         let login = self.running(attempt)?;
         if std::mem::replace(&mut login.progress.lock().await.polling, true) {
@@ -320,7 +326,7 @@ impl<S: TokenStore> DarkbotService<S> {
                 let mut progress = login.progress.lock().await;
                 match &progress.stage {
                     Stage::Browser { poll, .. } => *poll,
-                    Stage::Second { second, .. } if second.approval => self.client.poll_every(None),
+                    Stage::Second { .. } => self.client.poll_every(None),
                     _ => {
                         progress.polling = false;
                         return Ok(());
@@ -335,13 +341,17 @@ impl<S: TokenStore> DarkbotService<S> {
 
             let mut progress = login.progress.lock().await;
             login.cancel.check()?;
-            let (answer, expires_at) = match &progress.stage {
-                Stage::Browser { ticket, expires_at, .. } => {
-                    (self.client.qr_status(ticket).await.map_err(first_step_error), *expires_at)
-                }
-                Stage::Second { second, expires_at } if second.approval => {
-                    (self.client.approval(&second.ticket).await.map_err(second_step_error), *expires_at)
-                }
+            let (answer, last) = match &progress.stage {
+                Stage::Browser { ticket, expires_at, .. } => (
+                    self.client.qr_status(ticket).await.map_err(first_step_error),
+                    expires_at.saturating_add(GRACE_SECS),
+                ),
+                Stage::Second { second, expires_at } if second.approval => (
+                    self.client.approval(&second.ticket).await.map_err(second_step_error),
+                    expires_at.saturating_add(GRACE_SECS),
+                ),
+                // Hier ist nur der Nutzer dran: niemanden fragen, nur auf die Zeit achten.
+                Stage::Second { expires_at, .. } => (Ok(Answer::Waiting), *expires_at),
                 _ => continue, // Die Eingabe war schneller; oben endet das Warten.
             };
             extra = Duration::ZERO;
@@ -364,7 +374,7 @@ impl<S: TokenStore> DarkbotService<S> {
                 }
                 Err(e) => Some(e),
             };
-            let over = self.now() > expires_at.saturating_add(GRACE_SECS);
+            let over = self.now() >= last;
             if let Some(e) = failed.or_else(|| over.then_some(DarkbotError::LoginExpired)) {
                 progress.stage = Stage::Closed;
                 self.forget(login);

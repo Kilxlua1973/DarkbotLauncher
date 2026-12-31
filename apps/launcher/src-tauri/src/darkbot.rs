@@ -66,7 +66,8 @@ fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// Wartet im Hintergrund weiter, wenn der nächste Schritt außerhalb des Launchers passiert.
+/// Begleitet den Versuch im Hintergrund weiter: Der nächste Schritt kann außerhalb des Launchers
+/// passieren, und irgendwann ist die Zeit um.
 fn follow(app: AppHandle, service: Arc<Service>, update: LoginUpdate) -> LoginUpdate {
     if update.step.waits() {
         let id = update.attempt_id.clone();

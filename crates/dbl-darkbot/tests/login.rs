@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -140,7 +141,7 @@ async fn waiting_stops_when_the_time_is_up_and_the_server_is_gone() {
     mount_qr(&w, &w.api.uri()).await;
     w.on("POST", "/anmeldung/qr/status", ResponseTemplate::new(502)).await;
     let started = w.service.login_browser(|_| Ok(())).await.unwrap();
-    w.clock.store(NOW + 131, std::sync::atomic::Ordering::SeqCst);
+    w.clock.store(NOW + 131, Ordering::SeqCst);
     let (_, on_step) = recorder();
     assert_eq!(w.service.login_wait(&started.attempt_id, &on_step).await.unwrap_err(), DarkbotError::LoginExpired);
 }
@@ -221,7 +222,6 @@ async fn second_step_with_code(name: &str, faktor_weg: &str, way: SecondWay) {
         login.step,
         LoginStep::Second { way, expires_at: NOW + 600, number: None, mail: false, approval: false },
     );
-    assert!(!login.step.waits());
     let attempt = &login.attempt_id;
     assert_eq!(w.service.login_second(attempt, &Secret::new(" ")).await.unwrap_err(), DarkbotError::CodeWrong);
     w.once("POST", "/anmeldung/zweiter-faktor", refuse(400, "code_falsch")).await;
@@ -269,10 +269,61 @@ async fn the_password_step_also_follows_the_browser() {
     let w = World::new("browser-second").await;
     mount_qr(&w, &w.api.uri()).await;
     w.on("POST", "/anmeldung/qr/status", second("bot_passwort", json!({ "status": "verbunden" }))).await;
+    w.on("POST", "/anmeldung/bot/passwort", issued(1, json!({}))).await;
     let started = w.service.login_browser(|_| Ok(())).await.unwrap();
     let (steps, on_step) = recorder();
-    w.service.login_wait(&started.attempt_id, &on_step).await.unwrap();
+    let (service, attempt) = (w.service.clone(), started.attempt_id.clone());
+    let waiting = tokio::spawn(async move { service.login_wait(&attempt, &on_step).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(matches!(steps.lock().unwrap().as_slice(), [LoginStep::Second { way: SecondWay::Password, .. }]));
+    // Mit dem richtigen Passwort hört auch das Warten auf.
+    w.service.login_second(&started.attempt_id, &Secret::new("mond licht")).await.unwrap();
+    assert_eq!(waiting.await.unwrap(), Ok(()));
+}
+
+/// Zweite Schritte, bei denen nur der Nutzer dran ist.
+fn by_hand() -> [(&'static str, Value, &'static str); 3] {
+    let mail = json!({ "pruefzahl": null, "kanaele": { "email": true, "freigabe": false } });
+    [
+        ("bot_passwort", json!({}), "/anmeldung/bot/passwort"),
+        ("totp", json!({}), "/anmeldung/zweiter-faktor"),
+        ("geraet", mail, "/anmeldung/zweiter-faktor"),
+    ]
+}
+
+#[tokio::test]
+async fn a_second_step_nobody_answers_ends_by_itself() {
+    for (way, extra, _) in by_hand() {
+        let w = World::new(&format!("idle-{way}")).await;
+        w.on("POST", "/anmeldung/bot", second(way, extra)).await;
+        let login = w.service.login_code(CODE, true).await.unwrap();
+        assert!(login.step.waits(), "{way}: jemand muss auf die Zeit achten");
+        let (service, attempt) = (w.service.clone(), login.attempt_id.clone());
+        let waiting = tokio::spawn(async move { service.login_wait(&attempt, &|u| panic!("unerwartet: {u:?}")).await });
+        w.clock.store(NOW + 599, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(!waiting.is_finished() && w.service.state().await.unwrap().login.is_some(), "{way}: noch gilt er");
+        w.clock.store(NOW + 600, Ordering::SeqCst);
+        assert_eq!(waiting.await.unwrap(), Err(DarkbotError::LoginExpired), "{way}");
+        assert_eq!(w.service.state().await.unwrap().login, None);
+        let asked = w.api.received_requests().await.unwrap().len();
+        assert_eq!(asked, 1, "{way}: DarkBot wird dafür nicht gefragt");
+    }
+}
+
+#[tokio::test]
+async fn after_the_time_is_up_no_password_and_no_code_is_sent() {
+    for (way, extra, route) in by_hand() {
+        let w = World::new(&format!("late-{way}")).await;
+        w.on("POST", "/anmeldung/bot", second(way, extra)).await;
+        w.on("POST", route, issued(1, json!({}))).await;
+        let login = w.service.login_code(CODE, true).await.unwrap();
+        w.clock.store(NOW + 600, Ordering::SeqCst);
+        let e = w.service.login_second(&login.attempt_id, &Secret::new("mond licht")).await.unwrap_err();
+        assert_eq!(e, DarkbotError::LoginExpired, "{way}");
+        assert_eq!(w.count(route).await, 0, "{way}");
+        assert_eq!(w.service.state().await.unwrap().login, None, "der Versuch ist vorbei");
+    }
 }
 
 #[tokio::test]
@@ -366,18 +417,6 @@ async fn new_device_declined_on_the_known_one() {
     let (_, on_step) = recorder();
     let e = w.service.login_wait(&login.attempt_id, &on_step).await.unwrap_err();
     assert_eq!(e, DarkbotError::LoginExpired);
-}
-
-#[tokio::test]
-async fn new_device_with_mail_only_has_nothing_to_wait_for() {
-    let w = World::new("mail-only").await;
-    let mail = json!({ "pruefzahl": null, "kanaele": { "email": true, "freigabe": false } });
-    w.on("POST", "/anmeldung/bot", second("geraet", mail)).await;
-    let login = w.service.login_code(CODE, true).await.unwrap();
-    assert!(!login.step.waits());
-    let (_, on_step) = recorder();
-    w.service.login_wait(&login.attempt_id, &on_step).await.unwrap();
-    assert_eq!(w.count("/anmeldung/freigabe").await, 0);
 }
 
 #[tokio::test]
