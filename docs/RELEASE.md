@@ -131,11 +131,11 @@ Version und CHANGELOG sind schon eingetragen, `bump` ist dafür nicht nötig.
    ```
 3. Weiter bei „Jede neue Version“ ab Schritt 3. Windows warnt beim Testen: **Weitere Informationen → Trotzdem ausführen**.
 
-Auf **Publish** erst klicken, wenn
+Mojang hat die App freigegeben (Bescheid vom 31.12.2026). Auf **Publish** erst klicken, wenn
 
-- Mojang die App freigegeben hat (beantragt am 29.12.2026) und ein Spiel wirklich startet. Bis dahin geht alles außer
-  Anmelden und Spielen.
-- die Lizenzhinweise der verwendeten Bausteine im Launcher stehen. Die fehlen noch.
+- du dich mit einer Version aus dem Entwurf wirklich angemeldet hast und ein Spiel startet. Das ließ sich vorher nicht
+  testen. Steht beim Anmelden „Mojang lässt den Darkbot Launcher gerade nicht zu“, gilt die Freigabe noch nicht überall:
+  ein paar Stunden später noch einmal versuchen.
 - die Windows-Signatur geklärt ist (Abschnitt 4 oben).
 
 ## Jede neue Version
@@ -202,5 +202,7 @@ Besuchers. Das gehört in die Datenschutzerklärung deiner Webseite.
   PKG_CONFIG=$PWD/scripts/dev/pkg-config PATH=$PWD/scripts/dev:$HOME/.cargo/bin:$PATH corepack pnpm@9.15.4 --filter launcher tauri build --bundles deb
   ```
   `scripts/dev` ersetzt `pkg-config` und `pnpm`, falls sie auf dem Rechner fehlen.
+- Neue oder aktualisierte Bausteine: `node scripts/licenses.mjs` erneuert die Liste der Lizenzen, die im Launcher unter
+  Einstellungen → Über steht. Bei einer Lizenz, die dort nicht vorgesehen ist, bricht es ab. „CI“ prüft beides mit.
 - GitHub baut mit genau einer Rust-Version (`toolchain: 1.101.0` in beiden Workflows), weil neue Versionen oft neue
   Warnungen bringen und Warnungen hier als Fehler zählen. Erst lokal mit der neuen Version testen, dann dort anheben.

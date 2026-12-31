@@ -42,6 +42,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Neue oder geänderte Abhängigkeit? Dann muss auch die Liste im Launcher stimmen.
+      - name: Lizenzen der Bausteine
+        run: node scripts/licenses.mjs --check
+
       - name: Oberfläche – Typen, Tests, Bauen
         run: |
           pnpm --filter launcher typecheck

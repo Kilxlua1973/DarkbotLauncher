@@ -34,7 +34,7 @@ pub enum AuthError {
     #[error("Die Anmeldung ist abgelaufen.")]
     SessionExpired,
 
-    #[error("Der Darkbot Launcher ist von Mojang noch nicht freigeschaltet.")]
+    #[error("Mojang lässt den Darkbot Launcher gerade nicht zu.")]
     AppNotApproved,
 
     #[error("Der Launcher ist falsch eingerichtet ({0}).")]

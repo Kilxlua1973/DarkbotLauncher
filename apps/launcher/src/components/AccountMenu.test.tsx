@@ -145,7 +145,7 @@ describe('LoginDialog', () => {
     renderUi();
     await act(() => useAuth.getState().startBrowser());
     act(() => useAuth.getState().onFailed('a2', { code: 'APP_NOT_APPROVED', message: 'x', retryable: false, detail: null }));
-    expect(screen.getByRole('alert')).toHaveTextContent('von Mojang noch nicht freigeschaltet');
+    expect(screen.getByRole('alert')).toHaveTextContent('Mojang lässt den Darkbot Launcher gerade nicht zu');
     act(() => useAuth.setState({ error: { code: 'XBOX_ERROR', message: '', detail: 'XErr 42' } }));
     expect(screen.getByText(/XErr 42/)).toBeInTheDocument();
     api.startBrowserLogin.mockResolvedValue({ attemptId: 'a3' });
