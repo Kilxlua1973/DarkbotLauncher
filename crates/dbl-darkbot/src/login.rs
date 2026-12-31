@@ -229,11 +229,12 @@ impl<S: TokenStore> DarkbotService<S> {
             let device = self.device_id().await?;
             let mut progress = login.progress.lock().await;
             let start = self.client.qr_start(&login.cancel, &device).await.map_err(first_step_error)?;
-            // Nur DarkBots eigene Seite kommt in den Browser.
+            let expires_at = self.now().saturating_add(start.valid_secs);
+            // Nur DarkBots eigene Seite kommt in den Browser, und nur, wenn es sie gibt.
             let url = self.client.allowed_link(&start.link);
             let url = url.ok_or_else(|| DarkbotError::Unexpected("link".into()))?;
+            self.client.check_page(&login.cancel, &url).await?;
             login.cancel.check()?;
-            let expires_at = self.now().saturating_add(start.valid_secs);
             progress.stage = Stage::Browser { ticket: start.ticket, expires_at, poll: start.poll };
             let browser_opened = open(&url).is_ok();
             Ok(login.show(LoginStep::Browser { url, number: start.number, expires_at, browser_opened, seen: false }))

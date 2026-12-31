@@ -22,8 +22,11 @@ fn no_browser(_: &str) -> Result<(), String> {
     panic!("hier darf kein Browser aufgehen");
 }
 
-/// Meldet die Browser-Anmeldung an. Der Link zeigt auf `host`.
+const PAGE: &str = "/app/qr.html";
+
+/// Meldet die Browser-Anmeldung an. Der Link zeigt auf `host`; die Seite dahinter gibt es.
 async fn mount_qr(w: &World, host: &str) {
+    w.on("GET", PAGE, ResponseTemplate::new(200)).await;
     let body = json!({
         "ok": true, "abfrageMs": 2000, "vorgang": "dbg_vorgang", "link": format!("{host}/app/qr.html#dbq_link"),
         "qrSvg": "<svg/>", "pruefzahl": 42, "ablauf": "2099-01-01T00:00:00.000Z", "gueltigSekunden": 120
@@ -100,6 +103,47 @@ async fn a_link_to_somewhere_else_is_never_opened() {
     let e = w.service.login_browser(no_browser).await.unwrap_err();
     assert_eq!(e, DarkbotError::Unexpected("link".into()));
     assert_eq!(w.service.state().await.unwrap().login, None);
+}
+
+#[tokio::test]
+async fn without_the_page_the_browser_stays_closed() {
+    let w = World::new("no-page").await;
+    mount_qr(&w, &w.api.uri()).await;
+    for status in [404, 410] {
+        w.once("GET", PAGE, ResponseTemplate::new(status)).await;
+        assert_eq!(w.service.login_browser(no_browser).await.unwrap_err(), DarkbotError::BrowserPageMissing);
+        assert_eq!(w.service.state().await.unwrap().login, None, "der Versuch ist vorbei");
+    }
+    assert_eq!(w.count("/anmeldung/qr/status").await, 0);
+    // Sobald es die Seite gibt, geht der Weg von allein.
+    w.service.login_browser(|_| Ok(())).await.unwrap();
+    let asked = w.api.received_requests().await.unwrap();
+    assert_eq!(asked.iter().filter(|r| r.url.path() == PAGE).count(), 3);
+    assert!(!format!("{asked:?}").contains("dbq_"), "der Schlüssel im Link geht nur in den Browser");
+}
+
+#[tokio::test]
+async fn an_outage_is_not_a_missing_page() {
+    let w = World::new("page-outage").await;
+    w.on("GET", PAGE, ResponseTemplate::new(502)).await;
+    mount_qr(&w, &w.api.uri()).await;
+    assert_eq!(w.service.login_browser(no_browser).await.unwrap_err(), DarkbotError::Unavailable(502));
+
+    let w = World::new("page-hangs").await;
+    w.on("GET", PAGE, ResponseTemplate::new(200).set_delay(Duration::from_secs(30))).await;
+    mount_qr(&w, &w.api.uri()).await;
+    assert!(matches!(w.service.login_browser(no_browser).await.unwrap_err(), DarkbotError::Offline(_)));
+    assert_eq!(w.count(PAGE).await, 1, "danach ist die Zeit um");
+}
+
+#[tokio::test]
+async fn only_the_browser_follows_a_page_that_has_moved() {
+    let (w, elsewhere) = (World::new("page-moved").await, World::new("page-elsewhere").await);
+    let moved = ResponseTemplate::new(302).insert_header("location", format!("{}{PAGE}", elsewhere.api.uri()));
+    w.on("GET", PAGE, moved).await;
+    mount_qr(&w, &w.api.uri()).await;
+    w.service.login_browser(|_| Ok(())).await.unwrap();
+    assert!(elsewhere.api.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -482,6 +526,18 @@ async fn cancelling_while_waiting_for_the_browser() {
     let asked = w.count("/anmeldung/qr/status").await;
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert_eq!(w.count("/anmeldung/qr/status").await, asked, "danach fragt niemand mehr nach");
+}
+
+#[tokio::test]
+async fn cancelling_while_darkbot_is_asked_for_the_page() {
+    let w = World::new("cancel-page").await;
+    w.on("GET", PAGE, ResponseTemplate::new(200).set_delay(Duration::from_secs(30))).await;
+    mount_qr(&w, &w.api.uri()).await;
+    let service = w.service.clone();
+    let starting = tokio::spawn(async move { service.login_browser(no_browser).await });
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    w.service.login_cancel(None).await;
+    assert_eq!(starting.await.unwrap(), Err(DarkbotError::Cancelled));
 }
 
 #[tokio::test]

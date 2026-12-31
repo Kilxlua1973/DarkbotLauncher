@@ -96,12 +96,16 @@ pub enum DarkbotError {
     #[error("Der Browser konnte nicht geöffnet werden: {0}")]
     BrowserOpenFailed(String),
 
+    /// Der Browser bleibt zu: Dort stünde nur eine Fehlerseite.
+    #[error("DarkBots Seite zum Bestätigen im Browser gibt es gerade nicht.")]
+    BrowserPageMissing,
+
     #[error("DarkBot hat unerwartet geantwortet ({0}).")]
     Unexpected(String),
 }
 
 /// Jeder Code, den die Oberfläche übersetzen muss. Gleiche Bedeutung heißt gleich wie in `dbl-auth`.
-pub const ALL_CODES: [&str; 24] = [
+pub const ALL_CODES: [&str; 25] = [
     "LOGIN_CANCELLED",
     "NETWORK_OFFLINE",
     "SERVICE_UNAVAILABLE",
@@ -125,6 +129,7 @@ pub const ALL_CODES: [&str; 24] = [
     "KEYCHAIN_UNAVAILABLE",
     "STORAGE_ERROR",
     "BROWSER_OPEN_FAILED",
+    "BROWSER_PAGE_MISSING",
     "UNEXPECTED_RESPONSE",
 ];
 
@@ -155,6 +160,7 @@ impl DarkbotError {
             Self::KeychainUnavailable(_) => "KEYCHAIN_UNAVAILABLE",
             Self::Storage(_) => "STORAGE_ERROR",
             Self::BrowserOpenFailed(_) => "BROWSER_OPEN_FAILED",
+            Self::BrowserPageMissing => "BROWSER_PAGE_MISSING",
             Self::Unexpected(_) => "UNEXPECTED_RESPONSE",
         }
     }
@@ -279,6 +285,7 @@ mod tests {
             DarkbotError::KeychainUnavailable(d()),
             DarkbotError::Storage(d()),
             DarkbotError::BrowserOpenFailed(d()),
+            DarkbotError::BrowserPageMissing,
             DarkbotError::Unexpected(d()),
         ];
         assert_eq!(samples.map(|e| e.code()), ALL_CODES);

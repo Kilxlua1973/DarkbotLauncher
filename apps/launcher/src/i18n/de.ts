@@ -522,6 +522,7 @@ export const de = {
   'darkbotError.KEYCHAIN_UNAVAILABLE': 'Deine Anmeldung kann gerade nicht sicher gespeichert oder gelesen werden. Bitte prüfe den Schlüsselbund deines Systems.',
   'darkbotError.STORAGE_ERROR': 'Die Angaben zur Anmeldung konnten nicht gelesen oder gespeichert werden. Ist genug Platz frei?',
   'darkbotError.BROWSER_OPEN_FAILED': 'Der Browser konnte nicht geöffnet werden.',
+  'darkbotError.BROWSER_PAGE_MISSING': 'Im Browser bestätigen geht gerade nicht: Die Seite dafür fehlt bei DarkBot. Nimm stattdessen den Code aus \\login.',
   'darkbotError.UNEXPECTED_RESPONSE': 'DarkBot hat unerwartet geantwortet. Bitte versuch es später noch einmal.',
   'darkbotError.UNKNOWN_ERROR': 'Etwas ist schiefgelaufen. Bitte versuch es noch einmal.',
 } as const;

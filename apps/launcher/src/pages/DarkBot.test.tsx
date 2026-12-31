@@ -163,6 +163,15 @@ describe('confirming in the browser', () => {
     expect(button('Browser öffnen')).toBeEnabled();
   });
 
+  it('without the page at DarkBot the code is one click away', async () => {
+    show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: fail('BROWSER_PAGE_MISSING', { retryable: false }) });
+    await click('Browser öffnen');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Im Browser bestätigen geht gerade nicht.*Nimm stattdessen den Code aus \\login\.$/);
+    expect(screen.queryByText('42')).toBeNull();
+    await click('Code aus \\login eingeben');
+    expect(screen.getByRole('textbox', { name: 'Dein Code' })).toHaveFocus();
+  });
+
   it('when DarkBot slows down it says for how long', async () => {
     show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: fail('RATE_LIMITED', { retryAfter: 90 }) });
     await click('Browser öffnen');
@@ -635,7 +644,7 @@ describe('what Rust can say', () => {
   it('every error code has a text in both languages', () => {
     const list = readRepoFile('crates/dbl-darkbot/src/error.rs').split('pub const ALL_CODES')[1]!.split('];')[0]!;
     const codes = [...list.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]!);
-    expect(codes).toHaveLength(24);
+    expect(codes).toHaveLength(25);
     for (const code of codes) {
       expect(de, code).toHaveProperty([`darkbotError.${code}`]);
       expect(en, code).toHaveProperty([`darkbotError.${code}`]);

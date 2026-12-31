@@ -1,7 +1,7 @@
 // Anmelden beim DarkBot-Konto: zwei Wege, der zweite Schritt und „Bist du das?“. Eingetippte Codes und
 // Passwörter stehen nur im Eingabefeld und sind weg, sobald der Schritt vorbei ist.
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type Ref } from 'react';
 import { useT } from '../i18n';
 import { darkbotState, type AccountState, type LoginStep } from '../lib/darkbot';
 import { useDarkbotLogin } from '../stores/darkbotLogin';
@@ -44,7 +44,7 @@ function BrowserWay() {
 const CODE_FAILURES = ['CONSENT_MISSING', 'CODE_FORMAT', 'CODE_WRONG'];
 
 /** Weg B. Der Code gilt nur einmal, darum kommt die Zustimmung vor dem Absenden. */
-function CodeWay() {
+function CodeWay({ field }: { field: Ref<HTMLInputElement> }) {
   const t = useT();
   const { busy, failure, startCode } = useDarkbotLogin();
   const [code, setCode] = useState('');
@@ -65,6 +65,7 @@ function CodeWay() {
         <label className="flex flex-col gap-1 text-sm text-text">
           {t('darkbot.code.label')}
           <input
+            ref={field}
             value={code}
             maxLength={40}
             placeholder="DARK-XXXX-XXXX"
@@ -225,6 +226,7 @@ export function DarkbotLogin({ state, leftBehind }: { state: AccountState; leftB
   const { attempt, busy, failure, cancelled, cancel } = useDarkbotLogin();
   const step = attempt?.step;
   const area = useRefocus(`${step?.kind} ${busy}`);
+  const codeField = useRef<HTMLInputElement>(null);
 
   if (step) {
     return (
@@ -254,10 +256,21 @@ export function DarkbotLogin({ state, leftBehind }: { state: AccountState; leftB
           {t('darkbot.cancelled')}
         </p>
       )}
-      {failure && !CODE_FAILURES.includes(failure.code) && <Failure problem={failure} />}
+      {failure && !CODE_FAILURES.includes(failure.code) && (
+        <Failure problem={failure}>
+          {() =>
+            // Weg A geht gerade nicht: gleich zu Weg B.
+            failure.code === 'BROWSER_PAGE_MISSING' && (
+              <button type="button" onClick={() => codeField.current?.focus()} className={SECONDARY}>
+                {t('darkbot.code.title')}
+              </button>
+            )
+          }
+        </Failure>
+      )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(20rem,100%),1fr))] items-start gap-6">
         <BrowserWay />
-        <CodeWay />
+        <CodeWay field={codeField} />
       </div>
       {busy === 'start' && (
         <div className="flex items-center gap-4">

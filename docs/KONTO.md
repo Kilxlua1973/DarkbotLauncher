@@ -10,6 +10,9 @@ DarkBot-App; ein eigenes Backend oder eine eigene Datenbank gibt es nicht. Zum S
 | **Im Browser bestätigen** | Der Launcher zeigt eine zweistellige Zahl und öffnet dark-bot.eu im eigenen Browser. Dort, mit dem DarkBot-Konto angemeldet, die Zahl eintippen. Gilt 2 Minuten. |
 | **Code vom Bot** | DarkBot privat `\login` schreiben (WhatsApp, Discord oder Telegram) und den Code `DARK-XXXX-XXXX` im Launcher eintippen. Gilt nur kurz und nur einmal. |
 
+- **Voraussetzung für den Weg im Browser:** Es muss die Seite geben, auf die der Link von DarkBot zeigt
+  (`https://dark-bot.eu/app/qr.html`). Der Launcher sieht erst nach, höchstens 5 Sekunden lang. Fehlt sie (404 oder 410),
+  bleibt der Browser zu, und der Launcher schickt zum Code vom Bot. Sobald es sie gibt, geht der Weg von allein.
 - Anmelden mit E-Mail und Passwort gibt es im Launcher bewusst nicht.
 - Beim Code fragt der Launcher **vorher** nach der Zustimmung (Datenschutz, Nutzungsbedingungen, Mindestalter
   12 Jahre, unter 16 mit Einverständnis der Eltern). DarkBot verlangt sie, wenn mit dem Code ein neues Konto entsteht,
@@ -39,6 +42,7 @@ und Passwörter werden nur weitergereicht, nie gespeichert.
 | Wann | Was |
 |---|---|
 | Beim Anmelden | Gerätename „DarkBot Launcher (Windows)“ (oder macOS, Linux), Version des Launchers, Gerätekennung, eingetippter Code oder Passwort, Zustimmung |
+| Vor dem Öffnen des Browsers | Ein Aufruf der Seite zum Bestätigen, ohne den Schlüssel hinter dem `#` im Link |
 | Angemeldet, beim Start | Eine Abfrage des eigenen Kontos (Name, Rolle) |
 | Angemeldet, solange die Seite „DarkBot“ offen und das Fenster zu sehen ist | Alle 30 Sekunden Konto, Status und Bots, alle 60 Sekunden die Meldungen, beim Öffnen und Zurückkommen die Geräte |
 | Auf Klick | „Gelesen“ markieren, ein Gerät abmelden |

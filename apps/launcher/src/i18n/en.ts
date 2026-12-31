@@ -524,6 +524,7 @@ export const en: Record<MessageKey, string> = {
   'darkbotError.KEYCHAIN_UNAVAILABLE': 'Your sign-in cannot be stored or read securely right now. Please check your system keychain.',
   'darkbotError.STORAGE_ERROR': 'The sign-in details could not be read or saved. Is there enough free space?',
   'darkbotError.BROWSER_OPEN_FAILED': 'The browser could not be opened.',
+  'darkbotError.BROWSER_PAGE_MISSING': 'Confirming in the browser does not work right now: DarkBot’s page for it is missing. Use the code from \\login instead.',
   'darkbotError.UNEXPECTED_RESPONSE': 'DarkBot answered unexpectedly. Please try again later.',
   'darkbotError.UNKNOWN_ERROR': 'Something went wrong. Please try again.',
 };

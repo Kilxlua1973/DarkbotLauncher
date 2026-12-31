@@ -11,6 +11,7 @@ use reqwest::{Client, Method, RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use url::Url;
 
 use crate::config::Endpoint;
 use crate::view::{tidy, Konto, Profile};
@@ -23,6 +24,8 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const LIMIT: Duration = Duration::from_secs(25);
 /// Abmelden wartet höchstens so lange auf den Server.
 const REVOKE_LIMIT: Duration = Duration::from_secs(10);
+/// So lange darf die Frage dauern, ob die Seite zum Bestätigen da ist.
+const PAGE_LIMIT: Duration = Duration::from_secs(5);
 /// Gilt, wenn der Server keine Uhrzeit mitschickt (seine Zugriffstoken leben 15 Minuten).
 const FALLBACK_LIFETIME: i64 = 10 * 60;
 
@@ -334,6 +337,7 @@ pub struct DarkbotClient {
     http: Client,
     endpoint: Endpoint,
     limit: Duration,
+    page_limit: Duration,
     retry_base: Duration,
     /// Nur Tests: fester Abstand beim Nachfragen statt des Werts vom Server.
     poll: Option<Duration>,
@@ -355,6 +359,7 @@ impl DarkbotClient {
     #[cfg(any(test, feature = "test-endpoints"))]
     pub fn for_tests(base: &str) -> DarkbotResult<Self> {
         let mut c = Self::build(Endpoint::with_base(base), Duration::from_millis(800))?;
+        c.page_limit = Duration::from_millis(600);
         c.retry_base = Duration::from_millis(1);
         c.poll = Some(Duration::from_millis(5));
         Ok(c)
@@ -362,7 +367,8 @@ impl DarkbotClient {
 
     fn build(endpoint: Endpoint, timeout: Duration) -> DarkbotResult<Self> {
         let http = http::client(timeout, endpoint.https())?;
-        Ok(Self { http, endpoint, limit: LIMIT, retry_base: Duration::from_millis(250), poll: None })
+        let retry_base = Duration::from_millis(250);
+        Ok(Self { http, endpoint, limit: LIMIT, page_limit: PAGE_LIMIT, retry_base, poll: None })
     }
 
     pub(crate) fn allowed_link(&self, link: &str) -> Option<String> {
@@ -385,6 +391,24 @@ impl DarkbotClient {
         }
     }
 
+    /// Sendet mit allen Wiederholungen, aber höchstens `limit` lang.
+    async fn send(
+        &self,
+        cancel: &CancelToken,
+        retry: Retry,
+        limit: Duration,
+        make: impl Fn() -> RequestBuilder,
+    ) -> DarkbotResult<Resp> {
+        let ctx = Ctx { http: &self.http, cancel, retry_base: self.retry_base };
+        // Eine 503 mit `fehler` ist eine bewusste Antwort (Wartung, Bot weg): Wiederholen hilft nicht.
+        let settled = |r: &Resp| r.status == StatusCode::SERVICE_UNAVAILABLE && r.body.contains("\"fehler\"");
+        let sent = http::exchange(&ctx, SERVICE, retry, make, settled);
+        match tokio::time::timeout(limit, sent).await {
+            Ok(r) => Ok(r?),
+            Err(_) => Err(DarkbotError::Offline("Zeitüberschreitung".into())),
+        }
+    }
+
     /// Ein Aufruf. Liefert den Inhalt und die Uhrzeit des Servers.
     async fn call<T: DeserializeOwned>(
         &self,
@@ -392,14 +416,7 @@ impl DarkbotClient {
         retry: Retry,
         make: impl Fn() -> RequestBuilder,
     ) -> CallResult<(T, Option<i64>)> {
-        let ctx = Ctx { http: &self.http, cancel, retry_base: self.retry_base };
-        // Eine 503 mit `fehler` ist eine bewusste Antwort (Wartung, Bot weg): Wiederholen hilft nicht.
-        let settled = |r: &Resp| r.status == StatusCode::SERVICE_UNAVAILABLE && r.body.contains("\"fehler\"");
-        let sent = http::exchange(&ctx, SERVICE, retry, make, settled);
-        let resp = match tokio::time::timeout(self.limit, sent).await {
-            Ok(r) => r.map_err(|e| CallError::Failed(e.into()))?,
-            Err(_) => return Err(CallError::Failed(DarkbotError::Offline("Zeitüberschreitung".into()))),
-        };
+        let resp = self.send(cancel, retry, self.limit, make).await.map_err(CallError::Failed)?;
         if !resp.status.is_success() {
             return Err(CallError::Refused(Refusal::read(&resp)));
         }
@@ -438,6 +455,19 @@ impl DarkbotClient {
             valid_secs: bounded(r.gueltig_sekunden, 120, 10, 3600).into(),
             poll: self.poll_every(r.abfrage_ms),
         })
+    }
+
+    /// Gibt es die Seite hinter dem erlaubten Link? Was dort hinter `#` steht, ist der Schlüssel dieser
+    /// Anmeldung und geht nur in den Browser. Auch einer Weiterleitung folgt erst der Browser.
+    pub(crate) async fn check_page(&self, cancel: &CancelToken, link: &str) -> DarkbotResult<()> {
+        let mut page = Url::parse(link).map_err(|_| DarkbotError::Unexpected("link".into()))?;
+        page.set_fragment(None);
+        let resp = self.send(cancel, Retry::Safe, self.page_limit, || self.http.get(page.clone())).await?;
+        match resp.status {
+            StatusCode::NOT_FOUND | StatusCode::GONE => Err(DarkbotError::BrowserPageMissing),
+            status if status.is_server_error() => Err(DarkbotError::Unavailable(status.as_u16())),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) async fn qr_status(&self, ticket: &Secret) -> CallResult<Answer> {
