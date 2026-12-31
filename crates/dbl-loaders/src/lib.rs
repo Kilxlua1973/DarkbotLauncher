@@ -5,31 +5,62 @@
 //! The profile is saved as `versions/<id>/<id>.json`; the download module then installs the
 //! base version and the libraries (see `Installer::install_profile`). Every library needs a
 //! SHA1: missing ones are taken from the repository's `.sha1` file before saving.
+//!
+//! Forge and NeoForge publish an installer instead (see [`LoaderClient::prepare`] and
+//! [`LoaderClient::run_installer`]); what comes out is a version file of the same kind.
+//!
 //! Only the loaders' official servers are used (HTTPS, no redirects).
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod install;
+mod lists;
+mod recipe;
+mod steps;
+
 use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use dbl_core::paths::DataDirs;
 use dbl_download::plan::{is_allowed_url, safe_id, safe_relative};
 use dbl_download::version::{maven_path, LoaderProfile};
-use dbl_download::Cancel;
+use dbl_download::{Cancel, DownloadError};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+pub use install::LoaderInstaller;
+use lists::{parse_forge, parse_neoforge, ForgeList, Kept, NeoForgeList};
+use recipe::Servers;
+
 const FABRIC_META: &str = "https://meta.fabricmc.net";
 const QUILT_META: &str = "https://meta.quiltmc.org";
+const FORGE_FILES: &str = "https://files.minecraftforge.net";
+const FORGE_MAVEN: &str = "https://maven.minecraftforge.net";
+const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net";
+const MOJANG_MAVEN: &str = "https://libraries.minecraft.net";
 const MAX_ANSWER: usize = 4 * 1024 * 1024;
 
+/// `fabric`, `quilt`, `forge`, `neo-forge`, as in the instance files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "kebab-case")]
 pub enum LoaderKind {
     Fabric,
     Quilt,
+    Forge,
+    NeoForge,
+}
+
+impl LoaderKind {
+    /// Forge and NeoForge come as an installer that has to run
+    /// ([`LoaderClient::run_installer`]), the others only as a version file
+    /// ([`LoaderClient::install_profile`]).
+    pub fn has_installer(self) -> bool {
+        matches!(self, Self::Forge | Self::NeoForge)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,6 +70,9 @@ pub struct LoaderVersion {
     /// No pre-release part (`-beta.1`, `-pre`). Fabric's own `stable` flag marks only its
     /// newest release, so it is not used.
     pub stable: bool,
+    /// The one Forge itself recommends for this Minecraft version (not for every one there is).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
 }
 
 /// Pre-release part of a version (`0.20.0-beta.9` → `beta.9`), build part (`+build.214`) ignored.
@@ -95,8 +129,30 @@ pub enum LoaderError {
     NotAvailable { minecraft: String },
     #[error("Datei-Fehler: {0}")]
     Io(String),
+    /// A step of an installer failed, or its result is not the right one.
+    #[error("Der Modloader ließ sich nicht einrichten ({step}: {detail}).")]
+    Install { step: String, detail: String },
     #[error("Abgebrochen.")]
     Cancelled,
+}
+
+impl From<std::io::Error> for LoaderError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e.to_string())
+    }
+}
+
+impl From<DownloadError> for LoaderError {
+    fn from(e: DownloadError) -> Self {
+        match e.root() {
+            DownloadError::Network { host, detail } => Self::Network { host: host.clone(), detail: detail.clone() },
+            DownloadError::Http { host, status } => Self::Http { host: host.clone(), status: *status },
+            DownloadError::Cancelled => Self::Cancelled,
+            DownloadError::Io { .. } => Self::Io(e.to_string()),
+            DownloadError::Unsafe(what) => Self::Unsafe(what.clone()),
+            _ => Self::Parse(e.to_string()),
+        }
+    }
 }
 
 impl LoaderError {
@@ -108,6 +164,7 @@ impl LoaderError {
             Self::Io(_) => "LAUNCH_IO",
             Self::Unsafe(_) => "LOADER_UNSAFE",
             Self::NotAvailable { .. } => "LOADER_NOT_AVAILABLE",
+            Self::Install { .. } => "LOADER_INSTALL_FAILED",
             Self::Cancelled => "cancelled",
         }
     }
@@ -137,44 +194,74 @@ fn minecraft_ok(v: &str) -> bool {
 fn not_found(kind: LoaderKind, status: u16) -> bool {
     match kind {
         LoaderKind::Fabric => status == 400,
-        LoaderKind::Quilt => status == 404,
+        _ => status == 404,
     }
 }
 
-/// `fabric-loader-0.20.1-1.21.4` / `quilt-loader-0.20.0-beta.9-1.21.4` (the names the
-/// loaders' profiles use themselves).
+/// `fabric-loader-0.20.1-1.21.4`, `quilt-loader-0.20.0-beta.9-1.21.4`, `1.20.1-forge-47.4.32`,
+/// `neoforge-21.1.269` (the names the loaders use themselves).
 pub fn profile_id(kind: LoaderKind, minecraft: &str, loader: &str) -> String {
     match kind {
         LoaderKind::Fabric => format!("fabric-loader-{loader}-{minecraft}"),
         LoaderKind::Quilt => format!("quilt-loader-{loader}-{minecraft}"),
+        LoaderKind::Forge => format!("{minecraft}-forge-{loader}"),
+        // The Minecraft version is part of the number.
+        LoaderKind::NeoForge => format!("neoforge-{loader}"),
     }
 }
 
 pub struct LoaderClient {
+    /// Small answers.
     http: Client,
+    /// Whole files: they may take their time as long as something comes.
+    files: Client,
     fabric: String,
     quilt: String,
-    official: bool,
+    forge_files: String,
+    neoforge: String,
+    servers: Servers,
+    forge_builds: Kept<ForgeList>,
+    neoforge_versions: Kept<NeoForgeList>,
 }
 
 impl LoaderClient {
     pub fn new() -> LoaderResult<Self> {
-        let http = Client::builder()
-            .user_agent(dbl_core::brand::user_agent())
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
-            .build()
-            .map_err(|e| LoaderError::Network { host: "HTTP-Client".into(), detail: e.to_string() })?;
-        Ok(Self { http, fabric: FABRIC_META.into(), quilt: QUILT_META.into(), official: true })
+        let client = || {
+            Client::builder()
+                .user_agent(dbl_core::brand::user_agent())
+                .https_only(true)
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(10))
+        };
+        let failed = |e: reqwest::Error| LoaderError::Network { host: "HTTP-Client".into(), detail: e.to_string() };
+        Ok(Self {
+            http: client().timeout(Duration::from_secs(60)).build().map_err(failed)?,
+            files: client().read_timeout(Duration::from_secs(30)).build().map_err(failed)?,
+            fabric: FABRIC_META.into(),
+            quilt: QUILT_META.into(),
+            forge_files: FORGE_FILES.into(),
+            neoforge: NEOFORGE_MAVEN.into(),
+            servers: Servers { forge: FORGE_MAVEN.into(), mojang: MOJANG_MAVEN.into(), official: true },
+            forge_builds: Kept::default(),
+            neoforge_versions: Kept::default(),
+        })
     }
 
     /// Local mock server (tests only, feature `test-util`).
     #[cfg(any(test, feature = "test-util"))]
     pub fn for_tests(base: &str) -> Self {
         let b = base.trim_end_matches('/');
-        Self { http: Client::new(), fabric: format!("{b}/fabric"), quilt: format!("{b}/quilt"), official: false }
+        Self {
+            http: Client::new(),
+            files: Client::new(),
+            fabric: format!("{b}/fabric"),
+            quilt: format!("{b}/quilt"),
+            forge_files: format!("{b}/forge-files"),
+            neoforge: format!("{b}/neoforge"),
+            servers: Servers { forge: format!("{b}/forge"), mojang: format!("{b}/mojang"), official: false },
+            forge_builds: Kept::default(),
+            neoforge_versions: Kept::default(),
+        }
     }
 
     async fn get(&self, url: &str, cancel: &Cancel) -> LoaderResult<String> {
@@ -205,6 +292,7 @@ impl LoaderClient {
         let (base, api) = match kind {
             LoaderKind::Fabric => (&self.fabric, "v2"),
             LoaderKind::Quilt => (&self.quilt, "v3"),
+            _ => return Err(LoaderError::Parse("hat nur einen Installer".into())),
         };
         let mut url = url::Url::parse(base).map_err(|e| LoaderError::Parse(e.to_string()))?;
         url.path_segments_mut()
@@ -213,6 +301,30 @@ impl LoaderClient {
             .extend([api, "versions", "loader"])
             .extend(parts);
         Ok(url.into())
+    }
+
+    /// The Forge builds for all Minecraft versions.
+    async fn forge_list(&self, cancel: &Cancel) -> LoaderResult<Arc<ForgeList>> {
+        let folder = format!("{}/net/minecraftforge/forge", self.forge_files);
+        let (list, promotions) = (format!("{folder}/maven-metadata.json"), format!("{folder}/promotions_slim.json"));
+        let load = async {
+            let (list, promotions) = tokio::join!(self.get(&list, cancel), self.get(&promotions, cancel));
+            parse_forge(&list?, promotions.ok().as_deref())
+        };
+        tokio::select! {
+            () = cancel.cancelled() => Err(LoaderError::Cancelled),
+            r = self.forge_builds.get(load) => r,
+        }
+    }
+
+    /// The NeoForge versions for all Minecraft versions.
+    async fn neoforge_list(&self, cancel: &Cancel) -> LoaderResult<Arc<NeoForgeList>> {
+        let url = format!("{}/api/maven/versions/releases/net/neoforged/neoforge", self.neoforge);
+        let load = async { parse_neoforge(&self.get(&url, cancel).await?) };
+        tokio::select! {
+            () = cancel.cancelled() => Err(LoaderError::Cancelled),
+            r = self.neoforge_versions.get(load) => r,
+        }
     }
 
     /// Loader versions for a Minecraft version, newest first (sorted here).
@@ -224,6 +336,16 @@ impl LoaderClient {
     ) -> LoaderResult<Vec<LoaderVersion>> {
         if !minecraft_ok(minecraft) {
             return Err(LoaderError::Unsafe(format!("Version: {minecraft}")));
+        }
+        match kind {
+            LoaderKind::Fabric | LoaderKind::Quilt => {}
+            LoaderKind::Forge => {
+                let list = self.forge_list(cancel).await?;
+                return Ok(list.get(minecraft).into_iter().flatten().map(|b| b.shown.clone()).collect());
+            }
+            LoaderKind::NeoForge => {
+                return Ok(self.neoforge_list(cancel).await?.get(minecraft).cloned().unwrap_or_default());
+            }
         }
         let url = self.endpoint(kind, &[minecraft])?;
         let text = match self.get(&url, cancel).await {
@@ -241,14 +363,15 @@ impl LoaderClient {
                 continue;
             }
             let stable = split_version(version).1.is_none();
-            out.push(LoaderVersion { version: version.to_string(), stable });
+            out.push(LoaderVersion { version: version.to_string(), stable, recommended: false });
         }
         out.sort_by(|a, b| compare_versions(&b.version, &a.version));
         Ok(out)
     }
 
-    /// Saves the profile for `minecraft` + `loader` (with a SHA1 for every library) and returns
-    /// its version id. Already saved: nothing is loaded (works without internet).
+    /// Fabric and Quilt: saves the profile for `minecraft` + `loader` (with a SHA1 for every
+    /// library) and returns its version id. Already saved: nothing is loaded (works without
+    /// internet).
     pub async fn install_profile(
         &self,
         dirs: &DataDirs,
@@ -329,7 +452,7 @@ impl LoaderClient {
                 .filter(|r| safe_relative(r).is_ok())
                 .ok_or_else(|| LoaderError::Unsafe(format!("Bibliothek: {name}")))?;
             let file = format!("{base}/{rel}");
-            if self.official && !is_allowed_url(&file) {
+            if self.servers.official && !is_allowed_url(&file) {
                 return Err(LoaderError::Unsafe(format!("Bibliothek nicht von einem offiziellen Server: {name}")));
             }
             if !lib.get("sha1").and_then(Value::as_str).is_some_and(is_sha1) {
@@ -344,11 +467,18 @@ fn is_sha1(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Where a file is written before it gets its name.
+fn part_of(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    path.with_file_name(name)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let tmp = part_of(path);
     let mut f = std::fs::File::create(&tmp)?;
     f.write_all(bytes)?;
     f.sync_all()?;
@@ -364,6 +494,8 @@ mod tests {
     fn ids_and_plain_versions() {
         assert_eq!(profile_id(LoaderKind::Fabric, "1.21.4", "0.20.1"), "fabric-loader-0.20.1-1.21.4");
         assert_eq!(profile_id(LoaderKind::Quilt, "1.21.4", "0.20.0-beta.9"), "quilt-loader-0.20.0-beta.9-1.21.4");
+        assert_eq!(profile_id(LoaderKind::Forge, "1.20.1", "47.4.32"), "1.20.1-forge-47.4.32");
+        assert_eq!(profile_id(LoaderKind::NeoForge, "1.21.1", "21.1.269"), "neoforge-21.1.269");
         assert!(plain("0.17.5+mixin.0.8.7") && plain("1.21.5-pre1"));
         assert!(!plain("../x") && !plain("a/b") && !plain("") && !plain("1.21?x=1"));
         assert!(minecraft_ok("1.14 Pre-Release 5") && minecraft_ok("26.4.1") && minecraft_ok("25w14a"));

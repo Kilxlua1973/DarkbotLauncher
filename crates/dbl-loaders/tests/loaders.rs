@@ -43,7 +43,7 @@ async fn version_lists_newest_first_with_stable_flag() {
     serve(&s, "/quilt/v3/versions/loader/1.21.4", quilt.to_string(), 1).await;
     let c = LoaderClient::for_tests(&s.uri());
     let cancel = Cancel::default();
-    let v = |version: &str, stable| LoaderVersion { version: version.into(), stable };
+    let v = |version: &str, stable| LoaderVersion { version: version.into(), stable, recommended: false };
     assert_eq!(
         c.versions(LoaderKind::Fabric, "1.21.4", &cancel).await.unwrap(),
         [v("0.18.0-beta.1", false), v("0.17.2", true), v("0.17.1", true)]

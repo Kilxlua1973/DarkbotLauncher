@@ -952,16 +952,22 @@ dependencies = [
 name = "dbl-loaders"
 version = "0.1.3"
 dependencies = [
+ "dbl-auth",
  "dbl-core",
  "dbl-download",
+ "dbl-java",
+ "dbl-launch",
  "dbl-loaders",
+ "fs4",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.24",
  "tokio",
  "url",
  "wiremock",
+ "zip",
 ]
 
 [[package]]
