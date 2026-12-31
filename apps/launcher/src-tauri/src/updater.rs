@@ -204,19 +204,35 @@ fn notes_path(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.try_state::<GameState>().map(|g| g.data_root().join(NOTES_FILE))
 }
 
-/// Installs a downloaded update. Windows starts the installer and the launcher ends; on
-/// macOS/Linux the new version is in place and the launcher restarts (only when asked).
-fn install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
-    let err = |code: &'static str, m: String| CommandError { code, message: m };
+fn error(code: &'static str, message: impl Into<String>) -> CommandError {
+    CommandError { code, message: message.into() }
+}
+
+fn has_ready(app: &AppHandle) -> bool {
+    app.try_state::<UpdateState>().is_some_and(|s| s.ready.lock().is_ok_and(|r| r.is_some()))
+}
+
+/// Why no update can be installed right now.
+fn check_install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
     if game_running(app) {
-        return Err(err("UPDATE_GAME_RUNNING", "Erst das Spiel beenden.".into()));
+        return Err(error("UPDATE_GAME_RUNNING", "Erst das Spiel beenden."));
     }
     if restart && crate::import::is_running(app) {
         return Err(crate::import::busy_error());
     }
-    let state = app.try_state::<UpdateState>().ok_or_else(|| err("UPDATE_FAILED", "kein Updater".into()))?;
+    if !has_ready(app) {
+        return Err(error("UPDATE_FAILED", "Kein Update bereit."));
+    }
+    Ok(())
+}
+
+/// Installs a downloaded update. Windows starts the installer and the launcher ends; on
+/// macOS/Linux the new version is in place and the launcher restarts (only when asked).
+fn install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
+    check_install(app, restart)?;
+    let state = app.try_state::<UpdateState>().ok_or_else(|| error("UPDATE_FAILED", "kein Updater"))?;
     let taken = state.ready.lock().ok().and_then(|mut r| r.take());
-    let Some((update, bytes)) = taken else { return Err(err("UPDATE_FAILED", "Kein Update bereit.".into())) };
+    let Some((update, bytes)) = taken else { return Err(error("UPDATE_FAILED", "Kein Update bereit.")) };
     // Windows: the installer starts the launcher again only after "Restart now", never
     // after a normal close.
     let update = update.restart_after_install(restart);
@@ -242,7 +258,13 @@ fn install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
             let _ = std::fs::remove_file(p);
         }
         log::warn!("Update-Installation: {e}");
-        return Err(err("UPDATE_FAILED", e.to_string()));
+        if restart && cfg!(windows) {
+            // Just before the installer should have started, window and tray icon went away, and
+            // DarkBot was signed out if that was only in memory.
+            crate::shell::come_back(app);
+            let _ = app.emit("darkbot-changed", ());
+        }
+        return Err(error("UPDATE_FAILED", e.to_string()));
     }
     if restart {
         app.restart();
@@ -253,8 +275,7 @@ fn install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
 /// When the launcher closes and an update is ready (no game running): install it now.
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
     if let RunEvent::Exit = event {
-        let ready = app.try_state::<UpdateState>().is_some_and(|s| s.ready.lock().is_ok_and(|r| r.is_some()));
-        if ready && !game_running(app) {
+        if has_ready(app) {
             let _ = install(app, false);
         }
     }
@@ -284,6 +305,11 @@ pub async fn update_check(app: AppHandle) -> Result<(), CommandError> {
 /// "Restart now".
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), CommandError> {
+    check_install(&app, true)?;
+    if cfg!(windows) {
+        // The launcher ends right after starting the installer, without `RunEvent::Exit`.
+        crate::darkbot::shut_down(&app).await;
+    }
     install(&app, true)
 }
 

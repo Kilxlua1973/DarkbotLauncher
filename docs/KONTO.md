@@ -76,7 +76,7 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
   allein sieht der Launcher nicht nach, denn dabei kann ein Dialog zum Entsperren aufgehen.
 - Bleibt der Schlüsselbund weg, geht „Hier trotzdem abmelden“. Das Token bleibt dann darin liegen, und das Gerät kann bei
   DarkBot in der Liste stehen bleiben. Das sagt der Launcher vorher.
-- Beim Schließen meldet der Launcher bei DarkBot ab, was nur im Arbeitsspeicher liegt: ein Konto ohne Schlüsselbund und
+- Beim Schließen, auch für ein Update, meldet der Launcher bei DarkBot ab, was nur im Arbeitsspeicher liegt: ein Konto ohne Schlüsselbund und
   eine Anmeldung ohne Ja. Darauf wartet er höchstens 3 Sekunden. Bestätigt DarkBot das Ende des Kontos nicht, sagt der
   nächste Start, dass es dort noch in der Geräteliste stehen kann. Was im Schlüsselbund liegt, bleibt angemeldet.
 - Rollen vergibt nur der Server: `nutzer` → user, `team` → moderator, `owner` → owner. Sie steuern hier nur die Anzeige.

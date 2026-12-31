@@ -182,7 +182,10 @@ pub async fn darkbot_logout(
     state: State<'_, DarkbotState>,
     anyway: bool,
 ) -> Result<LoggedOut, Problem> {
-    Ok(state.service(&app).await?.logout(anyway).await?)
+    let done = state.service(&app).await?.logout(anyway).await;
+    // Dabei kann der Schlüsselbund zurückgekommen sein, in dem auch die Minecraft-Konten liegen.
+    emit_accounts_changed(&app);
+    Ok(done?)
 }
 
 /// „Erneut versuchen“, wenn der Schlüsselbund fehlt: noch einmal nachsehen.
@@ -248,14 +251,17 @@ pub fn refresh_in_background(app: AppHandle) {
     });
 }
 
-/// Beim Beenden: Was dann weg ist, auch bei DarkBot abmelden, aber niemanden lange warten lassen.
+/// Vor dem Ende: Was dann weg ist, auch bei DarkBot abmelden, aber niemanden lange warten lassen.
+pub async fn shut_down(app: &AppHandle) {
+    let service = app.try_state::<DarkbotState>().and_then(|state| state.service.get().cloned());
+    if let Some(service) = service {
+        let _ = tokio::time::timeout(Duration::from_secs(3), service.shut_down()).await;
+    }
+}
+
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
-    let RunEvent::Exit = event else { return };
-    let Some(state) = app.try_state::<DarkbotState>() else { return };
-    if let Some(service) = state.service.get() {
-        tauri::async_runtime::block_on(async {
-            let _ = tokio::time::timeout(Duration::from_secs(3), service.shut_down()).await;
-        });
+    if let RunEvent::Exit = event {
+        tauri::async_runtime::block_on(shut_down(app));
     }
 }
 
@@ -285,8 +291,17 @@ mod tests {
 
     #[test]
     fn closing_the_launcher_ends_what_is_only_in_memory() {
-        let end = body(include_str!("darkbot.rs"), "pub fn on_run_event(");
+        let end = body(include_str!("darkbot.rs"), "pub async fn shut_down(");
         assert!(end.contains("timeout(Duration::from_secs(3), service.shut_down())"));
+        assert!(body(include_str!("darkbot.rs"), "pub fn on_run_event(").contains("block_on(shut_down(app))"));
         assert!(include_str!("lib.rs").contains("darkbot::on_run_event(handle, &event)"));
+    }
+
+    /// Unter Windows beendet das Update den Launcher sofort, `RunEvent::Exit` kommt dann nicht.
+    #[test]
+    fn an_update_on_windows_ends_it_too() {
+        let install = body(include_str!("updater.rs"), "pub async fn update_install(");
+        let (before, _) = install.split_once("    install(&app, true)").unwrap();
+        assert!(before.contains("cfg!(windows)") && before.contains("darkbot::shut_down(&app).await"));
     }
 }

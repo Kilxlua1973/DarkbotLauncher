@@ -70,6 +70,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(shell::on_window_event)
+        .on_menu_event(|app, event| shell::handle_menu(app, event.id().as_ref()))
         .setup(|app| {
             let dirs = data_dirs(app)?;
             // Launcher log: logs/launcher.log, at most 2 MB, the last 5 kept. Only events and error

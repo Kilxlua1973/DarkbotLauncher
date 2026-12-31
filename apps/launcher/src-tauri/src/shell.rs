@@ -66,14 +66,14 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     Ok(menu)
 }
 
-/// The tray icon with its menu. Clicking the icon opens the window.
+/// The tray icon with its menu. Clicking the icon opens the window. Menu clicks go to
+/// [`handle_menu`], registered once in `lib.rs`: the tray builder would add it again each time.
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = build_menu(app)?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip(dbl_core::brand::APP_NAME)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_main(tray.app_handle());
@@ -93,7 +93,7 @@ pub fn refresh_tray(app: &AppHandle) {
     }
 }
 
-fn handle_menu(app: &AppHandle, id: &str) {
+pub fn handle_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
         // The game keeps running (it is its own process).
@@ -114,6 +114,16 @@ pub fn show_main(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+/// Tauri has cleaned up for the end of the program (`cleanup_before_exit`), but it goes on.
+pub fn come_back(app: &AppHandle) {
+    if !has_tray(app) {
+        if let Err(e) = setup_tray(app) {
+            log::warn!("Tray: {e}");
+        }
+    }
+    show_main(app);
 }
 
 /// Starts an instance from the tray or the command line. If that fails, the window opens and
