@@ -307,8 +307,10 @@ async function main([folder, out]) {
 
   const data = join(homedir(), '.darkbot-launcher');
   spawnSync(join(home, 'uninstall.exe'), ['/S'], { timeout: 120_000 });
-  await until(() => !existsSync(exe), 60);
-  check('Entfernen: Programm, Verknüpfungen und Eintrag weg', !existsSync(exe) && !links.some(existsSync) && entry().status !== 0);
+  // Der Entferner arbeitet aus einer Kopie weiter, wenn dieser Aufruf schon zurück ist: erst das Programm, dann der Rest.
+  const left = () => [...[exe, ...links].filter(existsSync), ...(entry().status === 0 ? ['Eintrag unter „Apps“'] : [])].join(', ');
+  await until(() => !left(), 60);
+  check('Entfernen: Programm, Verknüpfungen und Eintrag weg', !left(), left());
   check('Entfernen: Instanzen und Welten bleiben', existsSync(join(data, 'instances')));
 
   if (msi) {
