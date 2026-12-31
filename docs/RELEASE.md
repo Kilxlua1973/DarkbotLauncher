@@ -42,6 +42,16 @@ git merge --ff-only auftrag/NAME
 git push
 ```
 
+Bricht `git merge` mit „refusing to merge unrelated histories“ ab, ist `main` auf diesem Rechner nicht der Stand von
+GitHub. Dann `main` einmal von dort holen und die drei Befehle wiederholen. **Nie** `--allow-unrelated-histories` benutzen,
+auch wenn es im Netz geraten wird: Damit wäre auch der alte Verlauf für immer öffentlich.
+
+```bash
+git fetch origin
+git branch -m main alt-main
+git switch -c main origin/main
+```
+
 Danach läuft unter **Actions** automatisch „CI“: alle Tests unter Linux, dazu ein Probebau für Windows und macOS. Grün
 heißt, dass man darauf aufbauen kann. Scheitert ein Test nur unter Windows oder macOS, bleibt es trotzdem grün: Das steht
 als Warnung („Annotations“) auf der Übersichtsseite des Laufs. Dort nachsehen, vor jeder neuen Version auf jeden Fall.
@@ -121,7 +131,9 @@ macOS: Ohne Apple-Entwicklerkonto (99 $/Jahr) blockt der Mac die App beim ersten
 Version und CHANGELOG sind schon eingetragen, `bump` ist dafür nicht nötig.
 
 1. Update-Schlüssel anlegen (Abschnitt 3 oben). Ohne ihn kann sich genau diese Version nie selbst aktualisieren.
-2. Unter **Actions** muss „CI“ grün sein. Dann den Tag setzen und hochladen. `origin/main` ist genau der Stand, den GitHub
+2. Den fertigen Stand hochladen (Abschnitt 2 oben). `git log -1 origin/main` muss danach seinen neuesten Commit zeigen,
+   sonst baut GitHub einen alten Stand.
+3. Unter **Actions** muss „CI“ grün sein. Dann den Tag setzen und hochladen. `origin/main` ist genau der Stand, den GitHub
    geprüft hat, egal welcher Zweig gerade offen ist:
    ```bash
    cd ~/DarkbotLauncher
@@ -129,7 +141,7 @@ Version und CHANGELOG sind schon eingetragen, `bump` ist dafür nicht nötig.
    git tag v0.1.0 origin/main
    git push origin v0.1.0
    ```
-3. Weiter bei „Jede neue Version“ ab Schritt 3. Windows warnt beim Testen: **Weitere Informationen → Trotzdem ausführen**.
+4. Weiter bei „Jede neue Version“ ab Schritt 3. Windows warnt beim Testen: **Weitere Informationen → Trotzdem ausführen**.
 
 Mojang hat die App freigegeben (Bescheid vom 31.12.2026). Auf **Publish** erst klicken, wenn
 
@@ -182,6 +194,9 @@ veröffentlichte Version ein, mit Größe und Prüfsumme (`WEBSEITE` = Ordner de
 cd ~/DarkbotLauncher
 node scripts/website.mjs WEBSEITE/db/launcher.json
 ```
+
+Beim allerersten Mal muss die Seite vorher einmal umgestellt werden: Bis dahin zeigt sie nur Downloads von dark-bot.eu
+an, mit GitHub-Adressen bliebe der Bereich leer. Der Befehl merkt das und bricht dann ab.
 
 Die Installer selbst bleiben bei GitHub. Wer einen herunterlädt, zeigt GitHub dabei seine IP-Adresse. Das gehört in die
 Datenschutzerklärung der Webseite.

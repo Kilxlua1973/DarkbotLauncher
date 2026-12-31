@@ -2,7 +2,8 @@
 //   node scripts/website.mjs WEBSEITE/db/launcher.json
 // Schreibt die Datei, aus der die Seite ihre Download-Knöpfe baut: die neueste veröffentlichte Version mit
 // Adresse, Größe und SHA-256 jeder Datei, alles von GitHub. Antwortet GitHub nicht, bleibt die alte Datei stehen.
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const LATEST = 'https://api.github.com/repos/Kilxlua1973/DarkbotLauncher/releases/latest';
@@ -38,10 +39,19 @@ export function control(release) {
   };
 }
 
+/** Shows the page downloads from GitHub? Its script lies next to the file and drops every other address. */
+export function pageAllowsGitHub(target) {
+  const script = join(dirname(target), 'launcher.js');
+  return !existsSync(script) || /github\\?\.com/.test(readFileSync(script, 'utf8'));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const target = process.argv[2];
     if (!target) throw new Error('Aufruf: node scripts/website.mjs WEBSEITE/db/launcher.json');
+    if (!pageAllowsGitHub(target)) {
+      throw new Error('Die Seite zeigt noch keine Downloads von GitHub und bliebe leer. Erst einmalig umstellen (docs/RELEASE.md, „Download auf deiner Webseite“).');
+    }
     const res = await fetch(LATEST, { headers: { Accept: 'application/vnd.github+json' } });
     if (res.status === 404) throw new Error('Es gibt noch keine veröffentlichte Version. Erst auf „Publish release“ klicken.');
     if (!res.ok) throw new Error(`GitHub antwortet mit ${res.status}. Später noch einmal versuchen.`);

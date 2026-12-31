@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { control } from './website.mjs';
+import { control, pageAllowsGitHub } from './website.mjs';
 
 const asset = (name, n) => ({
   name,
@@ -50,4 +53,19 @@ test('a file without a checksum is left out and named', () => {
 
 test('a release without installers never reaches the page', () => {
   assert.throws(() => control(release([all[0]])), /v0\.1\.0 hat keine Installer/);
+});
+
+test('a page that would show an empty download is noticed before', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dbl-website-'));
+  const target = join(dir, 'launcher.json');
+  const page = (allowed) => writeFileSync(join(dir, 'launcher.js'), `const ok = f => /^https:\\/\\/${allowed}\\//.test(f.url);`);
+  try {
+    assert.equal(pageAllowsGitHub(target), true, 'no page there: nothing to say');
+    page('([a-z0-9-]+\\.)?dark-bot\\.eu');
+    assert.equal(pageAllowsGitHub(target), false);
+    page('github\\.com\\/Kilxlua1973');
+    assert.equal(pageAllowsGitHub(target), true);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
