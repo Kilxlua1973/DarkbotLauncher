@@ -19,7 +19,7 @@
         "minWidth": 960,
         "minHeight": 600,
         "center": true,
-        "preventOverflow": { "width": 0, "height": 60 },
+        "preventOverflow": { "width": 0, "height": 80 },
         "backgroundColor": "#130F20",
         "visible": true
       }
