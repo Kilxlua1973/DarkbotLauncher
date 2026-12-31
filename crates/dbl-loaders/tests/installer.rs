@@ -326,6 +326,27 @@ async fn repair_brings_back_what_a_step_made() {
     w.end();
 }
 
+/// Forge 49.0.2 looks for `libraries/` in the folder of the game if nobody says where it is.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_start_names_the_library_folder_once() {
+    let folder = "-DlibraryDirectory=${library_directory}";
+    for (theirs, saved_as) in [
+        (json!({ "jvm": [folder, "-Da=b"] }), json!({ "jvm": [folder, "-Da=b"] })),
+        (json!({ "jvm": ["-Da=b"] }), json!({ "jvm": ["-Da=b", folder] })),
+        // Before Minecraft 1.16.5 there are none.
+        (json!({ "game": ["--x"] }), json!({ "game": ["--x"] })),
+    ] {
+        let w = World::new("folder", NEO.1).await;
+        let mut modern = Modern::new(&w).await;
+        modern.version["arguments"] = theirs;
+        w.installer(NEO_JAR, &modern.jar()).await;
+        w.install(NEO.0, NEO.1, NEO.2).await.unwrap().unwrap();
+        assert_eq!(saved(&w, "neoforge-21.1.5")["arguments"], saved_as);
+        w.end();
+    }
+}
+
 /// Forge 1.14.3 has a step that reads a library of Minecraft and writes its result next to it.
 #[cfg(unix)]
 #[tokio::test]

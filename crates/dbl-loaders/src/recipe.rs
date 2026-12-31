@@ -280,8 +280,20 @@ fn read_new(
             Some(_) => return Err(LoaderError::Parse(format!("widersprüchliche Angaben zu {}", lib.name))),
         }
     }
+    name_library_folder(&mut version);
     let data = p.data.into_iter().map(|(k, v)| (k, v.client)).collect();
     Ok(Recipe { version, libs, steps, data })
+}
+
+/// Forge from Minecraft 1.20.3 on no longer says where the libraries are. Its first versions then
+/// look for them in the folder of the game, where only the official launcher has them.
+fn name_library_folder(version: &mut Map<String, Value>) {
+    let jvm = version.get_mut("arguments").and_then(|a| a.get_mut("jvm")).and_then(Value::as_array_mut);
+    if let Some(jvm) = jvm {
+        if !jvm.iter().filter_map(Value::as_str).any(|a| a.starts_with("-DlibraryDirectory=")) {
+            jvm.push("-DlibraryDirectory=${library_directory}".into());
+        }
+    }
 }
 
 #[derive(Deserialize)]
