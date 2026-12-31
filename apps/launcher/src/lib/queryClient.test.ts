@@ -2,7 +2,7 @@ import { focusManager, MutationObserver, onlineManager, QueryObserver } from '@t
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createQueryClient, watchWindow } from './queryClient';
+import { createQueryClient, reread, watchWindow } from './queryClient';
 
 afterEach(() => onlineManager.setOnline(true));
 
@@ -11,6 +11,40 @@ it('asks the Rust side without a network, too', async () => {
   const client = createQueryClient();
   await expect(client.fetchQuery({ queryKey: ['instances'], queryFn: async () => 'da' })).resolves.toBe('da');
   await expect(new MutationObserver(client, { mutationFn: async () => 'angelegt' }).mutate()).resolves.toBe('angelegt');
+});
+
+describe('reading again after an event', () => {
+  function watch() {
+    const client = createQueryClient();
+    const answers: ((value: string) => void)[] = [];
+    const seen = new QueryObserver(client, { queryKey: ['stand'], queryFn: () => new Promise<string>((done) => answers.push(done)), staleTime: Infinity });
+    const stop = seen.subscribe(() => undefined);
+    return { client, answers, stop, data: () => seen.getCurrentResult().data };
+  }
+
+  it('does not settle for the very first answer, which may be old by now', async () => {
+    const { client, answers, stop, data } = watch();
+    const done = reread(client, ['stand']);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]!('alt');
+    answers[1]!('neu');
+    await done;
+    expect(data()).toBe('neu');
+    stop();
+  });
+
+  it('later on the old answer stays until the new one is there', async () => {
+    const { client, answers, stop, data } = watch();
+    answers[0]!('alt');
+    await vi.waitFor(() => expect(data()).toBe('alt'));
+    const done = reread(client, ['stand']);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect(data()).toBe('alt');
+    answers[1]!('neu');
+    await done;
+    expect(data()).toBe('neu');
+    stop();
+  });
 });
 
 describe('polling and the window', () => {

@@ -12,6 +12,7 @@ import { Settings } from './pages/Settings';
 import { listenAuthEvents } from './lib/accounts';
 import { darkbotData, darkbotState, listenDarkbotEvents } from './lib/darkbot';
 import { listenImportEvents } from './lib/importer';
+import { reread } from './lib/queryClient';
 import { onFinished, onProgress } from './lib/versions';
 import { endedBadly, failedStart, INSTANCES_KEY, listenGameEvents, runningGames } from './lib/game';
 import { useGame } from './stores/game';
@@ -102,7 +103,7 @@ function useGameEvents() {
         if (endedBadly(e)) useNav.getState().go('instances');
       },
       startFailed: showFailedStart,
-      instancesChanged: () => void qc.invalidateQueries({ queryKey: INSTANCES_KEY }),
+      instancesChanged: () => void reread(qc, INSTANCES_KEY),
     }).then((fn) => {
       if (alive) stop = fn;
       else fn();
@@ -145,7 +146,7 @@ function useAuthEvents() {
   useEffect(() => {
     if (!isTauri()) return;
     const s = useAuth.getState();
-    const refresh = () => void qc.invalidateQueries({ queryKey: ACCOUNTS_KEY });
+    const refresh = () => void reread(qc, ACCOUNTS_KEY);
     let stop: (() => void) | undefined;
     let alive = true;
     void listenAuthEvents({
@@ -176,7 +177,7 @@ function useDarkbot() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    const refresh = () => void qc.invalidateQueries({ queryKey: darkbotState.queryKey });
+    const refresh = () => void reread(qc, darkbotState.queryKey);
     let stop: (() => void) | undefined;
     let alive = true;
     void listenDarkbotEvents({

@@ -6,6 +6,7 @@ import { Failure, SECONDARY, Waiting } from '../components/DarkbotParts';
 import { useRefocus } from '../components/useRefocus';
 import { useT } from '../i18n';
 import { darkbotState, toProblem } from '../lib/darkbot';
+import { reread } from '../lib/queryClient';
 import { useDarkbotLogin } from '../stores/darkbotLogin';
 
 export function DarkBot() {
@@ -16,7 +17,6 @@ export function DarkBot() {
   // Bis „Ja, das bin ich“ ganz fertig ist, bleibt die Anmeldung stehen.
   const account = attempt ? null : (state.data?.account ?? null);
   const area = useRefocus(account !== null);
-  const reread = () => qc.invalidateQueries({ queryKey: darkbotState.queryKey });
 
   return (
     <section ref={area} tabIndex={-1} aria-label={t('nav.darkbot')} className="relative flex h-full flex-col gap-6 overflow-auto p-10">
@@ -34,7 +34,7 @@ export function DarkBot() {
       ) : !state.data.desktop ? (
         <p className="text-text">{t('darkbot.desktopOnly')}</p>
       ) : account ? (
-        <DarkbotAccount key={account.signedInAt} state={state.data} account={account} signOut={(anyway) => signOut(reread, anyway)} />
+        <DarkbotAccount key={account.signedInAt} state={state.data} account={account} signOut={(anyway) => signOut(() => reread(qc, darkbotState.queryKey), anyway)} />
       ) : (
         <DarkbotLogin state={state.data} />
       )}

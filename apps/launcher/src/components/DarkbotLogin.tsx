@@ -257,7 +257,7 @@ export function DarkbotLogin({ state }: { state: AccountState }) {
         </p>
       )}
       {failure && !CODE_FAILURES.includes(failure.code) && (
-        <Failure problem={failure}>
+        <Failure problem={failure} reveal>
           {() =>
             // Weg A geht gerade nicht: gleich zu Weg B.
             failure.code === 'BROWSER_PAGE_MISSING' && (

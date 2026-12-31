@@ -40,7 +40,7 @@ export function DarkbotDevices({ account, onSignOut }: { account: Account; onSig
   return (
     <Card title={t('darkbot.devices')} ref={area}>
       {error != null && (
-        <Failure problem={toProblem(error)}>
+        <Failure problem={toProblem(error)} reveal={end.error != null}>
           {(waiting) =>
             !list.data && (
               <button type="button" disabled={waiting || list.isFetching} onClick={() => void list.refetch()} className={SECONDARY}>

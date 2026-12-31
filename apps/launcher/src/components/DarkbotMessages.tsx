@@ -29,12 +29,13 @@ export function DarkbotMessages({ account }: { account: Account }) {
   });
   // Danach neu lesen: Was gelesen ist, sagt DarkBot.
   const read = useMutation({ mutationFn: markRead, onSuccess: () => list.refetch() });
-  const area = useRefocus(`${read.status} ${list.isFetchingNextPage}`);
+  const area = useRefocus(`${read.status} ${list.isFetchingNextPage} ${all}`);
   const messages = list.data?.pages.flatMap((p) => p.messages) ?? [];
   const unread = list.data?.pages[0]?.unread ?? 0;
   const shown = all ? messages : messages.slice(0, FIRST);
   // Mit der nächsten Antwort ist ein alter Fehler erledigt.
-  const error = (read.submittedAt > list.dataUpdatedAt ? read.error : null) ?? list.error;
+  const notMarked = read.submittedAt > list.dataUpdatedAt ? read.error : null;
+  const error = notMarked ?? (list.isFetchNextPageError ? null : list.error);
 
   return (
     <Card title={t('darkbot.messages')} ref={area}>
@@ -46,7 +47,7 @@ export function DarkbotMessages({ account }: { account: Account }) {
           </button>
         </div>
       )}
-      {error != null && <Failure problem={toProblem(error)} />}
+      {error != null && <Failure problem={toProblem(error)} reveal={notMarked != null} />}
       {list.isPending && <Waiting>{t('darkbot.loading')}</Waiting>}
       {list.data && messages.length === 0 && <p className="text-sm text-text">{t('darkbot.messages.none')}</p>}
       {shown.length > 0 && (
@@ -56,6 +57,7 @@ export function DarkbotMessages({ account }: { account: Account }) {
           ))}
         </ul>
       )}
+      {list.isFetchNextPageError && <Failure problem={toProblem(list.error)} />}
       {(all ? list.hasNextPage : messages.length > FIRST) && (
         <button
           type="button"

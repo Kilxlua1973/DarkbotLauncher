@@ -66,7 +66,14 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }));
 const card = (name: string) => within(screen.getByRole('region', { name }));
 
+/** Was ins Bild geholt wurde: jsdom hat kein Layout. */
+let revealed: Element[];
+
 beforeEach(() => {
+  revealed = [];
+  Element.prototype.scrollIntoView = function () {
+    revealed.push(this);
+  };
   useSettings.setState({ language: 'de' });
   useDarkbotLogin.getState().finish();
   useDarkbotLogin.setState({ cancelled: false, leftBehind: false, signingOut: false, signOutFailure: null });
@@ -192,8 +199,10 @@ describe('confirming in the browser', () => {
   it('when DarkBot slows down it says for how long', async () => {
     show({ darkbot_state: SIGNED_OUT, darkbot_login_browser: fail('RATE_LIMITED', { retryAfter: 90 }) });
     await click('Browser öffnen');
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^Zu viele Anfragen/);
+    const reason = await screen.findByRole('alert');
+    expect(reason).toHaveTextContent(/^Zu viele Anfragen/);
     expect(screen.getByRole('timer')).toHaveTextContent(/^Weiter geht es in 1:(3[01]|2\d)\.$/);
+    expect(revealed).toEqual([reason.parentElement]);
   });
 });
 
@@ -494,6 +503,26 @@ describe('messages', () => {
     expect(screen.queryByRole('button', { name: 'Mehr anzeigen' })).toBeNull();
   });
 
+  it('the focus stays in the card when the button has done its job', async () => {
+    show(signedIn({ darkbot_messages: { messages: Array.from({ length: 6 }, (_, i) => message(6 - i)), more: false, unread: 0 } }));
+    await click('Mehr anzeigen');
+    expect(screen.getByText('Meldung 1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mehr anzeigen' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Meldungen' })).toHaveFocus();
+  });
+
+  it('if older ones do not load, the reason stands at the button', async () => {
+    const newest = { messages: Array.from({ length: 6 }, (_, i) => message(100 - i)), more: true, unread: 0 };
+    show(signedIn({ darkbot_messages: ({ before }: { before: number | null }) => (before === null ? newest : fail('NETWORK_OFFLINE')()) }));
+    await click('Mehr anzeigen');
+    await click('Mehr anzeigen');
+    const reason = await screen.findByRole('alert');
+    expect(reason).toHaveTextContent(/^Keine Verbindung zu DarkBot\./);
+    expect(reason.parentElement!.previousElementSibling).toHaveTextContent('Meldung 95');
+    expect(reason.parentElement!.nextElementSibling).toBe(button('Mehr anzeigen'));
+    expect(button('Mehr anzeigen')).toBeEnabled();
+  });
+
   it('one or all can be marked as read', async () => {
     const list = [message(3, { read: false }), message(2, { read: false }), message(1)];
     const rust = show(
@@ -517,7 +546,10 @@ describe('messages', () => {
   it('if marking fails, it says so and the message stays unread', async () => {
     show(signedIn({ darkbot_messages: { messages: [message(1, { read: false })], more: false, unread: 1 }, darkbot_messages_read: fail('NETWORK_OFFLINE') }));
     await click('Als gelesen markieren: Meldung 1');
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^Keine Verbindung zu DarkBot\./);
+    const reason = await screen.findByRole('alert');
+    expect(reason).toHaveTextContent(/^Keine Verbindung zu DarkBot\./);
+    // Der Knopf kann weit darunter stehen.
+    expect(revealed).toEqual([reason.parentElement]);
     expect(button('Als gelesen markieren: Meldung 1')).toBeEnabled();
   });
 });
@@ -552,7 +584,9 @@ describe('devices', () => {
     show(answers);
     await click('Abmelden: Pixel 9');
     await click('Ja, abmelden');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Das gibt es bei DarkBot nicht mehr.');
+    const reason = await screen.findByRole('alert');
+    expect(reason).toHaveTextContent('Das gibt es bei DarkBot nicht mehr.');
+    expect(revealed).toEqual([reason.parentElement]);
     expect(screen.queryByText('Pixel 9')).toBeNull();
   });
 
@@ -716,6 +750,8 @@ describe('asking again', () => {
     await settle(6_000);
     expect(rust.sent('darkbot_overview')).toHaveLength(2);
     expect(screen.queryByRole('timer')).toBeNull();
+    // Was von selbst kommt, verschiebt die Seite nicht.
+    expect(revealed).toEqual([]);
   });
 
   it('never for the keychain, because that can open a dialog', async () => {

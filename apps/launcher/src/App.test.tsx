@@ -203,6 +203,19 @@ describe('the DarkBot account', () => {
     expect(page()).toBe('home');
   });
 
+  it('a change while the very first answer is still on its way is not lost', async () => {
+    const answer: ((state: unknown) => void)[] = [];
+    start({ darkbot_state: () => new Promise((done) => answer.push(done)) });
+    // Once by itself and once more when the listeners are there.
+    await waitFor(() => expect(answer).toHaveLength(2));
+    await act(() => emit('darkbot-changed'));
+    await waitFor(() => expect(answer).toHaveLength(3));
+    await act(async () => answer.forEach((done, i) => done(i === 2 ? { ...SIGNED_OUT, signedOut: { reason: 'ended', at: 1 } } : owner)));
+    expect(role()).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'DarkBot' }));
+    expect(await screen.findByText(/^DarkBot hat diesen Launcher abgemeldet\./)).toBeInTheDocument();
+  });
+
   it('without an account a left-over profile counts for nothing', async () => {
     const { sent } = start({ darkbot_state: { ...owner, account: null } });
     await waitFor(() => expect(sent('darkbot_state').length).toBeGreaterThan(0));

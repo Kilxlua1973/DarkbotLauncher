@@ -1,6 +1,6 @@
 // Bausteine, aus denen die DarkBot-Seite besteht.
 import { useMutation } from '@tanstack/react-query';
-import { useId, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { MESSAGES, useT, type MessageKey } from '../i18n';
 import { openPage, retryKeychain, toProblem, type Problem } from '../lib/darkbot';
 import { SkinHead } from './SkinHead';
@@ -54,17 +54,23 @@ export function Dot({ tone }: { tone: 'good' | 'wait' | 'bad' | 'none' }) {
 
 interface FailureProps {
   problem: Problem;
+  /** Folge eines Klicks, der weiter unten gewesen sein kann: ins Bild holen. Nicht bei Abfragen im Takt, sonst spränge die Seite beim Lesen. */
+  reveal?: boolean;
   /** Knöpfe darunter; `waiting`, solange DarkBot noch bremst. */
   children?: (waiting: boolean) => ReactNode;
 }
 
 /** Ein Fehler als verständlicher Satz, mit der Wartezeit und dem Hinweis von DarkBot. */
-export function Failure({ problem, children }: FailureProps) {
+export function Failure({ problem, reveal = false, children }: FailureProps) {
   const t = useT();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (reveal) box.current?.scrollIntoView({ block: 'nearest' });
+  }, [reveal]);
   const key = `darkbotError.${problem.code}` as MessageKey;
   const left = useCountdown(problem.retryAt);
   return (
-    <div className="flex flex-col items-start gap-2 text-sm">
+    <div ref={box} className="flex flex-col items-start gap-2 text-sm">
       <div role="alert">
         <p className="text-danger">{t(key in MESSAGES.de ? key : 'darkbotError.UNKNOWN_ERROR')}</p>
         {problem.notice && <p className="mt-1 whitespace-pre-line text-text">{t('darkbot.notice', { text: problem.notice })}</p>}

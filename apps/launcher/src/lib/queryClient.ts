@@ -1,4 +1,4 @@
-import { focusManager, QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient, type QueryKey } from '@tanstack/react-query';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isTauri } from './tauri';
 
@@ -14,6 +14,15 @@ export const createQueryClient = () =>
       mutations: { networkMode },
     },
   });
+
+/**
+ * Neu lesen, weil Rust eine Änderung meldet. Ist die allererste Antwort noch unterwegs, gäbe sich react-query
+ * mit ihr zufrieden, obwohl sie schon veraltet sein kann: Die wird darum verworfen.
+ */
+export async function reread(client: QueryClient, queryKey: QueryKey): Promise<void> {
+  await client.cancelQueries({ queryKey, predicate: (q) => q.state.data === undefined });
+  await client.invalidateQueries({ queryKey });
+}
 
 /**
  * Abfragen im Takt (`refetchInterval`) ruhen, solange man das Fenster nicht sieht. Unter Windows

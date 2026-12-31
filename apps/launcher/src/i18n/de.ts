@@ -402,7 +402,7 @@ export const de = {
   'darkbot.starting': 'Verbinde mit DarkBot …',
   'darkbot.cancelled': 'Abgebrochen. In diesem Launcher wurde nichts gespeichert.',
   'darkbot.leftBehind': 'Hier bist du abgemeldet. DarkBot hat das aber nicht bestätigt: Dort steht dieses Gerät vielleicht noch in der Geräteliste. Beende es dann in der DarkBot-App.',
-  'darkbot.ended.ended': 'DarkBot hat diesen Launcher abgemeldet. Das passiert, wenn du ihn auf einem anderen Gerät beendest oder dein Passwort änderst. Melde dich einfach neu an.',
+  'darkbot.ended.ended': 'DarkBot hat diesen Launcher abgemeldet. Das passiert zum Beispiel, wenn du ihn auf einem anderen Gerät beendest, dein Passwort änderst oder die zweistufige Anmeldung ein- oder ausschaltest. Melde dich einfach neu an.',
   'darkbot.ended.security': 'DarkBot hat diese Anmeldung zur Sicherheit beendet. Melde dich neu an. Kommt dir etwas seltsam vor, ändere dein DarkBot-Passwort.',
   'darkbot.ended.expired': 'Du warst lange nicht hier, darum ist deine Anmeldung abgelaufen. Melde dich einfach neu an.',
   'darkbot.ended.tokenMissing': 'Deine Anmeldung ist in diesem Launcher nicht mehr gespeichert. Melde dich einfach neu an. In der Geräteliste bei DarkBot kann der alte Eintrag noch stehen.',
