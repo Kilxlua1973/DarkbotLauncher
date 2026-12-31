@@ -63,6 +63,12 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AuthResult<T> + Sen
     tokio::task::spawn_blocking(f).await.map_err(|e| AuthError::Storage(e.to_string()))?
 }
 
+/// Deletes both tokens of an account. Entries that do not exist are fine.
+fn forget(store: &impl TokenStore, id: &str) -> AuthResult<()> {
+    store.delete(id, TokenKind::MinecraftAccess)?;
+    store.delete(id, TokenKind::MicrosoftRefresh)
+}
+
 /// Uhr in Unix-Sekunden, in Tests stellbar.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -73,6 +79,9 @@ pub struct AccountService<S: TokenStore> {
     clock: Clock,
     file_lock: Mutex<()>,
     account_locks: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Until when Minecraft tokens are valid that are only in memory. In the file this would
+    /// vouch for an older token from the keychain after the next start.
+    memory_expiry: std::sync::Mutex<HashMap<String, i64>>,
 }
 
 impl<S: TokenStore> AccountService<S> {
@@ -88,7 +97,8 @@ impl<S: TokenStore> AccountService<S> {
             path: accounts_path,
             clock,
             file_lock: Mutex::new(()),
-            account_locks: std::sync::Mutex::new(HashMap::new()),
+            account_locks: std::sync::Mutex::default(),
+            memory_expiry: std::sync::Mutex::default(),
         }
     }
 
@@ -104,6 +114,19 @@ impl<S: TokenStore> AccountService<S> {
         }
     }
 
+    /// Remembers the expiry of a token that was just saved, if the file does not have it.
+    fn remember_expiry(&self, account: &Account, expires_at: i64) {
+        if account.token_expires_at.is_none() {
+            if let Ok(mut m) = self.memory_expiry.lock() {
+                m.insert(account.id.clone(), expires_at);
+            }
+        }
+    }
+
+    fn expiry(&self, account: &Account) -> Option<i64> {
+        account.token_expires_at.or_else(|| self.memory_expiry.lock().ok()?.get(&account.id).copied())
+    }
+
     pub async fn list(&self) -> AuthResult<AccountsFile> {
         let (path, now) = (self.path.clone(), self.now());
         blocking(move || AccountsFile::load_or_recover(&path, now)).await
@@ -115,7 +138,8 @@ impl<S: TokenStore> AccountService<S> {
         Ok(f.accounts.iter().map(|a| AccountSummary::from_account(a, active)).collect())
     }
 
-    /// Changes the account file under the file lock.
+    /// Changes the account file under the file lock. Before that, tokens of removed accounts are
+    /// deleted if the keychain was unavailable then and works now.
     async fn edit<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut AccountsFile, &S) -> AuthResult<T> + Send + 'static,
@@ -124,6 +148,9 @@ impl<S: TokenStore> AccountService<S> {
         let (path, store, now) = (self.path.clone(), self.store.clone(), self.now());
         blocking(move || {
             let mut file = AccountsFile::load_or_recover(&path, now)?;
+            if !store.volatile_fallback() {
+                file.removed.retain(|id| forget(&*store, id).is_err());
+            }
             let out = f(&mut file, &store)?;
             file.save(&path)?;
             Ok(out)
@@ -142,31 +169,34 @@ impl<S: TokenStore> AccountService<S> {
             Some(l) => Some(l.lock().await),
             None => None,
         };
-        let now = self.now();
-        self.edit(move |file, store| {
-            let id = file.by_uuid(&r.profile.id).map_or_else(|| uuid::Uuid::new_v4().to_string(), |a| a.id.clone());
-            if let Some(refresh) = &r.ms_refresh_token {
-                store.save(&id, TokenKind::MicrosoftRefresh, refresh)?;
-            }
-            store.save(&id, TokenKind::MinecraftAccess, &r.mc_access_token)?;
-            let account = Account {
-                id: id.clone(),
-                mc_uuid: r.profile.id.clone(),
-                name: r.profile.name.clone(),
-                skin_url: r.profile.skin_url.clone(),
-                skin_model: r.profile.skin_model,
-                cape_url: r.profile.cape_url.clone(),
-                added_at: now,
-                last_used_at: Some(now),
-                last_verified_at: Some(now),
-                token_expires_at: Some(r.mc_expires_at),
-                status: AccountStatus::Ready,
-            };
-            let id = file.upsert(account);
-            file.active = Some(id.clone());
-            file.get(&id).cloned().ok_or(AuthError::AccountNotFound)
-        })
-        .await
+        let (now, expires_at) = (self.now(), r.mc_expires_at);
+        let account = self
+            .edit(move |file, store| {
+                let id = file.by_uuid(&r.profile.id).map_or_else(|| uuid::Uuid::new_v4().to_string(), |a| a.id.clone());
+                if let Some(refresh) = &r.ms_refresh_token {
+                    store.save(&id, TokenKind::MicrosoftRefresh, refresh)?;
+                }
+                store.save(&id, TokenKind::MinecraftAccess, &r.mc_access_token)?;
+                let account = Account {
+                    id: id.clone(),
+                    mc_uuid: r.profile.id.clone(),
+                    name: r.profile.name.clone(),
+                    skin_url: r.profile.skin_url.clone(),
+                    skin_model: r.profile.skin_model,
+                    cape_url: r.profile.cape_url.clone(),
+                    added_at: now,
+                    last_used_at: Some(now),
+                    last_verified_at: Some(now),
+                    token_expires_at: (!store.volatile_fallback()).then_some(r.mc_expires_at),
+                    status: AccountStatus::Ready,
+                };
+                let id = file.upsert(account);
+                file.active = Some(id.clone());
+                file.get(&id).cloned().ok_or(AuthError::AccountNotFound)
+            })
+            .await?;
+        self.remember_expiry(&account, expires_at);
+        Ok(account)
     }
 
     /// Full browser login. The listener starts BEFORE the browser opens and is always
@@ -239,7 +269,7 @@ impl<S: TokenStore> AccountService<S> {
         .await?;
 
         if let Some(token) = cached {
-            if account.status == AccountStatus::Ready && token_usable(account.token_expires_at, now) {
+            if account.status == AccountStatus::Ready && token_usable(self.expiry(&account), now) {
                 return Ok(Session { xuid: xuid_from_token(&token), account, access_token: token, offline: false });
             }
         }
@@ -302,12 +332,13 @@ impl<S: TokenStore> AccountService<S> {
                 a.skin_url = r.profile.skin_url.clone();
                 a.skin_model = r.profile.skin_model;
                 a.cape_url = r.profile.cape_url.clone();
-                a.token_expires_at = Some(r.mc_expires_at);
+                a.token_expires_at = (!store.volatile_fallback()).then_some(r.mc_expires_at);
                 a.last_verified_at = Some(now);
                 a.status = AccountStatus::Ready;
                 Ok(a.clone())
             })
             .await?;
+        self.remember_expiry(&account, result.mc_expires_at);
         Ok(Session { xuid: result.xuid, account, access_token: result.mc_access_token, offline: false })
     }
 
@@ -368,23 +399,18 @@ impl<S: TokenStore> AccountService<S> {
     }
 
     /// Removes an account: keychain entries and local data. Signs out of this launcher only.
+    /// What the keychain does not let go of right now is deleted later (see [`Self::edit`]).
     pub async fn remove(&self, id: &str) -> AuthResult<()> {
         let lock = self.account_lock(id);
         let _guard = lock.lock().await;
         let id = id.to_string();
         self.edit(move |file, store| {
-            if file.get(&id).is_none() {
+            if !file.remove(&id) {
                 return Err(AuthError::AccountNotFound);
             }
-            // Keychain unavailable: the account's tokens may still be in the real keychain.
-            // Removing it now would leave them orphaned for good, so refuse, unless the
-            // account was signed in during this session (its tokens are in memory).
-            if store.volatile_fallback() && store.load(&id, TokenKind::MicrosoftRefresh)?.is_none() {
-                return Err(AuthError::KeychainUnavailable("Schlüsselbund nicht erreichbar".into()));
+            if forget(store, &id).is_err() || store.volatile_fallback() {
+                file.removed.push(id);
             }
-            store.delete(&id, TokenKind::MinecraftAccess)?;
-            store.delete(&id, TokenKind::MicrosoftRefresh)?;
-            file.remove(&id);
             Ok(())
         })
         .await
@@ -393,6 +419,9 @@ impl<S: TokenStore> AccountService<S> {
     /// Refreshes every account in the background (app start). Errors only change statuses.
     pub async fn refresh_all(&self) -> usize {
         let Ok(file) = self.list().await else { return 0 };
+        if !file.removed.is_empty() {
+            let _ = self.edit(|_, _| Ok(())).await;
+        }
         let mut ok = 0;
         for a in file.accounts.iter().filter(|a| a.status == AccountStatus::Ready) {
             if self.session(&a.id).await.is_ok() {

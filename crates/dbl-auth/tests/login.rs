@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -722,7 +722,8 @@ async fn a_keychain_that_comes_back_keeps_every_minecraft_account() {
     let svc = start(&s, &p, store.clone());
     Mock::given(path("/mc/minecraft/profile"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": UUID.replace('0', "1"), "name": "Zwei" })))
-        .up_to_n_times(1)
+        // When it signs in, and once more after the next start: the file does not know its expiry.
+        .up_to_n_times(2)
         .with_priority(1)
         .mount(&s)
         .await;
@@ -740,6 +741,43 @@ async fn a_keychain_that_comes_back_keeps_every_minecraft_account() {
         }
         assert!(svc.summaries().await.unwrap().iter().all(|a| a.status == AccountStatus::Ready));
     }
+    cleanup(&p);
+}
+
+#[tokio::test]
+async fn an_older_token_in_the_keychain_is_never_taken_for_the_newer_one() {
+    let s = server().await;
+    let p = temp("older-token");
+    let (keychain, open) = (Arc::new(MemoryStore::default()), Arc::new(AtomicBool::new(false)));
+    let earlier = start(&s, &p, keychain.clone());
+    let id = earlier.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.a")).await.unwrap().id;
+    keychain.save(&id, TokenKind::MinecraftAccess, &Secret::new("yesterday")).unwrap();
+
+    // Next start: locked. The same account signs in again, the new token is only in memory.
+    let clock = Arc::new(AtomicI64::new(NOW));
+    let now = clock.clone();
+    let svc = AccountService::with_clock(
+        AuthClient::for_tests(&s.uri()).unwrap(),
+        locked(keychain.clone(), open.clone()),
+        p.clone(),
+        Arc::new(move || now.load(Ordering::SeqCst)),
+    );
+    assert_eq!(svc.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.b")).await.unwrap().id, id);
+    let asked = s.received_requests().await.unwrap().len();
+    assert_eq!(svc.session(&id).await.unwrap().access_token, Secret::new(mc_token()));
+    assert_eq!(s.received_requests().await.unwrap().len(), asked, "gilt noch, also keine neue Anfrage");
+    // A day later it is renewed, again only in memory, and then used as well.
+    clock.store(NOW + 86400, Ordering::SeqCst);
+    svc.session(&id).await.unwrap();
+    let renewed = s.received_requests().await.unwrap().len();
+    assert!(renewed > asked);
+    svc.session(&id).await.unwrap();
+    assert_eq!(s.received_requests().await.unwrap().len(), renewed);
+
+    // Next start: unlocked, with the old token.
+    open.store(true, Ordering::SeqCst);
+    let svc = start(&s, &p, locked(keychain, open));
+    assert_eq!(svc.session(&id).await.unwrap().access_token, Secret::new(mc_token()));
     cleanup(&p);
 }
 
@@ -800,14 +838,68 @@ async fn game_no_longer_owned_ends_offline_start() {
 }
 
 #[tokio::test]
-async fn removing_in_memory_mode_never_orphans_keychain_entries() {
+async fn removing_without_the_keychain_never_orphans_its_entries() {
+    for again in [false, true] {
+        let s = server().await;
+        let p = temp(&format!("remove-locked-{again}"));
+        let (keychain, open) = (Arc::new(MemoryStore::default()), Arc::new(AtomicBool::new(false)));
+        let earlier = start(&s, &p, keychain.clone());
+        let id = earlier.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.a")).await.unwrap().id;
+
+        // Next start: locked. The account can be removed, also after signing in once more.
+        let svc = start(&s, &p, locked(keychain.clone(), open.clone()));
+        if again {
+            svc.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.b")).await.unwrap();
+        }
+        svc.remove(&id).await.unwrap();
+        assert_eq!(svc.remove(&id).await.unwrap_err(), AuthError::AccountNotFound);
+        assert!(svc.summaries().await.unwrap().is_empty());
+
+        // Its tokens go as soon as the keychain is back.
+        start(&s, &p, locked(keychain.clone(), open.clone())).refresh_all().await;
+        assert!(!keychain.0.is_empty(), "noch gesperrt");
+        open.store(true, Ordering::SeqCst);
+        start(&s, &p, locked(keychain.clone(), open)).refresh_all().await;
+        assert!(keychain.0.is_empty());
+        assert!(AccountsFile::load(&p, NOW).unwrap().removed.is_empty());
+        cleanup(&p);
+    }
+}
+
+/// A keychain that does not delete anything for a while.
+#[derive(Default)]
+struct Stuck(MemoryStore, AtomicBool);
+
+impl TokenStore for Stuck {
+    fn save(&self, id: &str, kind: TokenKind, token: &Secret) -> AuthResult<()> {
+        self.0.save(id, kind, token)
+    }
+    fn load(&self, id: &str, kind: TokenKind) -> AuthResult<Option<Secret>> {
+        self.0.load(id, kind)
+    }
+    fn delete(&self, id: &str, kind: TokenKind) -> AuthResult<()> {
+        if self.1.load(Ordering::SeqCst) {
+            return Err(AuthError::KeychainUnavailable("klemmt".into()));
+        }
+        self.0.delete(id, kind)
+    }
+}
+
+#[tokio::test]
+async fn tokens_that_could_not_be_deleted_go_with_the_next_change() {
     let s = server().await;
-    let (_, p, id) = seeded(&s, "remove-volatile").await;
-    let svc = start(&s, &p, locked(Arc::default(), Arc::default()));
-    assert_eq!(svc.remove(&id).await.unwrap_err().code(), "KEYCHAIN_UNAVAILABLE");
-    assert_eq!(svc.summaries().await.unwrap().len(), 1, "Konto bleibt, bis der Schlüsselbund wieder geht");
-    // an account signed in during this memory-mode session can be removed
-    let fresh = svc.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.c")).await.unwrap();
-    svc.remove(&fresh.id).await.unwrap();
+    let p = temp("remove-stuck");
+    let keychain = Arc::new(Stuck::default());
+    let svc = start(&s, &p, keychain.clone());
+    let id = svc.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.a")).await.unwrap().id;
+    keychain.1.store(true, Ordering::SeqCst);
+    svc.remove(&id).await.unwrap();
+    assert_eq!(AccountsFile::load(&p, NOW).unwrap().removed, std::slice::from_ref(&id));
+
+    keychain.1.store(false, Ordering::SeqCst);
+    let new = svc.login_browser(&CancelToken::new(), &|_| {}, fake_browser("M.b")).await.unwrap().id;
+    assert!(AccountsFile::load(&p, NOW).unwrap().removed.is_empty());
+    assert_eq!(keychain.load(&id, TokenKind::MicrosoftRefresh).unwrap(), None);
+    assert!(keychain.load(&new, TokenKind::MicrosoftRefresh).unwrap().is_some());
     cleanup(&p);
 }

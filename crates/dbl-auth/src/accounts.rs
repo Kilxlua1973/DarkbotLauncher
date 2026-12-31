@@ -22,11 +22,15 @@ pub struct AccountsFile {
     #[serde(default)]
     pub active: Option<String>,
     pub accounts: Vec<Account>,
+    /// Internal IDs of removed accounts whose tokens may still be in the keychain, because it was
+    /// unavailable. They are deleted there as soon as it works again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 impl Default for AccountsFile {
     fn default() -> Self {
-        Self { format: ACCOUNTS_FORMAT, active: None, accounts: Vec::new() }
+        Self { format: ACCOUNTS_FORMAT, active: None, accounts: Vec::new(), removed: Vec::new() }
     }
 }
 

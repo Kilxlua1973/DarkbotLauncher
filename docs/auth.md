@@ -73,7 +73,8 @@ cd apps/launcher && pnpm test                                  # UI, including t
   - "Try again" in the account menu or on the DarkBot page probes once more (`TokenStore::recheck`). If the keychain works then, everything saved or deleted in memory since the start moves there first, for all accounts. After that the launcher stays with it.
   - It never probes again by itself: that can open an unlock dialog.
   - On Linux every probe opens a new connection to the Secret Service. `keyring` alone connects only once per run and remembers a failure, hence the two direct dependencies on its parts.
-- **Removing an account while the keychain is broken or unavailable** fails with `KEYCHAIN_UNAVAILABLE`, so no entries are left orphaned. Exception: an account signed in during the current memory-mode session (its tokens are only in memory).
+  - The expiry of a Minecraft token that is only in memory stays there too. In `accounts.json` it would vouch for an older token from the keychain after the next start.
+- **Removing an account** always works. If the keychain is broken or unavailable, `accounts.json` keeps the internal ID under `removed`, and the tokens are deleted as soon as the keychain works again. So no entries are left orphaned.
 - After `GAME_NOT_OWNED` / `PROFILE_MISSING` during a refresh, `last_verified_at` is cleared, so there is no offline start any more.
 - Test endpoints exist only with the `test-endpoints` feature (enabled for the crate's own tests). The app has no way to use them.
 - 403 counts as `APP_NOT_APPROVED` only with the "Invalid app registration" message.
@@ -84,7 +85,7 @@ cd apps/launcher && pnpm test                                  # UI, including t
   - Redirect URI `http://localhost` under "Mobile and desktop applications".
   - Public client flows enabled (the real device-code check now passes).
   - Display name fixed.
-- **Mojang approval** (`aka.ms/mce-reviewappid`): requested on 29.12.2026, waiting. Until approved, `login_with_xbox` answers 403 → `APP_NOT_APPROVED`.
+- **Mojang approval** (`aka.ms/mce-reviewappid`): requested on 29.12.2026, granted on 31.12.2026. Not proven with a real sign-in yet. Without it, `login_with_xbox` answers 403 → `APP_NOT_APPROVED`.
 - **Keychain persistence across a real app restart** is not proven yet; the VM has no Secret Service. Test on Windows, macOS and Linux desktops.
 - **DarkBot account:** separate from the Minecraft accounts, see [KONTO.md](KONTO.md). It shares the keychain and the HTTP rules of this crate. The Minecraft token never goes to a DarkBot server.
 

@@ -172,6 +172,6 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
 
 ## Nicht auf der VM geprüft
 
-Ein echter Spielstart: Er braucht ein angemeldetes Konto (Freigabe durch Mojang steht noch aus) und einen Bildschirm.
+Ein echter Spielstart: Er braucht ein angemeldetes Konto (Mojang hat am 31.12.2026 freigegeben) und einen Bildschirm.
 Geprüft ist alles bis dahin: Startbefehl gegen echte Versionsdateien, Start eines Schein-„Java“ mit Absturz, Stoppen,
 Maskierung, Log-Datei, Analyse. Windows und macOS sind nicht ausgeführt, nur die Befehle dafür geprüft.
