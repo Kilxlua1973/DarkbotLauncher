@@ -12,6 +12,7 @@ pub mod brand;
 pub mod error;
 pub mod instance;
 pub mod paths;
+pub mod program;
 pub mod role;
 pub mod settings;
 pub mod theme;

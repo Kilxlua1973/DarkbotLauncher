@@ -244,7 +244,7 @@ pub async fn run(
         .kill_on_drop(false);
     #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let mut child = c.spawn().map_err(|e| LaunchError::Spawn(e.to_string()))?;
+    let mut child = dbl_core::program::start(|| c.spawn()).map_err(|e| LaunchError::Spawn(e.to_string()))?;
 
     let (tx, mut rx) = mpsc::channel::<LogLine>(1024);
     if let Some(out) = child.stdout.take() {

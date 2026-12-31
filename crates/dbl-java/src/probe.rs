@@ -75,7 +75,7 @@ pub async fn probe(java: &Path) -> JavaResult<JavaInfo> {
     // The launcher is a window app: without this every check would flash a console window.
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let mut child = cmd.spawn().map_err(|e| JavaError::Broken(e.to_string()))?;
+    let mut child = dbl_core::program::start(|| cmd.spawn()).map_err(|e| JavaError::Broken(e.to_string()))?;
     let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
     let run = async {
         // At most 1 MB per stream; the properties are a few KB.
