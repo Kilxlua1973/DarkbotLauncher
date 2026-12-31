@@ -4,7 +4,7 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "branding": "node branding/scripts/render.mjs",
-    "test": "node --test branding/scripts/pixel.test.mjs scripts/version.test.mjs scripts/update-key.test.mjs scripts/release.test.mjs scripts/website.test.mjs scripts/licenses.test.mjs scripts/windows-check.test.mjs && pnpm -r test",
+    "test": "node --test branding/scripts/pixel.test.mjs branding/scripts/skin.test.mjs scripts/version.test.mjs scripts/update-key.test.mjs scripts/release.test.mjs scripts/website.test.mjs scripts/licenses.test.mjs scripts/windows-check.test.mjs && pnpm -r test",
     "test:rust": "cargo test",
     "bump": "node scripts/bump-version.mjs"
   }

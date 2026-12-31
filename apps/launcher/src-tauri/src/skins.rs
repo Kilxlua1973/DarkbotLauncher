@@ -25,7 +25,19 @@ pub struct Skin {
     name: String,
     model: SkinModel,
     added_at: i64,
+    /// Its name at Minecraft's own picture server, once it was worn: this is how the page knows
+    /// which one the account wears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    texture: Option<String>,
 }
+
+/// Our own ones: with these the collection starts (see `branding/scripts/skin.mjs`).
+const OWN: [(&str, &[u8]); 4] = [
+    ("DarkBot", include_bytes!("../../src/assets/skins/darkbot.png")),
+    ("Asche", include_bytes!("../../src/assets/skins/asche.png")),
+    ("Glut", include_bytes!("../../src/assets/skins/glut.png")),
+    ("Knochen", include_bytes!("../../src/assets/skins/knochen.png")),
+];
 
 /// One change of the list at a time.
 static LIST: Mutex<()> = Mutex::new(());
@@ -66,13 +78,23 @@ fn plain_name(name: &str) -> String {
     Some(name.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Skin".into())
 }
 
-fn add(dir: &Path, png: &[u8], name: &str, model: SkinModel) -> Result<Skin, CommandError> {
+/// The collection, on the very first look with our own skins in it.
+fn list(dir: &Path) -> Result<Vec<Skin>, CommandError> {
+    if !dir.join("skins.json").exists() {
+        for (name, png) in OWN.iter().rev() {
+            add(dir, png, name, SkinModel::Classic, None)?;
+        }
+    }
+    Ok(load(dir))
+}
+
+fn add(dir: &Path, png: &[u8], name: &str, model: SkinModel, texture: Option<String>) -> Result<Skin, CommandError> {
     if !is_skin(png) {
         return Err(err("SKIN_INVALID", "Ein Skin ist ein PNG-Bild mit 64 × 64 Punkten."));
     }
     let _guard = locked();
     std::fs::create_dir_all(dir).map_err(io)?;
-    let skin = Skin { id: Uuid::new_v4(), name: plain_name(name), model, added_at: now() };
+    let skin = Skin { id: Uuid::new_v4(), name: plain_name(name), model, added_at: now(), texture };
     std::fs::write(dir.join(format!("{}.png", skin.id)), png).map_err(io)?;
     let mut all = load(dir);
     all.insert(0, skin.clone());
@@ -114,13 +136,28 @@ pub async fn skin_wear(
     id: Uuid,
 ) -> Result<Wardrobe, CommandError> {
     let dir = folder(state.dirs());
+    let from = dir.clone();
     let (png, model) = blocking(move || {
+        let dir = from;
         let gone = || err("CONTENT_NOT_FOUND", "Diesen Skin gibt es nicht mehr.");
         let skin = load(&dir).into_iter().find(|s| s.id == id).ok_or_else(gone)?;
         Ok((std::fs::read(dir.join(format!("{id}.png"))).map_err(io)?, skin.model))
     })
     .await?;
-    change(&app, &accounts, &account, Change::Skin { png, model }).await
+    let worn = change(&app, &accounts, &account, Change::Skin { png, model }).await?;
+    let texture = worn.skin_url.as_deref().and_then(|u| u.rsplit('/').next()).map(str::to_string);
+    // It is on already: that the page may not mark it is no reason to say it failed.
+    let _ = blocking(move || remember(&dir, id, texture)).await;
+    Ok(worn)
+}
+
+fn remember(dir: &Path, id: Uuid, texture: Option<String>) -> Result<(), CommandError> {
+    let _guard = locked();
+    let mut all = load(dir);
+    if let Some(skin) = all.iter_mut().find(|s| s.id == id) {
+        skin.texture = texture;
+    }
+    save(dir, &all)
 }
 
 #[tauri::command]
@@ -146,7 +183,7 @@ pub async fn cape_wear(
 #[tauri::command]
 pub async fn skins_list(state: State<'_, GameState>) -> Result<Vec<Skin>, CommandError> {
     let dir = folder(state.dirs());
-    blocking(move || Ok(load(&dir))).await
+    blocking(move || list(&dir)).await
 }
 
 /// Adds a picture the player picked.
@@ -158,7 +195,7 @@ pub async fn skin_add_file(state: State<'_, GameState>, path: String, model: Ski
         let too_big = std::fs::metadata(path).map_err(io)?.len() > 1024 * 1024;
         let png = if too_big { Vec::new() } else { std::fs::read(path).map_err(io)? };
         let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        add(&dir, &png, &name, model)
+        add(&dir, &png, &name, model, None)
     })
     .await
 }
@@ -184,7 +221,7 @@ pub async fn skin_add_worn(
     blocking(move || {
         let png = std::fs::read(&to).map_err(io);
         let _ = std::fs::remove_file(&to);
-        add(&dir, &png?, &name, model)
+        add(&dir, &png?, &name, model, Some(texture))
     })
     .await
 }
@@ -258,9 +295,9 @@ mod tests {
         png.extend_from_slice(b"IHDR\0\0\0\x40\0\0\0\x40");
 
         assert!(load(&dir).is_empty());
-        assert_eq!(add(&dir, b"kein Bild", "x", SkinModel::Classic).unwrap_err().code, "SKIN_INVALID");
-        let a = add(&dir, &png, "  \u{7}Ritter ", SkinModel::Slim).unwrap();
-        let b = add(&dir, &png, "", SkinModel::Classic).unwrap();
+        assert_eq!(add(&dir, b"kein Bild", "x", SkinModel::Classic, None).unwrap_err().code, "SKIN_INVALID");
+        let a = add(&dir, &png, "  \u{7}Ritter ", SkinModel::Slim, None).unwrap();
+        let b = add(&dir, &png, "", SkinModel::Classic, None).unwrap();
         assert_eq!((a.name.as_str(), b.name.as_str()), ("Ritter", "Skin"));
         assert_eq!(load(&dir), [b.clone(), a.clone()]);
         assert!(file(&dirs, &a.id.to_string()).is_some());
@@ -274,6 +311,21 @@ mod tests {
         assert_eq!(load(&dir), std::slice::from_ref(&b));
         restore(&dir, &bin, a.clone()).unwrap();
         assert_eq!(load(&dir).len(), 2);
+        remember(&dir, b.id, Some("abc".into())).unwrap();
+        let worn = |id| list(&dir).unwrap().into_iter().find(|s| s.id == id).unwrap().texture;
+        assert_eq!((worn(b.id).as_deref(), worn(a.id)), (Some("abc"), None));
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn it_starts_with_our_own_ones() {
+        let dir = std::env::temp_dir().join(format!("dbl-app-skins-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let names = |all: Vec<Skin>| all.into_iter().map(|s| s.name).collect::<Vec<_>>();
+        assert_eq!(names(list(&dir).unwrap()), ["DarkBot", "Asche", "Glut", "Knochen"]);
+        // Only once: whoever deletes them does not want them back.
+        save(&dir, &[]).unwrap();
+        assert!(list(&dir).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

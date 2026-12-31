@@ -246,6 +246,7 @@ pub fn run() {
             profile::files_list,
             profile::files_open,
             profile::picture_read,
+            pictures::background_set,
             profile::instance_picture_set,
             profile::trash_list,
             profile::trash_restore,

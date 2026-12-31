@@ -15,6 +15,7 @@ pub struct Settings {
     pub theme: String,
     /// Eigene Akzentfarbe als `#RRGGBB`. `None` = die Farben des Themes.
     pub accent_color: Option<String>,
+    pub appearance: Appearance,
     pub updates: UpdateSettings,
     pub downloads: DownloadSettings,
     pub launch_behavior: LaunchBehavior,
@@ -36,6 +37,7 @@ impl Default for Settings {
             language: Language::De,
             theme: "darkbot".into(),
             accent_color: None,
+            appearance: Appearance::default(),
             updates: UpdateSettings::default(),
             downloads: DownloadSettings::default(),
             launch_behavior: LaunchBehavior::KeepOpen,
@@ -129,6 +131,56 @@ impl Default for Accessibility {
     }
 }
 
+/// Aussehen über Theme und Akzentfarbe hinaus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Appearance {
+    pub font: Font,
+    /// Name einer Schrift dieses Computers, gilt bei `font = own`.
+    pub own_font: String,
+    /// Eigenes Bild der Startseite: Dateiname im Ordner `background`, leer = das mitgelieferte.
+    pub background: String,
+    pub effect: Effect,
+    /// Bewegt sich die Spielfigur?
+    pub figure_moves: bool,
+    /// Stehen in der Seitenleiste Namen neben den Bildchen?
+    pub sidebar_labels: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            font: Font::Pixel,
+            own_font: String::new(),
+            background: String::new(),
+            effect: Effect::Sparks,
+            figure_moves: true,
+            sidebar_labels: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Font {
+    /// Pixelschrift für Überschriften und Knöpfe, der Rest gut lesbar.
+    #[default]
+    Pixel,
+    System,
+    Mono,
+    Own,
+}
+
+/// Was auf der Startseite fliegt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effect {
+    None,
+    #[default]
+    Sparks,
+    Snow,
+}
+
 impl Settings {
     pub fn from_json(text: &str) -> CoreResult<Self> {
         let s: Settings = serde_json::from_str(text)
@@ -153,6 +205,15 @@ impl Settings {
         if self.accent_color.as_ref().is_some_and(|c| c.len() != 7 || !crate::theme::is_hex_color(c)) {
             return Err(CoreError::ungueltig("accentColor", "#RRGGBB"));
         }
+        // Der Name landet im Stil der Oberfläche: nur, was in Schriftnamen vorkommt.
+        let own_font = &self.appearance.own_font;
+        if own_font.chars().count() > 64 || own_font.chars().any(|c| !(c.is_alphanumeric() || c == ' ' || c == '-')) {
+            return Err(CoreError::ungueltig("appearance.ownFont", "Name einer Schrift"));
+        }
+        let background = &self.appearance.background;
+        if background.len() > 64 || !background.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+            return Err(CoreError::ungueltig("appearance.background", "unbekanntes Bild"));
+        }
         if self.shortcuts.len() > 200
             || self.shortcuts.iter().any(|(k, v)| !crate::paths::is_safe_id(k) || v.is_empty() || v.len() > 32)
         {
@@ -165,6 +226,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aussehen() {
+        let s =
+            Settings::from_json(r#"{"appearance":{"font":"own","ownFont":"Noto Sans JP","effect":"snow"}}"#).unwrap();
+        assert_eq!((s.appearance.font, s.appearance.effect), (Font::Own, Effect::Snow));
+        // Was nicht dasteht, bleibt beim Standard.
+        assert!(s.appearance.figure_moves && s.appearance.sidebar_labels && s.appearance.background.is_empty());
+        for bad in [
+            r#"{"appearance":{"ownFont":"x\"; } body { color: red"}}"#,
+            r#"{"appearance":{"background":"../../x.png"}}"#,
+            r#"{"appearance":{"font":"comic"}}"#,
+        ] {
+            assert!(Settings::from_json(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn standardwerte_wie_im_auftrag() {

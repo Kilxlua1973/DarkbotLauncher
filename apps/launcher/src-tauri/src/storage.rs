@@ -12,7 +12,7 @@ use crate::game::GameState;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageItem {
-    /// `versions`, `libraries`, `assets`, `java`, `instances`, `cache`, `logs`, `trash`
+    /// `versions`, `libraries`, `assets`, `java`, `instances`, `backups`, `cache`, `logs`, `trash`
     key: &'static str,
     bytes: u64,
 }
@@ -35,16 +35,23 @@ pub fn dir_size(dir: &Path) -> u64 {
     total
 }
 
-fn folders(root: &Path) -> [(&'static str, PathBuf); 8] {
+/// Deleted profiles, and what was deleted inside of profiles.
+fn trash(root: &Path) -> Vec<PathBuf> {
+    ["deleted", "removed"].map(|d| root.join("backups").join(d)).into()
+}
+
+fn folders(root: &Path) -> [(&'static str, Vec<PathBuf>); 9] {
     [
-        ("versions", root.join("versions")),
-        ("libraries", root.join("libraries")),
-        ("assets", root.join("assets")),
-        ("java", root.join("java")),
-        ("instances", root.join("instances")),
-        ("cache", root.join("cache")),
-        ("logs", root.join("logs")),
-        ("trash", root.join("backups").join("deleted")),
+        ("versions", vec![root.join("versions")]),
+        ("libraries", vec![root.join("libraries")]),
+        ("assets", vec![root.join("assets")]),
+        ("java", vec![root.join("java")]),
+        ("instances", vec![root.join("instances")]),
+        // Worlds saved by hand, and profiles as they were before they got another version.
+        ("backups", ["profiles", "worlds"].map(|d| root.join("backups").join(d)).into()),
+        ("cache", vec![root.join("cache")]),
+        ("logs", vec![root.join("logs")]),
+        ("trash", trash(root)),
     ]
 }
 
@@ -64,7 +71,10 @@ pub struct StorageView {
 pub async fn storage_usage(state: State<'_, GameState>) -> Result<StorageView, CommandError> {
     let root = state.data_root();
     tokio::task::spawn_blocking(move || StorageView {
-        items: folders(&root).into_iter().map(|(key, p)| StorageItem { key, bytes: dir_size(&p) }).collect(),
+        items: folders(&root)
+            .into_iter()
+            .map(|(key, all)| StorageItem { key, bytes: all.iter().map(|p| dir_size(p)).sum() })
+            .collect(),
         total: dir_size(&root),
     })
     .await
@@ -115,11 +125,11 @@ pub async fn storage_clear_cache(
     result
 }
 
-/// Deleted instances for good (backups/deleted).
+/// Deleted profiles, worlds, mods, pictures and skins for good.
 #[tauri::command]
 pub async fn storage_empty_trash(state: State<'_, GameState>) -> Result<(), CommandError> {
-    let dir = state.data_root().join("backups").join("deleted");
-    tokio::task::spawn_blocking(move || empty_dir(&dir))
+    let all = trash(&state.data_root());
+    tokio::task::spawn_blocking(move || all.iter().try_for_each(|dir| empty_dir(dir)))
         .await
         .map_err(blocking_err)?
         .map_err(|e| CommandError { code: "DELETE_FAILED", message: e.to_string() })

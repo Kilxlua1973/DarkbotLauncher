@@ -2,17 +2,24 @@
 //! (on Windows `http://dbl-bild.localhost/…`). Only pictures the launcher itself lists can be reached
 //! this way, never a path from the window.
 
+use std::path::{Path, PathBuf};
+
 use dbl_content::mods::Kind;
+use dbl_content::names;
 use dbl_content::shots::{self, mime};
 use dbl_content::worlds;
+use dbl_core::paths::DataDirs;
 use tauri::http::{header, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Wry};
+use tauri::{AppHandle, Manager, State, UriSchemeContext, UriSchemeResponder, Wry};
+use uuid::Uuid;
 
 use crate::content::{blocking, game_dir, icon, icon_place};
-use crate::game::GameState;
+use crate::downloads::CommandError;
+use crate::game::{err, GameState};
 
 pub const SCHEME: &str = "dbl-bild";
 const MAX: u64 = 60 * 1024 * 1024;
+const MAX_BACKGROUND: u64 = 20 * 1024 * 1024;
 
 /// `/<what>/<profile>/<name>` with `%20` and the like taken apart.
 fn parts(path: &str) -> Option<(String, String, String)> {
@@ -43,6 +50,10 @@ async fn load(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
             .await
             .ok()?;
     }
+    if what == "hintergrund" {
+        let file = background(state.dirs(), &name)?;
+        return blocking(move || Ok(shots::read_picture(&file, MAX)?.0)).await.ok();
+    }
     match what.as_str() {
         // `name` only makes the address new when the picture changes.
         "profil" => {
@@ -71,6 +82,34 @@ async fn load(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
         }
         _ => None,
     }
+}
+
+/// The player's own picture for the start page.
+fn background(dirs: &DataDirs, name: &str) -> Option<PathBuf> {
+    names::is_plain(name).then(|| dirs.root.join("background").join(name))
+}
+
+/// Copies a picture for the start page and answers its name for `appearance.background`. The
+/// picture that was there before goes: it was only a copy too.
+#[tauri::command]
+pub async fn background_set(state: State<'_, GameState>, path: String) -> Result<String, CommandError> {
+    let dirs = state.dirs().clone();
+    blocking(move || {
+        let (bytes, _) = shots::read_picture(Path::new(&path), MAX_BACKGROUND)
+            .map_err(|_| CommandError::from(dbl_instances::InstanceError::BadPicture))?;
+        let dir = dirs.root.join("background");
+        let io = |e: std::io::Error| err("CONTENT_IO", e.to_string());
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        let name = Uuid::new_v4().to_string();
+        std::fs::write(dir.join(&name), bytes).map_err(io)?;
+        for old in std::fs::read_dir(&dir).map_err(io)?.flatten() {
+            if old.file_name() != name.as_str() && old.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+        Ok(name)
+    })
+    .await
 }
 
 fn answer(bytes: Option<Vec<u8>>) -> Response<Vec<u8>> {
