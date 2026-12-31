@@ -41,6 +41,7 @@ crates/dbl-darkbot/   DarkBot-Konto: Anmeldung, Sitzung, Geräte, Bots, Meldunge
 crates/dbl-download/  Versionen und Download-Motor (docs/DOWNLOADS.md)
 crates/dbl-java/      Java: Mojang-Laufzeiten, Adoptium als Ersatz, Prüfen, Suchen (docs/JAVA.md)
 crates/dbl-instances/ Instanzen auf der Platte: anlegen, auflisten, speichern, löschen (docs/START.md)
+crates/dbl-content/   Inhalt eines Profils, Modrinth, .mrpack (docs/PROFILE.md)
 crates/dbl-import/    Instanzen anderer Launcher finden und lesen (docs/IMPORT.md)
 crates/dbl-launch/    Spielstart: Startbefehl, Natives, Prozess, Live-Log, Crash-Analyse, mclo.gs (docs/START.md)
 crates/dbl-loaders/   Modloader: Fabric und Quilt (docs/LOADER.md)

@@ -22,6 +22,7 @@ Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 | [docs/DOWNLOADS.md](docs/DOWNLOADS.md) | Versionen und Download-Motor |
 | [docs/JAVA.md](docs/JAVA.md) | Java-Laufzeiten |
 | [docs/START.md](docs/START.md) | Instanzen, Spielstart, Log, Crash-Analyse, Tray, Export/Import |
+| [docs/PROFILE.md](docs/PROFILE.md) | Profile, Gruppen, Mods von Modrinth, Modpacks, Skins |
 | [docs/IMPORT.md](docs/IMPORT.md) | Instanzen aus anderen Launchern übernehmen |
 | [docs/LOADER.md](docs/LOADER.md) | Modloader: Fabric und Quilt |
 | [docs/RELEASE.md](docs/RELEASE.md) | **Veröffentlichen:** GitHub, Schlüssel, Signatur, neue Version, Download-Knopf |
@@ -55,6 +56,7 @@ Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung ei
 | `crates/dbl-download` | Versionen, Download-Motor |
 | `crates/dbl-java` | Java-Laufzeiten (Mojang, Adoptium) |
 | `crates/dbl-instances` | Instanzen auf der Platte, Export/Import |
+| `crates/dbl-content` | Mods, Pakete, Welten und Bilder eines Profils, Modrinth, `.mrpack` |
 | `crates/dbl-import` | Instanzen anderer Launcher finden und lesen |
 | `crates/dbl-launch` | Startbefehl, Spielprozess, Log, Crash-Analyse |
 | `crates/dbl-loaders` | Modloader: Fabric und Quilt (Versionslisten, geprüfte Profile) |
