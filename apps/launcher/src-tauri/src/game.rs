@@ -273,6 +273,8 @@ pub async fn instance_create(
         None => Loader::Vanilla,
         Some(NewLoader { kind: LoaderKind::Fabric, version }) => Loader::Fabric { version },
         Some(NewLoader { kind: LoaderKind::Quilt, version }) => Loader::Quilt { version },
+        Some(NewLoader { kind: LoaderKind::Forge, version }) => Loader::Forge { version },
+        Some(NewLoader { kind: LoaderKind::NeoForge, version }) => Loader::NeoForge { version },
     };
     let store = state.store.clone();
     let created = tokio::task::spawn_blocking(move || store.create_with_loader(&name, &version, loader, now()))

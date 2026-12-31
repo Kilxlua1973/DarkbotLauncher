@@ -9,7 +9,7 @@ use dbl_download::install::{InstallSummary, Installer};
 use dbl_download::manifest::VersionType;
 use dbl_download::{Cancel, DownloadError, Downloader, Options, Progress};
 use dbl_java::{JavaError, JavaManager, JavaRequirement, JavaRuntime};
-use dbl_loaders::{profile_id, LoaderClient, LoaderError, LoaderKind, LoaderVersion};
+use dbl_loaders::{profile_id, LoaderClient, LoaderError, LoaderInstaller, LoaderKind, LoaderVersion};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::watch;
@@ -76,7 +76,7 @@ pub enum Target {
 }
 
 impl Target {
-    /// What an instance needs. Forge, NeoForge and the rest are not supported yet.
+    /// What an instance needs. LiteLoader, OptiFine and the rest are not supported yet.
     pub fn of(inst: &Instance) -> Result<Self, CommandError> {
         let minecraft = inst.game.minecraft.clone();
         let loader =
@@ -85,6 +85,8 @@ impl Target {
             Loader::Vanilla => Ok(Self::Version(minecraft.clone())),
             Loader::Fabric { version } => loader(LoaderKind::Fabric, version),
             Loader::Quilt { version } => loader(LoaderKind::Quilt, version),
+            Loader::Forge { version } => loader(LoaderKind::Forge, version),
+            Loader::NeoForge { version } => loader(LoaderKind::NeoForge, version),
             _ => Err(CommandError {
                 code: "LOADER_UNSUPPORTED",
                 message: "Dieser Modloader kommt später. Die Instanz kann noch nicht starten.".into(),
@@ -274,38 +276,58 @@ async fn run_install(
     cancel: Cancel,
 ) -> Result<InstallView, CommandError> {
     let opts = download_options(app);
+    // Forge and NeoForge: an installer that has to run. It needs Minecraft and Java.
+    let mut pending: Option<LoaderInstaller> = None;
     let (tx, forward) = forward_progress(app, "game");
     let result: Result<InstallSummary, CommandError> = async {
-        match target {
-            Target::Version(v) => Ok(installer.install(v, opts.clone(), tx, cancel.clone()).await?),
-            Target::Loader { kind, minecraft, version } => {
-                // The loader's profile first (small), then base version + loader libraries.
-                let id = state.loaders()?.install_profile(&state.dirs, *kind, minecraft, version, &cancel).await?;
-                let base_id = installer.profile_base(&id).await?;
-                let base = installer.install(&base_id, opts.clone(), tx.clone(), cancel.clone()).await?;
-                let result = installer.install_profile_libraries(&id, base, opts.clone(), tx, cancel.clone()).await;
-                // A loader file arrived with another checksum than the saved profile says: fetch
-                // the profile again next time (the saved checksum may be the wrong one). Errors
-                // of the base version above never touch the profile.
-                if let Err(e) = &result {
-                    if matches!(e.root(), DownloadError::HashMismatch { .. } | DownloadError::SizeMismatch { .. }) {
-                        LoaderClient::forget_profile(&state.dirs, *kind, minecraft, version);
-                    }
-                }
-                Ok(result?)
+        let (kind, minecraft, version) = match target {
+            Target::Version(v) => return Ok(installer.install(v, opts.clone(), tx, cancel.clone()).await?),
+            Target::Loader { kind, minecraft, version } => (*kind, minecraft, version),
+        };
+        // First what the loader says about itself (small), then base version + loader libraries.
+        let loaders = state.loaders()?;
+        if kind.has_installer() {
+            pending = loaders.prepare(&state.dirs, kind, minecraft, version, &cancel).await?;
+        } else {
+            loaders.install_profile(&state.dirs, kind, minecraft, version, &cancel).await?;
+        }
+        let base = installer.install(minecraft, opts.clone(), tx.clone(), cancel.clone()).await?;
+        if pending.is_some() {
+            return Ok(base);
+        }
+        let id = target.version_id();
+        let result = installer.install_profile_libraries(&id, base, opts.clone(), tx, cancel.clone()).await;
+        // A loader file arrived with another checksum than the saved profile says: fetch
+        // the profile again next time (the saved checksum may be the wrong one). Errors
+        // of the base version above never touch the profile.
+        if let Err(e) = &result {
+            if matches!(e.root(), DownloadError::HashMismatch { .. } | DownloadError::SizeMismatch { .. }) {
+                LoaderClient::forget_profile(&state.dirs, kind, minecraft, version);
             }
         }
+        Ok(result?)
     }
     .await;
     let _ = forward.await;
-    let s = result?;
+    let mut s = result?;
 
     // Then the matching Java (already installed → only checked, no download).
     let req = JavaRequirement::from_version_json(s.java.as_ref());
     let (tx, forward) = forward_progress(app, "java");
-    let runtime = java.ensure(&req, opts, tx, cancel, true).await;
+    let runtime = java.ensure(&req, opts.clone(), tx, cancel.clone(), true).await;
     let _ = forward.await;
     let runtime = runtime?;
+
+    if let Some(loader) = pending {
+        let (tx, forward) = forward_progress(app, "loader");
+        let done = state.loaders()?.run_installer(&state.dirs, &loader, &runtime.java, opts, tx, &cancel).await;
+        let _ = forward.await;
+        let done = done?;
+        s.version = target.version_id();
+        s.downloaded += done.downloaded;
+        s.skipped += done.skipped;
+        s.bytes += done.bytes;
+    }
 
     Ok(InstallView {
         version: s.version,
@@ -331,7 +353,8 @@ pub fn download_options(app: &AppHandle) -> Options {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PhaseProgress {
-    /// `game` or `java`
+    /// `game`, `java` or `loader` (the installer of Forge and NeoForge: first its files, then
+    /// its steps, with `totalBytes` 0)
     phase: &'static str,
     #[serde(flatten)]
     progress: Progress,
@@ -402,7 +425,11 @@ mod tests {
         assert_eq!(Target::of(&inst).unwrap().version_id(), "fabric-loader-0.17.2-1.21.4");
         inst.game.loader = Loader::Quilt { version: "0.29.0-beta.3".into() };
         assert_eq!(Target::of(&inst).unwrap().version_id(), "quilt-loader-0.29.0-beta.3-1.21.4");
-        inst.game.loader = Loader::Forge { version: "54.0.0".into() };
+        inst.game.loader = Loader::Forge { version: "54.1.22".into() };
+        assert_eq!(Target::of(&inst).unwrap().version_id(), "1.21.4-forge-54.1.22");
+        inst.game.loader = Loader::NeoForge { version: "21.4.157".into() };
+        assert_eq!(Target::of(&inst).unwrap().version_id(), "neoforge-21.4.157");
+        inst.game.loader = Loader::LiteLoader { version: "1.12.2".into() };
         assert_eq!(Target::of(&inst).unwrap_err().code, "LOADER_UNSUPPORTED");
     }
 }
