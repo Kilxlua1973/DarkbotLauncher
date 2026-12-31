@@ -122,34 +122,23 @@ Sobald du ein Code-Signing-Zertifikat hast, gibt es zwei Wege:
 
 Ohne Signatur warnt die Action „Windows-Installer ist NICHT signiert“. Veröffentlichen geht trotzdem. Windows zeigt dann
 beim ersten Start „Der Computer wurde durch Windows geschützt“, weiter geht es mit **Weitere Informationen → Trotzdem
-ausführen**. Ob die erste Version so herauskommt oder auf ein Zertifikat wartet, entscheidest du.
+ausführen**. 0.1.0 ist so herausgekommen, ein Zertifikat lässt sich jederzeit nachrüsten.
 
 macOS: Ohne Apple-Entwicklerkonto (99 $/Jahr) blockt der Mac die App beim ersten Öffnen. Dann einmal
 **Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen**.
 
 ## Die erste Version (0.1.0)
 
-Version und CHANGELOG sind schon eingetragen, `bump` ist dafür nicht nötig.
+Veröffentlicht am 31.12.2026, vorher auf einem frischen Windows geprüft: installieren, starten, Minecraft mit Fabric und
+Java laden, entfernen. Mojang hat die App am selben Tag freigegeben.
 
-1. Update-Schlüssel anlegen (Abschnitt 3 oben). Ohne ihn kann sich genau diese Version nie selbst aktualisieren.
-2. Den fertigen Stand hochladen (Abschnitt 2 oben). `git log -1 origin/main` muss danach seinen neuesten Commit zeigen,
-   sonst baut GitHub einen alten Stand.
-3. Unter **Actions** muss „CI“ grün sein. Dann den Tag setzen und hochladen. `origin/main` ist genau der Stand, den GitHub
-   geprüft hat, egal welcher Zweig gerade offen ist:
-   ```bash
-   cd ~/DarkbotLauncher
-   git fetch origin
-   git tag v0.1.0 origin/main
-   git push origin v0.1.0
-   ```
-4. Weiter bei „Jede neue Version“ ab Schritt 3. Windows warnt beim Testen: **Weitere Informationen → Trotzdem ausführen**.
+Steht beim Anmelden „Mojang lässt den Darkbot Launcher gerade nicht zu“, haben Microsoft und Xbox die Anmeldung schon
+angenommen, aber Mojang kennt die App-Kennung des Launchers (noch) nicht. Dann:
 
-Mojang hat die App freigegeben (Bescheid vom 31.12.2026). Auf **Publish** erst klicken, wenn
-
-- du dich mit einer Version aus dem Entwurf wirklich angemeldet hast und ein Spiel startet. Das ließ sich vorher nicht
-  testen. Steht beim Anmelden „Mojang lässt den Darkbot Launcher gerade nicht zu“, gilt die Freigabe noch nicht überall:
-  ein paar Stunden später noch einmal versuchen.
-- die Windows-Signatur geklärt ist (Abschnitt 4 oben).
+1. Ein paar Stunden warten und noch einmal versuchen. Am Launcher muss dafür nichts geändert werden.
+2. Klappt es nach ein, zwei Tagen immer noch nicht: Im Antrag an Mojang muss genau die Kennung stehen, die im Launcher
+   steckt (`CLIENT_ID` in `crates/dbl-auth/src/config.rs`, im Azure-Portal „Anwendungs-ID (Client)“). Stand dort eine
+   andere, zum Beispiel die Objekt- oder Verzeichnis-ID, den Antrag mit der richtigen noch einmal schicken.
 
 ## Jede neue Version
 
@@ -168,13 +157,15 @@ Mojang hat die App freigegeben (Bescheid vom 31.12.2026). Auf **Publish** erst k
    git tag v0.2.0
    git push --atomic origin main v0.2.0
    ```
-3. Unter **Actions** laufen „CI“ (die Tests) und „Release“ (ca. 20–30 Minuten: vier Builds, am Ende „Updates prüfen“).
+3. Unter **Actions** laufen „CI“ (die Tests) und „Release“ (ca. 20–30 Minuten: vier Builds, am Ende „Updates prüfen“ und
+   „Frisches Windows“: installieren, benutzen, entfernen).
    „Release“ wartet nicht auf die Tests. Weiter erst, wenn **beide grün** sind und bei „CI“ keine Warnung zu Windows oder
    macOS steht. Ist ein Build rot: **Re-run failed jobs**. Ist nur „Updates prüfen“ rot, steht dort, welchen Build du neu
    startest (das Symbol neben seinem Namen).
 4. Unter **Releases** liegt jetzt ein **Entwurf** mit allen Installern. Einen davon herunterladen und testen.
 5. **Publish release** klicken. Ab jetzt finden installierte Launcher das Update (beim Start und alle 30 Minuten), laden
-   es im Hintergrund und installieren es beim Beenden oder per „Jetzt neu starten“.
+   es im Hintergrund und installieren es beim Beenden oder per „Jetzt neu starten“. Unter **Actions** läuft dann
+   „Update-Probe“: Ein frisches Windows bekommt die vorige Version, und die muss sich selbst aktualisieren.
 6. Den Download auf der Webseite eintragen (nächster Abschnitt).
 
 Etwas stimmt nicht? Das Release löschen und sofort eine korrigierte Version (z. B. 0.2.1) nachschieben. Launcher, die die

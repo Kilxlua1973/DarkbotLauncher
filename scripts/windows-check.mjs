@@ -3,6 +3,10 @@
 // Still installieren, starten, bedienen (über die Fernsteuerung von WebView2), Minecraft mit Fabric und Java laden,
 // beide Wege der Microsoft-Anmeldung bis zu Microsofts Seite gehen, beenden, entfernen. Angemeldet wird niemand.
 // Das Ergebnis steht auch auf der Übersichtsseite des Laufs. Läuft in release.yml, nur für Windows.
+//
+// Nach dem Veröffentlichen, mit dem Installer der vorigen Version (update-check.yml):
+//   node scripts/windows-check.mjs ORDNER-MIT-INSTALLER BILDER-ORDNER 0.2.0
+// Sie muss 0.2.0 selbst finden, laden und sich damit ersetzen.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -249,8 +253,27 @@ async function use(ui, texts, out) {
   desktopPicture(join(out, '8-fenster.png'));
 }
 
-async function main([folder, out]) {
-  if (process.platform !== 'win32' || !folder || !out) throw new Error('Aufruf (nur Windows): node scripts/windows-check.mjs INSTALLER-ORDNER BILDER-ORDNER');
+/** Die installierte vorige Version holt sich `version` und startet neu. */
+async function replaceItself(ui, texts, version, out, installed) {
+  const before = installed();
+  await ui.see(texts['update.ready'].replace('{version}', version), 180);
+  await ui.picture(join(out, '1-update-bereit.png'));
+  check(`${before} findet und lädt ${version}`, before !== version);
+  await ui.click(texts['update.restart']);
+  ui.ws.close();
+  await until(() => installed() === version, 180);
+  check(`${version} ist installiert`, installed() === version, installed());
+  const next = await Ui.open();
+  await next.see(texts['update.installed'], 60);
+  await sleep(2000);
+  await next.picture(join(out, '2-nach-dem-update.png'));
+  check('Der Launcher ist von selbst wieder da und sagt, was neu ist', running() === 1, String(running()));
+  next.ws.close();
+  check('Schließen beendet den Launcher', await close());
+}
+
+async function main([folder, out, version]) {
+  if (process.platform !== 'win32' || !folder || !out) throw new Error('Aufruf (nur Windows): node scripts/windows-check.mjs INSTALLER-ORDNER BILDER-ORDNER [NEUE-VERSION]');
   mkdirSync(out, { recursive: true });
   const files = readdirSync(folder, { recursive: true }).map((f) => join(folder, f));
   const setup = files.find((f) => /_x64-setup\.exe$/.test(f));
@@ -259,14 +282,15 @@ async function main([folder, out]) {
   const exe = join(home, EXE);
   const links = [join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs', `${NAME}.lnk`), join(homedir(), 'Desktop', `${NAME}.lnk`)];
   const entry = () => spawnSync('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`], { encoding: 'utf8' });
+  const installed = () => /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(entry().stdout)?.[1];
   if (!setup) throw new Error(`Kein Installer in ${folder}`);
   console.log(powershell('(Get-CimInstance Win32_OperatingSystem).Caption + " " + [Environment]::OSVersion.Version'));
   if (existsSync(exe) || existsSync(join(homedir(), '.darkbot-launcher'))) throw new Error('Hier war der Launcher schon einmal, das ist kein frisches Windows.');
 
-  const installed = spawnSync(setup, ['/S'], { timeout: 240_000 });
-  check('Installieren ohne Rückfrage', installed.status === 0 && existsSync(exe), `Ende ${installed.status}`);
+  const { status } = spawnSync(setup, ['/S'], { timeout: 240_000 });
+  check('Installieren ohne Rückfrage', status === 0 && existsSync(exe), `Ende ${status}`);
   if (!existsSync(exe)) return;
-  check('Startmenü, Desktop und „Apps“', links.every(existsSync) && entry().status === 0, /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(entry().stdout)?.[1]);
+  check('Startmenü, Desktop und „Apps“', links.every(existsSync) && entry().status === 0, installed());
   const foreign = missingOnFreshWindows(imports(readFileSync(exe)));
   check('Braucht nichts, was auf einem frischen Windows fehlt', foreign.length === 0, foreign.join(', '));
 
@@ -280,6 +304,7 @@ async function main([folder, out]) {
     ui = await Ui.open();
     const texts = (await ui.see([en['nav.instances'], de['nav.instances']], 60)) === de['nav.instances'] ? de : en;
     check('Launcher startet', true, `${((Date.now() - began) / 1000).toFixed(1)} s`);
+    if (version) return await replaceItself(ui, texts, version, out, installed);
     await use(ui, texts, out);
 
     // Ein zweiter Start holt nur das offene Fenster nach vorn.

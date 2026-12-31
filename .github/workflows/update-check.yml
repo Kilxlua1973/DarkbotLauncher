@@ -1,0 +1,44 @@
+# Nach „Publish“: Ein frisches Windows bekommt die vorige Version, und die muss sich die neue selbst holen
+# (docs/RELEASE.md). Geht das nicht, bekommt auch sonst niemand das Update.
+name: Update-Probe
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Vorige Version aktualisiert sich
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Installer der vorigen Version holen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName --jq '.[].tagName' > versionen
+          new=$(sed -n 1p versionen); old=$(sed -n 2p versionen)
+          if [ -z "$old" ]; then echo "::notice::Erste Version, es gibt noch nichts zu aktualisieren."; exit 0; fi
+          gh release download "$old" --pattern '*_x64-setup.exe' --dir installer
+          echo "NEW_VERSION=${new#v}" >> "$GITHUB_ENV"
+
+      - name: Aktualisieren lassen
+        if: env.NEW_VERSION != ''
+        run: node --experimental-strip-types scripts/windows-check.mjs installer bilder $env:NEW_VERSION
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.NEW_VERSION != ''
+        with:
+          name: update-probe
+          path: bilder
