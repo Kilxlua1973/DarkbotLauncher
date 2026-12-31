@@ -125,7 +125,7 @@ export function Figure3D({ look, height, label, behind = false }: Props) {
       tabIndex={0}
       // Während ein Spiel läuft, bekommt es die ganze Leistung.
       className={`dbl-figure ${still || playing ? 'dbl-figure--still' : ''}`}
-      style={{ fontSize: `calc(${height / 32} * var(--u))` }}
+      style={{ '--figure': `calc(${height / 32} * var(--u))` } as CSSProperties}
       onPointerDown={(e) => {
         drag.current = { x: e.clientX, y: e.clientY };
         e.currentTarget.setPointerCapture(e.pointerId);

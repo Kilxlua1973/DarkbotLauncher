@@ -92,6 +92,20 @@ describe('applyTheme', () => {
     expect(root.style.getPropertyValue('--dbl-font-family')).toBe('"Inter Variable", "Inter"');
   });
 
+  it('Schrift: Überschriften in der Pixelschrift, sonst was gewählt ist', () => {
+    const root = document.createElement('div');
+    const fonts = (font: 'pixel' | 'system' | 'mono' | 'own', ownFont = '') => {
+      applyTheme(BUILTIN_THEMES.darkbot!, { ...prefs, appearance: { font, ownFont, sidebarLabels: false } }, root);
+      return ['--dbl-font-head', '--dbl-font-family'].map((name) => root.style.getPropertyValue(name));
+    };
+    expect(fonts('pixel')).toEqual(["'Darkblock'", '"Inter Variable", "Inter"']);
+    expect(fonts('system')).toEqual(['system-ui', 'system-ui']);
+    expect(fonts('own', 'Verdana')).toEqual(['"Verdana Variable", "Verdana"', '"Verdana Variable", "Verdana"']);
+    // Noch kein Name: Es bleibt die normale.
+    expect(fonts('own')[0]).toBe("'Darkblock'");
+    expect(root.dataset.sidebarLabels).toBe('false');
+  });
+
   it('CSS-Variablennamen passen zu Rust (kebab-case)', () => {
     expect(cssVarName('primaryText')).toBe('--dbl-primary-text');
     expect(cssVarName('textMuted')).toBe('--dbl-text-muted');

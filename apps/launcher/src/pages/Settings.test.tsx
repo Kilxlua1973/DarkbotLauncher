@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pkg from '../../package.json';
 import { CATEGORIES, findSections, SECTIONS, type SectionId } from '../components/settings/sections';
 import { useNav } from '../stores/navigation';
-import { useSettings } from '../stores/settings';
-import { endRust, mockRust } from '../test/darkbot';
+import { useNotices } from '../stores/notices';
+import { APPEARANCE, useSettings } from '../stores/settings';
+import { endRust, fail, mockRust } from '../test/darkbot';
 import { ACCENT_PRESETS } from '../theme/accent';
 import { Settings } from './Settings';
 
@@ -38,7 +39,7 @@ const search = () => screen.getByRole('textbox', { name: 'Einstellungen durchsuc
 const headings = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 beforeEach(() => {
-  useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null, fontScale: 1 });
+  useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null, fontScale: 1, appearance: APPEARANCE });
   useNav.setState({ page: 'settings', profile: null, past: [], future: [] });
 });
 afterEach(endRust);
@@ -233,6 +234,57 @@ describe('Einstellungen', () => {
     expect(screen.queryByRole('button', { name: 'Verzeichnis öffnen' })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getAllByText('Das geht nur in der Desktop-App.')).toHaveLength(2);
+  });
+});
+
+describe('Schrift und Startseite', () => {
+  const look = () => useSettings.getState().appearance;
+  const design = async (more?: Record<string, unknown>) => {
+    const rust = show(more);
+    await userEvent.click(screen.getByRole('button', { name: 'Design' }));
+    return rust;
+  };
+
+  it('Schrift, Effekt und Schalter gelten sofort', async () => {
+    await design();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Schriftart' }), 'Schreibmaschine (Mono)');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Effekt auf der Startseite' }), 'Schnee');
+    await userEvent.click(screen.getByRole('switch', { name: 'Spielfigur bewegt sich' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Namen in der Seitenleiste' }));
+    expect(look()).toEqual({ ...APPEARANCE, font: 'mono', effect: 'snow', figureMoves: false, sidebarLabels: false });
+  });
+
+  it('eine eigene Schrift: erst der Name, und nur, was in Schriftnamen vorkommt', async () => {
+    await design();
+    expect(screen.queryByRole('textbox', { name: 'Name der Schrift' })).toBeNull();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Schriftart' }), 'Eigene');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name der Schrift' }), 'Comic "Sans"; MS{Enter}');
+    expect(look()).toMatchObject({ font: 'own', ownFont: 'Comic Sans MS' });
+    expect(screen.getByRole('textbox', { name: 'Name der Schrift' })).toHaveValue('Comic Sans MS');
+  });
+
+  it('eigenes Bild wählen und zurück zu unserer Welt', async () => {
+    const rust = await design({ 'plugin:dialog|open': '/bilder/meins.png', background_set: 'hintergrund-1.png' });
+    expect(screen.queryByRole('button', { name: 'Unsere Welt' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Bild wählen' }));
+    expect(await screen.findByText('Du benutzt ein eigenes Bild.')).toBeInTheDocument();
+    expect(rust.sent('background_set')).toEqual([{ path: '/bilder/meins.png' }]);
+    expect(look().background).toBe('hintergrund-1.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Unsere Welt' }));
+    expect(look().background).toBe('');
+  });
+
+  it('Abbrechen ändert nichts, ein kaputtes Bild wird gesagt', async () => {
+    useNotices.setState({ list: [], shown: [] });
+    let chosen: string | null = null;
+    const rust = await design({ 'plugin:dialog|open': () => chosen, background_set: fail('PICTURE_INVALID') });
+    await userEvent.click(screen.getByRole('button', { name: 'Bild wählen' }));
+    expect(rust.sent('background_set')).toEqual([]);
+    expect(useNotices.getState().list).toEqual([]);
+    chosen = '/bilder/kaputt.png';
+    await userEvent.click(screen.getByRole('button', { name: 'Bild wählen' }));
+    await waitFor(() => expect(useNotices.getState().list).toMatchObject([{ bad: true, text: 'Dieses Bild geht nicht. Nimm PNG, JPG, WebP oder GIF mit höchstens 20 MB.' }]));
+    expect(look().background).toBe('');
   });
 });
 
