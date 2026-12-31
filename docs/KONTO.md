@@ -71,7 +71,8 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
 - Abmelden geht auch ohne Verbindung. Das Gerät steht dann bei DarkBot noch in der Liste und lässt sich dort beenden.
 - Rollen vergibt nur der Server: `nutzer` → user, `team` → moderator, `owner` → owner. Sie steuern hier nur die Anzeige.
 - Ein Konto ohne bestätigte E-Mail oder ohne verlangte zweistufige Anmeldung bleibt angemeldet, sieht aber keine Daten,
-  bis das in der DarkBot-App nachgeholt ist. „Kein Bot zugeordnet“ ist ein normaler Zustand, kein Fehler.
+  bis das nachgeholt ist. Der Knopf „Zu deinem DarkBot-Konto“ öffnet dafür `https://dark-bot.eu/app/konto.html`. „Kein
+  Bot zugeordnet“ ist ein normaler Zustand, kein Fehler.
 
 ## Für Entwickler
 
@@ -93,7 +94,7 @@ Zeigt Konto und Rolle, den Status je Plattform, die eigenen Bots, die letzten Me
   `darkbot_login_open_browser(attemptId)`, `darkbot_login_confirm(attemptId)` und `darkbot_login_cancel(attemptId?)`.
 - **Konto:** `darkbot_state()` (ohne Netz), `darkbot_overview()`, `darkbot_messages(before?)`,
   `darkbot_messages_read(ids?)` (höchstens 100 IDs, ohne: alle), `darkbot_devices()`, `darkbot_device_end(deviceId)`,
-  `darkbot_logout()`, `darkbot_open_page(page)` mit `privacy`, `terms` oder `app`.
+  `darkbot_logout()`, `darkbot_open_page(page)` mit `privacy`, `terms` oder `account`.
 - **Ereignisse:** `darkbot-login` (nächster Schritt), `darkbot-login-failed` (Versuch vorbei), `darkbot-changed`
   (`darkbot_state` neu lesen).
 - Zeiten sind Unix-Sekunden. Fehler tragen `code`, `retryable`, `retryAfter` (Bremse), `notice` (Satz von DarkBot) und

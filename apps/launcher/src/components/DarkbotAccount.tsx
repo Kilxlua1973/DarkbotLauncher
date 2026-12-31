@@ -60,8 +60,8 @@ function AccountCard({ state, account, signOut }: Props) {
         <ConfirmSignOut text={t('darkbot.signOutConfirm')} busy={out.isPending} onYes={() => out.mutate()} onNo={cancel} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <PageButton page="app" className={PRIMARY}>
-            {t('darkbot.controlCenter')}
+          <PageButton page="account" className={PRIMARY}>
+            {t('darkbot.openAccount')}
           </PageButton>
           <button type="button" onClick={() => setAsking(true)} className={SECONDARY}>
             {t('darkbot.signOut')}

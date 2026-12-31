@@ -164,8 +164,8 @@ export const loginConfirm = (attemptId: string) => call<void>('darkbot_login_con
 export const loginCancel = (attemptId: string | null) => call<void>('darkbot_login_cancel', { attemptId });
 export const loginOpenBrowser = (attemptId: string) => call<void>('darkbot_login_open_browser', { attemptId });
 
-/** Feste Seiten von DarkBot, geöffnet von Rust; `app` ist das Control Center. */
-export const openPage = (page: 'privacy' | 'terms' | 'app') => call<void>('darkbot_open_page', { page });
+/** Feste Seiten von DarkBot, geöffnet von Rust. Auf `account` verwaltet man sein Konto. */
+export const openPage = (page: 'privacy' | 'terms' | 'account') => call<void>('darkbot_open_page', { page });
 
 export const logout = () => call<{ confirmed: boolean }>('darkbot_logout');
 export async function loadOverview(): Promise<Overview> {

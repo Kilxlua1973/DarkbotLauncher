@@ -380,7 +380,7 @@ describe('signed in', () => {
   ] as const)('%s missing: says what to do and asks only for the devices', async (gate, code, title) => {
     const locked = no(problem(code));
     const rust = show(signedIn({ darkbot_overview: () => overview({ profile: ok({ ...PROFILE, gate }), platforms: locked, bots: locked }) }));
-    expect(await screen.findByRole('region', { name: title })).toHaveTextContent('Control Center');
+    expect(await screen.findByRole('region', { name: title })).toHaveTextContent('auf der Seite deines DarkBot-Kontos');
     expect(await screen.findByText('DarkBot Launcher (Linux)')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Deine Bots' })).toBeNull();
@@ -422,10 +422,10 @@ describe('signed in', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('opens the Control Center', async () => {
+  it('opens the page where one manages the account', async () => {
     const rust = show(signedIn({ darkbot_open_page: null }));
-    await click('Zum Control Center');
-    expect(rust.sent('darkbot_open_page')).toEqual([{ page: 'app' }]);
+    await click('Zu deinem DarkBot-Konto');
+    expect(rust.sent('darkbot_open_page')).toEqual([{ page: 'account' }]);
   });
 });
 

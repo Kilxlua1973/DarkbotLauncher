@@ -56,7 +56,7 @@ pub fn page(name: &str) -> Option<&'static str> {
         "privacy" => Some("https://dark-bot.eu/datenschutz"),
         "terms" => Some("https://dark-bot.eu/nutzungsbedingungen"),
         // Hier bestätigt man seine E-Mail oder richtet die zweistufige Anmeldung ein.
-        "app" => Some("https://dark-bot.eu/app/"),
+        "account" => Some("https://dark-bot.eu/app/konto.html"),
         _ => None,
     }
 }
@@ -70,9 +70,15 @@ mod tests {
         let e = Endpoint::default();
         assert_eq!(e.url("/ich"), "https://dark-bot.eu/api/app/v1/ich");
         assert!(e.https());
-        for name in ["privacy", "terms", "app"] {
+    }
+
+    #[test]
+    fn pages_for_the_browser_are_fixed() {
+        for name in ["privacy", "terms"] {
             assert!(page(name).unwrap().starts_with("https://dark-bot.eu/"), "{name}");
         }
+        // Unter /app/ liegt nur der Download der App.
+        assert_eq!(page("account"), Some("https://dark-bot.eu/app/konto.html"));
         assert_eq!(page("https://example.org"), None);
     }
 
