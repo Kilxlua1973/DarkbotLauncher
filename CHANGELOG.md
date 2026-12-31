@@ -2,6 +2,9 @@
 
 ## Unveröffentlicht
 
+- Reicht die Grafik eines Computers für Minecraft nicht, sagt der Launcher das jetzt auch bei den neuesten Versionen. Unter
+  Linux nennt er das Programm „xrandr“, wenn es für alte Versionen fehlt.
+
 ## 0.1.2 – 2026-12-31
 
 - „Update verfügbar“: Gibt es eine neue Version, steht das groß oben im Launcher. Ein Klick auf „Aktualisieren“ lädt sie,

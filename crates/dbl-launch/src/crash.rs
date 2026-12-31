@@ -20,6 +20,7 @@ pub const ALL_CODES: &[&str] = &[
     "BAD_JVM_ARGUMENT",
     "MISSING_MOD",
     "GRAPHICS_DRIVER",
+    "XRANDR_MISSING",
     "NATIVES",
     "JVM_CRASH",
     "UNKNOWN_CRASH",
@@ -58,6 +59,12 @@ pub fn analyze(lines: &[String], exit_code: Option<i32>, stopped_by_user: bool) 
             out.push(Finding { code, detail });
         }
     };
+    // Minecraft 26 tries Vulkan and OpenGL. One of the two may fail, that is normal.
+    let no_backend =
+        ["Vulkan", "OpenGL"].iter().all(|b| lines.iter().any(|l| l.contains(&format!("Failed to create backend {b}"))));
+    if no_backend {
+        add("GRAPHICS_DRIVER", None);
+    }
     for line in lines {
         let l = line.as_str();
         if l.contains("java.lang.OutOfMemoryError") {
@@ -83,9 +90,15 @@ pub fn analyze(lines: &[String], exit_code: Option<i32>, stopped_by_user: bool) 
             || l.contains("GLFW error 65543")
             || l.contains("The driver does not appear to support OpenGL")
             || l.contains("Pixel format not accelerated")
-            || l.contains("No OpenGL context found")
+            // "~~ERROR~~": a detail of every old crash report without a window, not the cause.
+            || (l.contains("No OpenGL context found") && !l.contains("~~ERROR~~"))
+            // Windows' own OpenGL 1.1, when there is no driver at all.
+            || (l.contains("not available in the current context was called") && l.contains("Render thread"))
         {
             add("GRAPHICS_DRIVER", None);
+        }
+        if l.contains("LinuxDisplay.getAvailableDisplayModes") {
+            add("XRANDR_MISSING", None);
         }
         if l.contains("java.lang.UnsatisfiedLinkError") || l.contains("Failed to locate library") {
             add("NATIVES", None);
@@ -137,6 +150,29 @@ mod tests {
         assert_eq!(f[0].code, "NATIVES");
         let f = analyze(&lines("# A fatal error has been detected by the Java Runtime Environment:"), Some(134), false);
         assert_eq!(f[0].code, "JVM_CRASH");
+    }
+
+    /// Lines from real starts without a graphics driver (Windows, Linux) and without `xrandr`.
+    #[test]
+    fn graphics_problems() {
+        let codes = |s: &str| analyze(&lines(s), Some(1), false).iter().map(|f| f.code).collect::<Vec<_>>();
+        let vulkan = "<log4j:Message><![CDATA[Failed to create backend Vulkan]]></log4j:Message>";
+        let opengl = "<log4j:Message><![CDATA[Failed to create backend OpenGL]]></log4j:Message>";
+        assert_eq!(codes(&format!("{vulkan}\n{opengl}")), ["GRAPHICS_DRIVER"]);
+        assert_eq!(codes(vulkan), ["UNKNOWN_CRASH"], "without Vulkan the game takes OpenGL");
+        let fatal = "FATAL ERROR in native method: [LWJGL] Thread[#3,Render thread,5,main]: No context is current or \
+                     a function that is not available in the current context was called. The JVM will abort execution.";
+        assert_eq!(codes(&format!("{vulkan}\n{fatal}")), ["GRAPHICS_DRIVER"]);
+
+        let xrandr = "Caused by: java.lang.ArrayIndexOutOfBoundsException: 0\n\
+                      \tat org.lwjgl.opengl.LinuxDisplay.getAvailableDisplayModes(LinuxDisplay.java:951)";
+        let detail = "\tOpenGL: ~~ERROR~~ RuntimeException: No OpenGL context found in the current thread.";
+        assert_eq!(codes(&format!("{xrandr}\n{detail}")), ["XRANDR_MISSING"]);
+        assert_eq!(codes(detail), ["UNKNOWN_CRASH"]);
+        assert_eq!(
+            codes("java.lang.RuntimeException: No OpenGL context found in the current thread."),
+            ["GRAPHICS_DRIVER"]
+        );
     }
 
     #[test]
