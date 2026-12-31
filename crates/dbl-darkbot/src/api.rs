@@ -586,11 +586,14 @@ impl DarkbotClient {
     }
 }
 
-/// `nicht_angemeldet` beim ersten Schritt: DarkBot nimmt diese Person gerade nicht an (z. B. sind neue
-/// Konten abgeschaltet). Dann gilt der Satz von DarkBot.
+/// Beim ersten Schritt gilt der Satz von DarkBot, wenn es diese Person gerade nicht annimmt
+/// (`nicht_angemeldet`, z. B. sind neue Konten abgeschaltet) oder den Code für das neue Gerät nicht
+/// verschicken konnte (`nicht_eingerichtet`).
 pub(crate) fn first_step_error(e: CallError) -> DarkbotError {
     match e {
-        CallError::Refused(r) if r.code == "nicht_angemeldet" => DarkbotError::LoginRejected { notice: r.notice() },
+        CallError::Refused(r) if matches!(r.code.as_str(), "nicht_angemeldet" | "nicht_eingerichtet") => {
+            DarkbotError::LoginRejected { notice: r.notice() }
+        }
         other => other.into(),
     }
 }

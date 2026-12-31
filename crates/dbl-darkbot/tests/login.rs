@@ -225,11 +225,15 @@ async fn a_wrong_code_and_a_refused_person() {
     w.once("POST", "/anmeldung/bot", refuse(400, "code_falsch")).await;
     assert_eq!(w.service.login_code(CODE, true).await.unwrap_err(), DarkbotError::CodeWrong);
     assert_eq!(w.service.state().await.unwrap().login, None);
-    // Neue Konten abgeschaltet: DarkBots eigener Satz erklärt es.
-    w.once("POST", "/anmeldung/bot", refuse(401, "nicht_angemeldet")).await;
-    let notice = Some("Satz von DarkBot".to_string());
-    assert_eq!(w.service.login_code(CODE, true).await.unwrap_err(), DarkbotError::LoginRejected { notice });
-    assert_eq!(w.count("/anmeldung/bot").await, 2, "nie von selbst wiederholt");
+    // Neue Konten abgeschaltet, oder die Mail mit dem Code für das neue Gerät ging nicht hinaus: DarkBots
+    // eigener Satz erklärt es.
+    for (status, code) in [(401, "nicht_angemeldet"), (503, "nicht_eingerichtet")] {
+        w.once("POST", "/anmeldung/bot", refuse(status, code)).await;
+        let notice = Some("Satz von DarkBot".to_string());
+        assert_eq!(w.service.login_code(CODE, true).await.unwrap_err(), DarkbotError::LoginRejected { notice });
+        assert_eq!(w.service.state().await.unwrap().login, None);
+    }
+    assert_eq!(w.count("/anmeldung/bot").await, 3, "nie von selbst wiederholt");
 }
 
 #[tokio::test]
