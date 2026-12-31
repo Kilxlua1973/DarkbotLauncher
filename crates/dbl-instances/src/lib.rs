@@ -57,6 +57,8 @@ pub enum InstanceError {
     InUse(PathBuf),
     #[error("„{}“ konnte nicht kopiert werden: {cause}", .path.display())]
     Copy { path: PathBuf, cause: String },
+    #[error("Die Instanz konnte nicht gelöscht werden: {0}")]
+    Delete(String),
 }
 
 impl InstanceError {
@@ -74,6 +76,7 @@ impl InstanceError {
             Self::NoSpace => "INSTANCE_NO_SPACE",
             Self::InUse(_) => "INSTANCE_IN_USE",
             Self::Copy { .. } => "INSTANCE_COPY",
+            Self::Delete(_) => "DELETE_FAILED",
         }
     }
 
@@ -339,7 +342,8 @@ impl InstanceStore {
         let trash = self.dirs.backups().join("deleted");
         std::fs::create_dir_all(&trash).map_err(|e| io(&e))?;
         let target = trash.join(format!("{id}-{now}"));
-        std::fs::rename(&dir, &target).map_err(|e| io(&e))?;
+        // Windows moves no folder while a program still has a file in it open.
+        std::fs::rename(&dir, &target).map_err(|e| InstanceError::Delete(e.to_string()))?;
         Ok(target)
     }
 
@@ -621,7 +625,11 @@ impl InstanceStore {
             let mut written: u64 = 0;
             for i in 0..zip.len() {
                 let mut entry = zip.by_index(i).map_err(z)?;
-                let Some(path) = entry.enclosed_name() else { return Err(bad("unsicherer Pfad")) };
+                if entry.name().map_err(z)?.split(['/', '\\']).any(|part| part == "..") {
+                    return Err(bad("unsicherer Pfad"));
+                }
+                // Windows knows fewer names than the other systems: `Haus?.nbt` becomes `Haus-.nbt`.
+                let path = entry.mangled_name().map_err(z)?;
                 let Ok(rel) = path.strip_prefix(".minecraft") else { continue };
                 // Links in the archive are never created (could point anywhere).
                 if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
@@ -635,7 +643,7 @@ impl InstanceStore {
                 if let Some(parent) = out.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| copy::at(rel, &e))?;
                 }
-                let mut w = std::fs::File::create(&out).map_err(|e| copy::at(rel, &e))?;
+                let mut w = create_free(&out).map_err(|e| copy::at(rel, &e))?;
                 let left = MAX_IMPORT_BYTES - written;
                 let n = std::io::copy(&mut std::io::Read::take(&mut entry, left + 1), &mut w)
                     .map_err(|e| unpack_error(rel, &e))?;
@@ -674,6 +682,22 @@ pub fn discard(dir: &Path) -> std::io::Result<()> {
         }
     }
     std::fs::remove_dir_all(dir)
+}
+
+/// Creates the file, or `name (2)` if there is one with this name already: `Karte.txt` and
+/// `karte.txt` are two files on Linux, but the same one on Windows and macOS.
+fn create_free(path: &Path) -> std::io::Result<std::fs::File> {
+    let text = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let (name, end) = (text(path.file_stem()), text(path.extension()));
+    let mut result = std::fs::File::create_new(path);
+    for n in 2..100 {
+        if !result.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists) {
+            break;
+        }
+        let dot = if end.is_empty() { "" } else { "." };
+        result = std::fs::File::create_new(path.with_file_name(format!("{name} ({n}){dot}{end}")));
+    }
+    result
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> InstanceResult<()> {
@@ -1268,6 +1292,64 @@ mod tests {
         assert_eq!(imported.linked_game_dir, None);
         assert!(s.game_dir(&imported).join("options.txt").is_file());
         assert_eq!(s.list().0.len(), 2, "failed imports left nothing behind");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_zip_from_another_system_loses_nothing() {
+        use std::io::Write;
+        let (s, home) = store("other-system");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let path = home.join("a.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        w.start_file(FILE, opts).unwrap();
+        w.write_all(a.to_json().unwrap().as_bytes()).unwrap();
+        // All of these are ordinary names on Linux.
+        let names = ["Karte.txt", "karte.txt", "Haus?.nbt", "Haus-.nbt", "nul.json", "c:heim.dat", "ende."];
+        for name in names {
+            w.start_file(format!(".minecraft/config/{name}"), opts).unwrap();
+            w.write_all(name.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+
+        let dir = s.game_dir(&s.import(&path, 0).unwrap()).join("config");
+        let mut found: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .map(|e| (std::fs::read_to_string(e.path()).unwrap(), e.file_name().into_string().unwrap()))
+            .collect();
+        found.sort();
+        let mut contents = names.map(String::from);
+        contents.sort();
+        assert_eq!(found.iter().map(|(text, _)| text.clone()).collect::<Vec<_>>(), contents, "{found:?}");
+        let stored = |name: &str| found.iter().find(|(text, _)| text == name).unwrap().1.as_str();
+        assert_eq!(stored("Karte.txt"), "Karte.txt");
+        assert_eq!(stored("karte.txt"), if cfg!(target_os = "linux") { "karte.txt" } else { "karte (2).txt" });
+        if cfg!(windows) {
+            assert_eq!(stored("Haus?.nbt"), "Haus-.nbt");
+            assert_eq!(stored("Haus-.nbt"), "Haus- (2).nbt");
+            assert_eq!(stored("nul.json"), "_nul.json");
+        } else {
+            assert_eq!(stored("Haus?.nbt"), "Haus?.nbt");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_open_file_stops_deleting_and_nothing_is_lost() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (s, home) = store("delete-open");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let file = s.game_dir(&a).join("options.txt");
+        std::fs::write(&file, "o").unwrap();
+        // As most programs open a file: nobody else may delete it.
+        let open = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        assert_eq!(s.delete(&a.id, 1).unwrap_err().code(), "DELETE_FAILED");
+        assert!(file.is_file() && s.load(&a.id).is_ok());
+        drop(open);
+        assert!(s.delete(&a.id, 1).unwrap().join(".minecraft/options.txt").is_file());
         std::fs::remove_dir_all(&home).unwrap();
     }
 

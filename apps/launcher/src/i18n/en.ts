@@ -446,6 +446,7 @@ export const en: Record<MessageKey, string> = {
   'launchError.FOLDER_OPEN_FAILED': 'The folder could not be opened.',
   'launchError.INSTANCE_IN_USE': 'A file is still open. Close the game and the other launcher.',
   'launchError.INSTANCE_COPY': 'A file could not be copied.',
+  'launchError.DELETE_FAILED': 'Deleting did not work. Maybe a file is still open in another program. Close it and try again.',
   'launchError.IMPORT_RUNNING': 'An import or a copy is running. Wait until all is done, or cancel the import.',
   'launchError.IMPORT_COPY_ONLY': 'This only works with “Copy”. Part of this instance cannot come along (see the list). Without it worlds can break, and with a link those would be the worlds in the other launcher.',
   'darkbot.loading': 'Loading …',

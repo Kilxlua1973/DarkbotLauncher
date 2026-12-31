@@ -110,7 +110,7 @@ pub async fn storage_clear_cache(
     let result = tokio::task::spawn_blocking(move || empty_dir(&dir))
         .await
         .map_err(blocking_err)?
-        .map_err(|e| CommandError { code: "LAUNCH_IO", message: e.to_string() });
+        .map_err(|e| CommandError { code: "DELETE_FAILED", message: e.to_string() });
     drop(busy);
     result
 }
@@ -122,7 +122,7 @@ pub async fn storage_empty_trash(state: State<'_, GameState>) -> Result<(), Comm
     tokio::task::spawn_blocking(move || empty_dir(&dir))
         .await
         .map_err(blocking_err)?
-        .map_err(|e| CommandError { code: "LAUNCH_IO", message: e.to_string() })
+        .map_err(|e| CommandError { code: "DELETE_FAILED", message: e.to_string() })
 }
 
 #[cfg(test)]

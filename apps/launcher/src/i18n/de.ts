@@ -445,6 +445,7 @@ export const de = {
   'launchError.FOLDER_OPEN_FAILED': 'Der Ordner ließ sich nicht öffnen.',
   'launchError.INSTANCE_IN_USE': 'Eine Datei ist noch geöffnet. Schließ das Spiel und den anderen Launcher.',
   'launchError.INSTANCE_COPY': 'Eine Datei konnte nicht kopiert werden.',
+  'launchError.DELETE_FAILED': 'Löschen hat nicht geklappt. Vielleicht ist noch eine Datei in einem anderen Programm geöffnet. Schließ es und versuch es noch einmal.',
   'launchError.IMPORT_RUNNING': 'Gerade läuft ein Import oder eine Kopie. Warte, bis alles fertig ist, oder brich den Import ab.',
   'launchError.IMPORT_COPY_ONLY': 'Das geht nur mit „Kopieren“. Ein Teil dieser Instanz kommt nicht mit (siehe Liste). Ohne ihn können Welten kaputtgehen, und verknüpft wären das die Welten im anderen Launcher.',
   'darkbot.loading': 'Wird geladen …',

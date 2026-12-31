@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+- Instanz importieren: Eine Zip von einem anderen System scheitert nicht mehr an Dateinamen, die dein Computer nicht kennt.
+  Zwei Dateien, die sich nur in Groß- und Kleinschreibung unterscheiden, bleiben beide erhalten.
+- Lässt sich eine Instanz oder der Papierkorb nicht löschen, steht da jetzt, woran es liegen kann.
+
 ## 0.1.1 – 2026-12-31
 
 - Eigene Akzentfarbe: 16 Vorlagen oder jede andere Farbe aus dem Farbwähler. Schrift und Rahmen bleiben mit jeder lesbar.
