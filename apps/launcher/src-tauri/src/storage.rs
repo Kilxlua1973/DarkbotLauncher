@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::downloads::CommandError;
 use crate::game::GameState;
@@ -68,6 +69,16 @@ pub async fn storage_usage(state: State<'_, GameState>) -> Result<StorageView, C
     })
     .await
     .map_err(blocking_err)
+}
+
+/// Opens the launcher's data folder in the file manager.
+#[tauri::command]
+pub async fn storage_open_folder(app: AppHandle, state: State<'_, GameState>) -> Result<(), CommandError> {
+    let failed = |e: &dyn std::fmt::Display| CommandError { code: "FOLDER_OPEN_FAILED", message: e.to_string() };
+    let root = state.data_root();
+    // Before the first download there may be no folder yet.
+    std::fs::create_dir_all(&root).map_err(|e| failed(&e))?;
+    app.opener().open_path(root.display().to_string(), None::<&str>).map_err(|e| failed(&e))
 }
 
 /// Empties a folder but keeps the folder itself.

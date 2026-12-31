@@ -21,10 +21,12 @@ Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst 
 - Live-Log mit Suche (Zugangsdaten sind immer ausgeblendet). Bei einem Absturz stehen Ursache und Lösung da; das Log
   lässt sich nach Rückfrage zu mclo.gs hochladen.
 - Schnellstart der letzten Instanzen im Tray, 8 Themes, hoher Kontrast, Schriftgröße, Deutsch und Englisch.
+- Eigene Akzentfarbe: 16 Vorlagen oder jede andere Farbe aus dem Farbwähler. Schrift und Rahmen bleiben mit jeder lesbar.
+- Einstellungen mit Bereichen, Suche über alles und einem Knopf, der den Ordner des Launchers öffnet.
 - Seite „DarkBot“: Melde dich mit deinem DarkBot-Konto an, im Browser oder mit dem Code aus `\login`. Dann siehst du,
   ob DarkBot online ist, wie es deinen Bots geht, deine Meldungen und alle angemeldeten Geräte. Jedes Gerät lässt sich
   dort abmelden. Zum Spielen brauchst du das Konto nicht.
 - Der Launcher aktualisiert sich selbst, aber nie, während ein Spiel läuft. In den Einstellungen abschaltbar.
-- Unter Einstellungen → Über stehen die Lizenzen aller mitgelieferten Bausteine.
+- Unter Einstellungen → Über & Rechtliches stehen die Lizenzen aller mitgelieferten Bausteine.
 
 Noch nicht dabei: Spielen mit Forge und NeoForge. Solche Instanzen lassen sich schon übernehmen, aber noch nicht starten.

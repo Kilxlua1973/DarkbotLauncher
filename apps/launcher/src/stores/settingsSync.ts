@@ -1,4 +1,4 @@
-// Keeps the display settings (language, theme, accessibility) in settings.json, so they
+// Keeps the display settings (language, theme, accent color, accessibility) in settings.json, so they
 // survive a reinstall and are the same for the tray. The browser storage stays as a quick
 // first value (no flash at start).
 import { getSettings, settingsFileExisted, updateSettings } from '../lib/settings';
@@ -15,6 +15,7 @@ export async function startSettingsSync(): Promise<void> {
     updateSettings({
       language: now.language,
       theme: now.themeId,
+      accentColor: now.accentColor,
       accessibility: { highContrast: now.highContrast, reducedMotion: now.reducedMotion, fontScale: now.fontScale },
     }).catch(() => undefined);
   try {
@@ -26,6 +27,7 @@ export async function startSettingsSync(): Promise<void> {
       const st = useSettings.getState();
       st.setLanguage(s.language);
       st.setTheme(s.theme);
+      st.setAccentColor(s.accentColor);
       st.setHighContrast(s.accessibility.highContrast);
       st.setReducedMotion(s.accessibility.reducedMotion);
       st.setFontScale(s.accessibility.fontScale);
@@ -37,6 +39,7 @@ export async function startSettingsSync(): Promise<void> {
     if (
       now.language === before.language &&
       now.themeId === before.themeId &&
+      now.accentColor === before.accentColor &&
       now.highContrast === before.highContrast &&
       now.reducedMotion === before.reducedMotion &&
       now.fontScale === before.fontScale

@@ -1,137 +1,202 @@
-// Einstellungen (Grundstock): Theme, Sprache, Barrierefreiheit, Java, Über.
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { JavaSettings } from '../components/JavaSettings';
-import { LauncherSettingsSections } from '../components/LauncherSettings';
-import { StorageSettings } from '../components/StorageSettings';
-import { showTutorialAgain } from '../components/FirstRun';
+// Einstellungen: links Suche und Bereiche, rechts die Abschnitte dazu.
+import { useMutation } from '@tanstack/react-query';
+import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { useGameErrorText } from '../components/gameText';
+import { AboutSection, LicensesSection } from '../components/settings/about';
+import { AccentSection, AccessibilitySection, LanguageSection, ThemeSection } from '../components/settings/display';
+import { JavaSettings } from '../components/settings/JavaSettings';
+import { BehaviorSection, DownloadsSection } from '../components/settings/launcher';
+import { CATEGORIES, findSections, sectionElementId, SECTIONS, type CategoryId, type SectionId } from '../components/settings/sections';
+import { SettingsIcon } from '../components/settings/SettingsIcon';
+import { StorageSettings } from '../components/settings/StorageSettings';
 import { useT } from '../i18n';
-import { getAppInfo } from '../lib/tauri';
-import { useSettings, type Language } from '../stores/settings';
-import { BUILTIN_THEMES, THEME_ORDER, resolveTheme } from '../theme/themes';
+import { openDataFolder } from '../lib/storage';
+import { isTauri } from '../lib/tauri';
+import { useNav } from '../stores/navigation';
+import { isOwner, useSession } from '../stores/session';
+
+const CONTENT: Record<SectionId, ComponentType> = {
+  language: LanguageSection,
+  accent: AccentSection,
+  behavior: BehaviorSection,
+  downloads: DownloadsSection,
+  theme: ThemeSection,
+  accessibility: AccessibilitySection,
+  java: JavaSettings,
+  storage: StorageSettings,
+  about: AboutSection,
+  licenses: LicensesSection,
+};
 
 export function Settings() {
   const t = useT();
-  const s = useSettings();
-  const info = useQuery({ queryKey: ['appInfo'], queryFn: getAppInfo, staleTime: Infinity });
+  const errText = useGameErrorText();
+  const { go, previous } = useNav();
+  const owner = isOwner(useSession((s) => s.confirmedRole));
+  const [category, setCategory] = useState<CategoryId>('general');
+  const [query, setQuery] = useState('');
+  const [reached, setReached] = useState<SectionId | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  // Nach einem Klick links bleibt der Abschnitt markiert, auch wenn er nicht ganz nach oben rücken kann.
+  const jumped = useRef(false);
+  const folder = useMutation({ mutationFn: () => openDataFolder() });
+
+  const searching = query.trim() !== '';
+  const found = findSections(query);
+  const areas = CATEGORIES.map((area) => {
+    const sections: readonly SectionId[] = area.sections;
+    return { ...area, sections: searching ? sections.filter((id) => found.includes(id)) : sections, open: searching || area.id === category };
+  }).filter((area) => area.sections.length > 0);
+  const shown = areas.filter((area) => area.open).flatMap((area) => area.sections);
+  const current = reached && shown.includes(reached) ? reached : shown[0];
+
+  useLayoutEffect(() => {
+    jumped.current = false;
+    setReached(null);
+    if (content.current) content.current.scrollTop = 0;
+  }, [category, query]);
+
+  const onScroll = () => {
+    const box = content.current;
+    if (!box || jumped.current) return;
+    const line = box.getBoundingClientRect().top + 80;
+    const passed = shown.filter((id) => (document.getElementById(sectionElementId(id))?.getBoundingClientRect().top ?? Infinity) < line);
+    const atEnd = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+    setReached((atEnd ? shown.at(-1) : passed.at(-1)) ?? null);
+  };
+  const byHand = () => {
+    jumped.current = false;
+  };
+  const jump = (id: SectionId) => {
+    jumped.current = true;
+    setReached(id);
+    // Mit dem Fokus auf der Überschrift geht es mit der Tabulatortaste in diesem Abschnitt weiter.
+    document.getElementById(`${sectionElementId(id)}-title`)?.focus({ preventScroll: true });
+    document.getElementById(sectionElementId(id))?.scrollIntoView({ block: 'start' });
+  };
 
   return (
-    <section className="relative flex h-full flex-col gap-8 overflow-auto p-10">
-      <h1 className="font-pixel text-3xl text-text">{t('nav.settings')}</h1>
+    <div className="dbl-home-bg @container h-full p-4">
+      <section aria-labelledby="settings-title" className="flex h-full flex-col border border-b-2 border-accent bg-panel text-text">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-accent bg-panel-head px-5 py-3">
+          <h1 id="settings-title" className="font-pixel mr-auto flex items-center gap-3 text-lg uppercase">
+            <SettingsIcon name="gear" />
+            {t('nav.settings')}
+          </h1>
+          {isTauri() && (
+            <button
+              type="button"
+              disabled={folder.isPending}
+              onClick={() => folder.mutate()}
+              className="font-pixel flex min-h-10 items-center gap-2 px-3 text-xs text-accent uppercase hover:underline disabled:opacity-50"
+            >
+              <SettingsIcon name="folder" size={12} />
+              {t('settings.openFolder')}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={t('settings.close')}
+            title={t('settings.close')}
+            onClick={() => go(previous === 'owner' && !owner ? 'home' : previous)}
+            className="flex size-10 items-center justify-center bg-panel-active hover:brightness-125"
+          >
+            <SettingsIcon name="close" size={12} />
+          </button>
+          {folder.error != null && (
+            <p role="alert" className="w-full text-sm text-danger">
+              {errText(folder.error)}
+            </p>
+          )}
+        </header>
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="font-pixel mb-3 text-lg text-text">{t('settings.theme')}</legend>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3" role="radiogroup" aria-label={t('settings.theme')}>
-          {THEME_ORDER.map((id) => {
-            const preview = resolveTheme(id, true);
-            const name = id === 'system' ? t('theme.system') : (BUILTIN_THEMES[id]?.name[s.language] ?? id);
-            const active = s.themeId === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => s.setTheme(id)}
-                className={`flex flex-col gap-2 rounded-dbl border-2 p-3 text-left transition-colors ${
-                  active ? 'border-primary' : 'border-border hover:border-text-muted'
-                }`}
-              >
-                <span className="flex h-10 overflow-hidden rounded" aria-hidden="true">
-                  {(['background', 'surface', 'primary', 'accent'] as const).map((c) => (
-                    <span key={c} className="flex-1" style={{ background: preview.colors[c] }} />
-                  ))}
-                </span>
-                <span className="text-sm text-text">{name}</span>
-              </button>
-            );
-          })}
+        {/* Mit wenig Platz (kleines Fenster, große Schrift) steht alles untereinander und rollt zusammen. */}
+        <div className="dbl-scroll relative min-h-0 flex-1 overflow-auto @[44rem]:flex @[44rem]:overflow-hidden">
+          <div className="dbl-scroll relative flex flex-col gap-3 border-b border-border p-4 @[44rem]:w-72 @[44rem]:shrink-0 @[44rem]:overflow-auto @[44rem]:border-r @[44rem]:border-b-0">
+            <div role="search" className="relative">
+              <SettingsIcon name="search" size={12} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-muted" />
+              <input
+                aria-label={t('settings.search')}
+                placeholder={t('settings.searchPlaceholder')}
+                value={query}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+                className="min-h-11 w-full border border-border bg-bg pr-11 pl-9 text-text placeholder:text-text-muted"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label={t('settings.searchClear')}
+                  onClick={() => setQuery('')}
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-text-muted hover:text-text"
+                >
+                  <SettingsIcon name="close" size={12} />
+                </button>
+              )}
+            </div>
+            <p role="status" className="text-sm text-text-muted empty:hidden">
+              {searching && (found.length > 0 ? t('settings.searchCount', { n: found.length }) : t('settings.searchNone'))}
+            </p>
+            <nav aria-label={t('settings.areas')}>
+              <ul className="flex flex-wrap gap-1 @[44rem]:flex-col @[44rem]:flex-nowrap">
+                {areas.map(({ id, icon, title, sections, open }) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      aria-current={open && !searching ? 'page' : undefined}
+                      onClick={() => {
+                        setQuery('');
+                        setCategory(id);
+                      }}
+                      className={`font-pixel flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm uppercase ${
+                        open ? 'bg-panel-active text-text' : 'text-text-muted hover:text-text'
+                      }`}
+                    >
+                      <SettingsIcon name={icon} className={open ? 'text-accent' : ''} />
+                      <span className="min-w-0">{t(title)}</span>
+                    </button>
+                    {open && sections.length > 1 && (
+                      <ul className="my-1 ml-6 hidden border-l border-border @[44rem]:block">
+                        {sections.map((section) => (
+                          <li key={section}>
+                            <button
+                              type="button"
+                              aria-current={section === current ? 'location' : undefined}
+                              onClick={() => jump(section)}
+                              className={`font-pixel -ml-px w-full border-l-2 py-2 pr-2 pl-4 text-left text-xs uppercase ${
+                                section === current ? 'border-accent text-text' : 'border-transparent text-text-muted hover:text-text'
+                              }`}
+                            >
+                              {t(SECTIONS[section].title)}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
+
+          <div
+            ref={content}
+            onScroll={onScroll}
+            onWheel={byHand}
+            onPointerDown={byHand}
+            onTouchMove={byHand}
+            onKeyDown={byHand}
+            className="dbl-scroll relative flex min-w-0 flex-1 flex-col gap-8 scroll-smooth p-6 @[44rem]:overflow-auto"
+          >
+            {shown.map((id) => {
+              const Content = CONTENT[id];
+              return <Content key={id} />;
+            })}
+          </div>
         </div>
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-3">
-        <legend className="font-pixel mb-3 text-lg text-text">{t('settings.language')}</legend>
-        <select
-          aria-label={t('settings.language')}
-          value={s.language}
-          onChange={(e) => s.setLanguage(e.target.value as Language)}
-          className="w-48 rounded-dbl border border-border bg-surface px-3 py-2 text-text"
-        >
-          <option value="de">Deutsch</option>
-          <option value="en">English</option>
-        </select>
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-3">
-        <legend className="font-pixel mb-3 text-lg text-text">{t('settings.accessibility')}</legend>
-        <label className="flex items-center gap-3 text-text">
-          <input type="checkbox" checked={s.highContrast} onChange={(e) => s.setHighContrast(e.target.checked)} />
-          {t('settings.highContrast')}
-        </label>
-        <label className="flex items-center gap-3 text-text">
-          <input type="checkbox" checked={s.reducedMotion} onChange={(e) => s.setReducedMotion(e.target.checked)} />
-          {t('settings.reducedMotion')}
-        </label>
-        <label className="flex items-center gap-3 text-text">
-          {t('settings.fontScale')}
-          <input
-            type="range"
-            min={0.8}
-            max={1.6}
-            step={0.1}
-            value={s.fontScale}
-            onChange={(e) => s.setFontScale(Number(e.target.value))}
-          />
-          <span className="tabular-nums text-text-muted">{Math.round(s.fontScale * 100)} %</span>
-        </label>
-      </fieldset>
-
-      <LauncherSettingsSections />
-
-      <JavaSettings />
-
-      <StorageSettings />
-
-      <section className="rounded-dbl border border-border bg-surface p-6">
-        <h2 className="font-pixel mb-2 text-lg text-text">{t('settings.about')}</h2>
-        <p className="text-text">
-          {info.data?.name ?? 'Darkbot Launcher'} · {t('settings.version')} {info.data?.version ?? '…'}
-        </p>
-        <p className="mt-2 text-sm text-text-muted">{info.data?.legalNotice}</p>
-        <button type="button" onClick={showTutorialAgain} className="mt-3 text-sm text-text-muted underline">
-          {t('tutorial.again')}
-        </button>
-        <Licenses />
       </section>
-    </section>
-  );
-}
-
-/** Generated by scripts/licenses.mjs. The long text loads only when someone opens it. */
-function Licenses() {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const text = useQuery({
-    queryKey: ['licenses'],
-    queryFn: async () => (await import('../licenses.txt?raw')).default,
-    enabled: open,
-    staleTime: Infinity,
-  });
-  return (
-    <>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-3 block text-sm text-text-muted underline">
-        {t('settings.licenses')}
-      </button>
-      {open && text.data && (
-        <pre
-          role="region"
-          aria-label={t('settings.licenses')}
-          tabIndex={0}
-          className="mt-3 max-h-96 overflow-y-auto rounded-dbl border border-border bg-background p-4 text-xs break-words whitespace-pre-wrap text-text-muted"
-        >
-          {text.data}
-        </pre>
-      )}
-    </>
+    </div>
   );
 }

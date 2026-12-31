@@ -807,7 +807,7 @@ pub async fn instance_open_folder(app: AppHandle, state: State<'_, GameState>, i
     let dir = state.store.open_game_dir(&inst)?;
     app.opener()
         .open_path(dir.display().to_string(), None::<&str>)
-        .map_err(|e| err("BROWSER_OPEN_FAILED", e.to_string()))
+        .map_err(|e| err("FOLDER_OPEN_FAILED", e.to_string()))
 }
 
 #[derive(Serialize)]

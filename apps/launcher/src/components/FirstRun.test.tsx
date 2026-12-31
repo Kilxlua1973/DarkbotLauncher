@@ -6,7 +6,7 @@ import { useAuth } from '../stores/auth';
 import { useNav } from '../stores/navigation';
 import { useSettings } from '../stores/settings';
 import { FirstRun, showTutorialAgain, TUTORIAL_KEY } from './FirstRun';
-import { StorageSettings } from './StorageSettings';
+import { StorageSettings } from './settings/StorageSettings';
 
 vi.mock('../lib/tauri', async (orig) => ({ ...(await orig<typeof import('../lib/tauri')>()), isTauri: () => true }));
 vi.mock('../lib/accounts', async (orig) => ({

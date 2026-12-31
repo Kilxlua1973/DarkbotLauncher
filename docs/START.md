@@ -127,8 +127,15 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
   enthält die ersten 8 Zeichen der Instanz-ID, so überschreiben sich gleich benannte Instanzen nicht. Auf manchen Linux-Desktops muss man sie einmal „Starten erlauben“.
 - Downloads nutzen „Gleichzeitige Downloads“ und „Geschwindigkeitslimit“ aus den Einstellungen.
 - settings.json: Änderungen nur über `settings_update` (nur geänderte Felder, alles geprüft, atomar geschrieben). Eine
-  kaputte Datei wird als `settings.json.broken` aufgehoben, dann gelten die Standardwerte. Sprache, Theme und
-  Barrierefreiheit werden zusätzlich dort gespeichert.
+  kaputte Datei wird als `settings.json.broken` aufgehoben, dann gelten die Standardwerte. Sprache, Theme, Akzentfarbe
+  und Barrierefreiheit werden zusätzlich dort gespeichert.
+- Einstellungsseite: `components/settings/sections.ts` ist die eine Liste, aus der Bereiche, Überschriften und Suche
+  entstehen. Ein neuer Abschnitt kommt dort hinein und in `CONTENT` in `pages/Settings.tsx`. Ein Test prüft, dass die
+  Suche jede Beschriftung findet, die auf der Seite steht.
+- Akzentfarbe (`accentColor`, nur `#RRGGBB`, `null` = Theme): `theme/accent.ts` rechnet daraus alle Farben, die dazu
+  gehören, und macht Schrift und Rahmen heller oder dunkler, bis der Kontrast reicht. Getestet mit jedem Theme und
+  27 Farben von Schwarz bis Weiß.
+- „Verzeichnis öffnen“ (`storage_open_folder`) öffnet nur den Datenordner. Einen anderen Pfad nimmt der Befehl nicht an.
 
 ## Launcher-Log und Speicher
 

@@ -13,6 +13,8 @@ pub struct Settings {
     pub language: Language,
     /// ID eines eingebauten oder installierten Themes.
     pub theme: String,
+    /// Eigene Akzentfarbe als `#RRGGBB`. `None` = die Farben des Themes.
+    pub accent_color: Option<String>,
     pub updates: UpdateSettings,
     pub downloads: DownloadSettings,
     pub launch_behavior: LaunchBehavior,
@@ -33,6 +35,7 @@ impl Default for Settings {
         Self {
             language: Language::De,
             theme: "darkbot".into(),
+            accent_color: None,
             updates: UpdateSettings::default(),
             downloads: DownloadSettings::default(),
             launch_behavior: LaunchBehavior::KeepOpen,
@@ -147,6 +150,9 @@ impl Settings {
         if !crate::paths::is_safe_id(&self.theme) {
             return Err(CoreError::ungueltig("theme", "unbekannte Theme-ID"));
         }
+        if self.accent_color.as_ref().is_some_and(|c| c.len() != 7 || !crate::theme::is_hex_color(c)) {
+            return Err(CoreError::ungueltig("accentColor", "#RRGGBB"));
+        }
         if self.shortcuts.len() > 200
             || self.shortcuts.iter().any(|(k, v)| !crate::paths::is_safe_id(k) || v.is_empty() || v.len() > 32)
         {
@@ -186,5 +192,18 @@ mod tests {
         assert!(Settings::from_json(r#"{"accessibility":{"fontScale":5.0}}"#).is_err());
         assert!(Settings::from_json(r#"{"theme":"../x"}"#).is_err());
         assert!(Settings::from_json(r#"{"shortcuts":{"palette":""}}"#).is_err());
+    }
+
+    #[test]
+    fn eigene_akzentfarbe() {
+        assert_eq!(
+            Settings::from_json(r##"{"accentColor":"#ec4899"}"##).unwrap().accent_color.as_deref(),
+            Some("#ec4899")
+        );
+        assert_eq!(Settings::from_json(r#"{"accentColor":null}"#).unwrap().accent_color, None);
+        for kaputt in ["", "#fff", "ec4899", "#ec48999", "#ec4899ff", "#ec489g", "red", "#éc489"] {
+            let json = serde_json::json!({ "accentColor": kaputt }).to_string();
+            assert!(Settings::from_json(&json).is_err(), "{kaputt}");
+        }
     }
 }

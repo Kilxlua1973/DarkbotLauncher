@@ -1,4 +1,4 @@
-// Lizenzen aller mitgelieferten Bausteine (getestet in licenses.test.mjs). Im Launcher: Einstellungen → Über.
+// Lizenzen aller mitgelieferten Bausteine (getestet in licenses.test.mjs). Im Launcher: Einstellungen → Über & Rechtliches.
 //   node scripts/licenses.mjs           schreibt apps/launcher/src/licenses.txt, nach jeder Änderung an den Abhängigkeiten
 //   node scripts/licenses.mjs --check   prüft nur, ob die Datei noch stimmt (CI)
 // Eine Lizenz, die nicht in ALLOWED steht, hält das Skript an.

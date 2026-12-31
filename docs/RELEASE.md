@@ -197,7 +197,9 @@ node scripts/website.mjs WEBSEITE/db/launcher.json
 ```
 
 Beim allerersten Mal muss die Seite vorher einmal umgestellt werden: Bis dahin zeigt sie nur Downloads von dark-bot.eu
-an, mit GitHub-Adressen bliebe der Bereich leer. Der Befehl merkt das und bricht dann ab.
+an, mit GitHub-Adressen bliebe der Bereich leer. Der Befehl merkt das und bricht dann ab. Das Umstellen macht
+`launcher-seite.py` (liegt auf dem Server im Auftrag „launcher-lizenzen“ unter `webseite/`, mit `LIESMICH.md`): ohne
+Zusatz zeigt es nur, was es ändern würde, erst mit `--machen` ändert es etwas.
 
 Die Installer selbst bleiben bei GitHub. Wer einen herunterlädt, zeigt GitHub dabei seine IP-Adresse. Das gehört in die
 Datenschutzerklärung der Webseite.
@@ -222,6 +224,6 @@ Datenschutzerklärung der Webseite.
   ```
   `scripts/dev` ersetzt `pkg-config` und `pnpm`, falls sie auf dem Rechner fehlen.
 - Neue oder aktualisierte Bausteine: `node scripts/licenses.mjs` erneuert die Liste der Lizenzen, die im Launcher unter
-  Einstellungen → Über steht. Bei einer Lizenz, die dort nicht vorgesehen ist, bricht es ab. „CI“ prüft beides mit.
+  Einstellungen → Über & Rechtliches steht. Bei einer Lizenz, die dort nicht vorgesehen ist, bricht es ab. „CI“ prüft beides mit.
 - GitHub baut mit genau einer Rust-Version (`toolchain: 1.101.0` in beiden Workflows), weil neue Versionen oft neue
   Warnungen bringen und Warnungen hier als Fehler zählen. Erst lokal mit der neuen Version testen, dann dort anheben.

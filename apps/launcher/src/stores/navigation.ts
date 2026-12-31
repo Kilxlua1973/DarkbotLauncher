@@ -6,7 +6,13 @@ export type PageId = (typeof PAGES)[number];
 
 interface NavState {
   page: PageId;
+  /** Die Seite davor: Dorthin führt „Schließen“ in den Einstellungen. */
+  previous: PageId;
   go: (p: PageId) => void;
 }
 
-export const useNav = create<NavState>()((set) => ({ page: 'home', go: (page) => set({ page }) }));
+export const useNav = create<NavState>()((set) => ({
+  page: 'home',
+  previous: 'home',
+  go: (page) => set((s) => (s.page === page ? s : { page, previous: s.page })),
+}));

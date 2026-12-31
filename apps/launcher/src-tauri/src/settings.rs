@@ -146,6 +146,10 @@ mod tests {
         assert_eq!(next.downloads.parallel, 4);
         assert!(next.downloads.use_mirrors, "untouched nested values stay");
         assert!(s.update(&serde_json::json!({"downloads": {"parallel": 99}})).is_err());
+        let pink = s.update(&serde_json::json!({"accentColor": "#EC4899"})).unwrap();
+        assert_eq!(pink.accent_color.as_deref(), Some("#EC4899"));
+        assert!(s.update(&serde_json::json!({"accentColor": "url(x)"})).is_err());
+        assert_eq!(s.update(&serde_json::json!({"accentColor": null})).unwrap(), next, "null = back to the theme");
         assert_eq!(SettingsState::load(path.clone()).get(), next, "saved");
 
         std::fs::write(&path, "{kaputt").unwrap();

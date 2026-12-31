@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ACCOUNTS_KEY } from './components/AccountMenu';
 import { LoginDialog } from './components/LoginDialog';
 import { Sidebar } from './components/Sidebar';
@@ -29,23 +29,7 @@ import { isOwner, useSession } from './stores/session';
 import { useSettings } from './stores/settings';
 import { applyTheme } from './theme/applyTheme';
 import { resolveTheme } from './theme/themes';
-
-/** Folgt dem hell/dunkel-Modus des Betriebssystems (für das Theme „System“). */
-function useSystemDark(): boolean {
-  // Einmal erzeugen, sonst würde der Effekt bei jedem Neuzeichnen neu angemeldet.
-  const query = useMemo(
-    () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null),
-    [],
-  );
-  const [dark, setDark] = useState(query?.matches ?? true);
-  useEffect(() => {
-    if (!query) return;
-    const onChange = (e: MediaQueryListEvent) => setDark(e.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, [query]);
-  return dark;
-}
+import { useSystemDark } from './theme/useSystemDark';
 
 /** Download-Fortschritt aus Rust einmal für die ganze App empfangen. */
 function useDownloadEvents() {
@@ -219,12 +203,12 @@ function useDarkbot() {
 }
 
 export function useAppliedTheme() {
-  const { themeId, highContrast, fontScale, reducedMotion, language } = useSettings();
+  const { themeId, accentColor, highContrast, fontScale, reducedMotion, language } = useSettings();
   const systemDark = useSystemDark();
   useEffect(() => {
-    applyTheme(resolveTheme(themeId, systemDark), { highContrast, fontScale, reducedMotion });
+    applyTheme(resolveTheme(themeId, systemDark), { accentColor, highContrast, fontScale, reducedMotion });
     document.documentElement.lang = language;
-  }, [themeId, systemDark, highContrast, fontScale, reducedMotion, language]);
+  }, [themeId, systemDark, accentColor, highContrast, fontScale, reducedMotion, language]);
 }
 
 interface AppProps {

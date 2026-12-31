@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readRepoFile } from '../test/repo';
 import { applyTheme } from './applyTheme';
 import { BUILTIN_THEMES, THEME_ORDER, resolveTheme } from './themes';
 import { COLOR_ROLES, cssVarName } from './tokens';
@@ -21,6 +22,16 @@ describe('eingebaute Themes', () => {
     const t = BUILTIN_THEMES.darkbot!;
     expect([t.colors.background, t.colors.primary, t.colors.accent]).toEqual(['#130F20', '#7C3AED', '#22D3EE']);
   });
+});
+
+it('styles.css startet mit den Farben des Darkbot-Themes, damit nichts aufblitzt', () => {
+  const root = document.createElement('div');
+  applyTheme(BUILTIN_THEMES.darkbot!, prefs, root);
+  const styles = readRepoFile('apps/launcher/src/styles.css');
+  const start = styles.slice(styles.indexOf(':root {'), styles.indexOf('}'));
+  const colors = [...start.matchAll(/(--dbl-[a-z-]+): (#[0-9a-f]{6});/g)];
+  expect(colors).toHaveLength(COLOR_ROLES.length + 3);
+  for (const [, name, value] of colors) expect(root.style.getPropertyValue(name!).toLowerCase(), name).toBe(value);
 });
 
 describe('resolveTheme', () => {
@@ -48,6 +59,18 @@ describe('applyTheme', () => {
     expect(root.style.getPropertyValue('--dbl-text')).toBe('#FFFFFF');
     expect(root.style.getPropertyValue('--dbl-font-size')).toBe('21px');
     expect(root.dataset.reducedMotion).toBe('true');
+  });
+
+  it('eine eigene Akzentfarbe gilt in jedem Theme, auch mit hohem Kontrast', () => {
+    const root = document.createElement('div');
+    applyTheme(BUILTIN_THEMES.wald!, { ...prefs, accentColor: '#EC4899' }, root);
+    expect(root.style.getPropertyValue('--dbl-primary')).toBe('#EC4899');
+    expect(root.style.getPropertyValue('--dbl-background')).toBe(BUILTIN_THEMES.wald!.colors.background);
+    applyTheme(BUILTIN_THEMES.wald!, { ...prefs, accentColor: '#EC4899', highContrast: true }, root);
+    expect(root.style.getPropertyValue('--dbl-primary')).toBe('#EC4899');
+    expect(root.style.getPropertyValue('--dbl-text')).toBe('#FFFFFF');
+    applyTheme(BUILTIN_THEMES.wald!, { ...prefs, accentColor: null }, root);
+    expect(root.style.getPropertyValue('--dbl-primary')).toBe(BUILTIN_THEMES.wald!.colors.primary);
   });
 
   it('nutzt die mitgelieferte Schrift „Inter Variable“', () => {

@@ -9,6 +9,8 @@ export type UpdateChannel = 'stable' | 'beta';
 export interface LauncherSettings {
   language: 'de' | 'en';
   theme: string;
+  /** #RRGGBB, null = the colors of the theme. */
+  accentColor: string | null;
   updates: { channel: UpdateChannel; mode: UpdateMode; checkIntervalMin: number };
   downloads: { parallel: number; speedLimitKbps: number | null; useMirrors: boolean };
   launchBehavior: LaunchBehavior;

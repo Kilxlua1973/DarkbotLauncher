@@ -13,6 +13,10 @@ describe('gespeicherte Einstellungen', () => {
       reducedMotion: true,
     });
     expect(sanitizeSettings(null)).toEqual({});
+    // Die Farbe landet in einer CSS-Variablen: nur genau #RRGGBB, sonst die Farben des Themes.
+    expect(sanitizeSettings({ accentColor: '#EC4899' })).toEqual({ accentColor: '#EC4899' });
+    expect(sanitizeSettings({ accentColor: null })).toEqual({ accentColor: null });
+    for (const accentColor of ['pink', '#fff', '#EC4899FF', 'url(x)', 5]) expect(sanitizeSettings({ accentColor })).toEqual({});
     expect(clampFontScale(Number.NaN)).toBe(1);
   });
 });

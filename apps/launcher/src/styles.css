@@ -16,6 +16,9 @@
   --dbl-danger: #f43f5e;
   --dbl-success: #22c55e;
   --dbl-warning: #f59e0b;
+  --dbl-panel: #1a122e;
+  --dbl-panel-head: #301b59;
+  --dbl-panel-active: #321c5c;
   --dbl-radius: 10px;
   --dbl-font-size: 14px;
   --dbl-font-family: 'Inter Variable';
@@ -36,6 +39,9 @@
   --color-danger: var(--dbl-danger);
   --color-success: var(--dbl-success);
   --color-warning: var(--dbl-warning);
+  --color-panel: var(--dbl-panel);
+  --color-panel-head: var(--dbl-panel-head);
+  --color-panel-active: var(--dbl-panel-active);
   --radius-dbl: var(--dbl-radius);
   --font-pixel: 'Silkscreen', ui-monospace, monospace;
   --font-sans: var(--dbl-font-family), 'Inter', system-ui, sans-serif;
@@ -124,6 +130,73 @@ img.pixel {
     linear-gradient(color-mix(in srgb, var(--dbl-primary) 9%, transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in srgb, var(--dbl-primary) 9%, transparent) 1px, transparent 1px);
   background-size: auto, auto, 16px 16px, 16px 16px;
+}
+
+/* ── Einstellungen: eckiger Schalter, Regler und Rollbalken in der Akzentfarbe ── */
+.dbl-switch {
+  appearance: none;
+  flex: none;
+  width: 3.5rem;
+  height: 1.75rem;
+  border: 1px solid var(--dbl-text-muted);
+  background: var(--dbl-background);
+  cursor: pointer;
+}
+.dbl-switch::before {
+  content: '';
+  display: block;
+  width: 1.25rem;
+  height: 100%;
+  background: var(--dbl-text-muted);
+  transition: margin-left 120ms;
+}
+.dbl-switch:checked {
+  border-color: var(--dbl-accent);
+  background: var(--dbl-primary);
+}
+.dbl-switch:checked::before {
+  margin-left: calc(100% - 1.25rem);
+  background: #fff;
+  box-shadow: 0 0 0 1px #000; /* auch auf Weiß und Gelb zu sehen */
+}
+
+.dbl-range {
+  appearance: none;
+  width: 14rem;
+  max-width: 100%;
+  height: 1.75rem;
+  background: linear-gradient(var(--dbl-border), var(--dbl-border)) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+.dbl-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 0.75rem;
+  height: 1.5rem;
+  border: 1px solid var(--dbl-background);
+  background: var(--dbl-accent);
+}
+
+.dbl-scroll::-webkit-scrollbar {
+  width: 12px;
+}
+.dbl-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid var(--dbl-panel);
+  background: var(--dbl-accent);
+}
+/* Pfeile aus drei Pixelreihen */
+.dbl-scroll::-webkit-scrollbar-button:single-button {
+  display: block;
+  height: 12px;
+  background:
+    linear-gradient(var(--dbl-accent), var(--dbl-accent)) 50% 3px / 2px 2px no-repeat,
+    linear-gradient(var(--dbl-accent), var(--dbl-accent)) 50% 5px / 6px 2px no-repeat,
+    linear-gradient(var(--dbl-accent), var(--dbl-accent)) 50% 7px / 10px 2px no-repeat;
+}
+.dbl-scroll::-webkit-scrollbar-button:single-button:increment {
+  background:
+    linear-gradient(var(--dbl-accent), var(--dbl-accent)) 50% 3px / 10px 2px no-repeat,
+    linear-gradient(var(--dbl-accent), var(--dbl-accent)) 50% 5px / 6px 2px no-repeat,
+    linear-gradient(var(--dbl-accent), var(--dbl-accent)) 50% 7px / 2px 2px no-repeat;
 }
 
 /* ── Ladebildschirm und Logo-Animation ─────────────────────────────── */
@@ -221,6 +294,7 @@ img.pixel {
 :root[data-reduced-motion='true'] *::after {
   animation: none !important;
   transition: none !important;
+  scroll-behavior: auto !important;
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -228,5 +302,6 @@ img.pixel {
   *::after {
     animation: none !important;
     transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,10 +1,13 @@
 // Setzt ein Theme als CSS-Variablen auf <html>. Wechsel ist sofort sichtbar, ohne Neustart.
+import { panelColors, withAccent } from './accent';
 import { COLOR_ROLES, cssVarName, type Theme } from './tokens';
 
 export interface DisplayPrefs {
   highContrast: boolean;
   fontScale: number;
   reducedMotion: boolean;
+  /** Eigene Akzentfarbe (#RRGGBB). Ohne sie gelten die Farben des Themes. */
+  accentColor?: string | null;
 }
 
 /** Werte für hohen Kontrast: klare Kanten, reines Weiß/Schwarz für Text. */
@@ -25,8 +28,13 @@ export function fontStack(family: string): string {
 }
 
 export function applyTheme(theme: Theme, prefs: DisplayPrefs, root: HTMLElement = document.documentElement): void {
-  const colors = { ...theme.colors, ...(prefs.highContrast ? contrastOverrides(theme) : {}) };
+  const own = prefs.accentColor ? withAccent(theme, prefs.accentColor, prefs.highContrast) : theme;
+  const colors = { ...own.colors, ...(prefs.highContrast ? contrastOverrides(theme) : {}) };
   for (const role of COLOR_ROLES) root.style.setProperty(cssVarName(role), colors[role]);
+  const { panel, panelHead, panelActive } = panelColors(colors, prefs.highContrast);
+  root.style.setProperty('--dbl-panel', panel);
+  root.style.setProperty('--dbl-panel-head', panelHead);
+  root.style.setProperty('--dbl-panel-active', panelActive);
   root.style.setProperty('--dbl-radius', `${theme.radius}px`);
   root.style.setProperty('--dbl-font-size', `${Math.round(theme.font.size * prefs.fontScale)}px`);
   root.style.setProperty('--dbl-font-family', fontStack(theme.font.family));

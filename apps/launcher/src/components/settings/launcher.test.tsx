@@ -1,0 +1,138 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LauncherSettings } from '../../lib/settings';
+import { useSettings } from '../../stores/settings';
+import { resetSettingsSync, startSettingsSync } from '../../stores/settingsSync';
+import { BehaviorSection, DownloadsSection } from './launcher';
+
+vi.mock('../../lib/tauri', async (orig) => ({ ...(await orig<typeof import('../../lib/tauri')>()), isTauri: () => true }));
+const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn(), settingsFileExisted: vi.fn() }));
+vi.mock('../../lib/settings', async (orig) => ({ ...(await orig<typeof import('../../lib/settings')>()), ...api }));
+const updater = vi.hoisted(() => ({ updateStatus: vi.fn(), checkForUpdate: vi.fn() }));
+vi.mock('../../lib/updater', () => updater);
+
+const base: LauncherSettings = {
+  language: 'en',
+  theme: 'nether',
+  accentColor: '#EC4899',
+  updates: { channel: 'stable', mode: 'autoInstall', checkIntervalMin: 30 },
+  downloads: { parallel: 8, speedLimitKbps: null, useMirrors: true },
+  launchBehavior: 'keepOpen',
+  telemetryOptIn: false,
+  discordRichPresence: true,
+  accessibility: { highContrast: true, fontScale: 1.2, reducedMotion: false },
+  showOldVersions: false,
+  showSnapshots: false,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  updater.updateStatus.mockResolvedValue({ state: 'disabled' });
+  api.getSettings.mockResolvedValue(base);
+  api.settingsFileExisted.mockResolvedValue(true);
+  api.updateSettings.mockImplementation(async (p: Partial<LauncherSettings>) => ({ ...base, ...p }));
+});
+
+describe('settings sync', () => {
+  it('loads settings.json into the display settings and writes changes back', async () => {
+    resetSettingsSync();
+    useSettings.setState({ language: 'de', themeId: 'darkbot', accentColor: null, highContrast: false, reducedMotion: false, fontScale: 1 });
+    await startSettingsSync();
+    expect(useSettings.getState()).toMatchObject({ language: 'en', themeId: 'nether', accentColor: '#EC4899', highContrast: true, fontScale: 1.2 });
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    useSettings.getState().setTheme('ozean');
+    expect(api.updateSettings).toHaveBeenCalledWith({
+      language: 'en',
+      theme: 'ozean',
+      accentColor: '#EC4899',
+      accessibility: { highContrast: true, reducedMotion: false, fontScale: 1.2 },
+    });
+    // Back to the colors of the theme: Rust has to hear about that as well.
+    useSettings.getState().setAccentColor(null);
+    expect(api.updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'ozean', accentColor: null }));
+  });
+});
+
+describe('first start with settings.json', () => {
+  it('takes the values chosen before instead of resetting them', async () => {
+    resetSettingsSync();
+    api.settingsFileExisted.mockResolvedValue(false);
+    useSettings.setState({ language: 'en', themeId: 'ozean', accentColor: '#14B8A6', highContrast: false, reducedMotion: true, fontScale: 1.1 });
+    await startSettingsSync();
+    expect(api.getSettings).not.toHaveBeenCalled();
+    expect(useSettings.getState().language).toBe('en');
+    expect(api.updateSettings).toHaveBeenCalledWith({
+      language: 'en',
+      theme: 'ozean',
+      accentColor: '#14B8A6',
+      accessibility: { highContrast: false, reducedMotion: true, fontScale: 1.1 },
+    });
+  });
+});
+
+describe('the sections from settings.json', () => {
+  function show(sections: ReactNode, saved = base) {
+    let now = saved;
+    api.getSettings.mockImplementation(async () => now);
+    api.updateSettings.mockImplementation(async (p: { updates?: object }) => (now = { ...now, ...p, updates: { ...now.updates, ...p.updates } }));
+    useSettings.setState({ language: 'de' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>{sections}</QueryClientProvider>);
+  }
+
+  it('changes the behavior at game start and the downloads', async () => {
+    show(
+      <>
+        <BehaviorSection />
+        <DownloadsSection />
+      </>,
+    );
+    const select = await screen.findByRole('combobox', { name: 'Beim Spielstart' });
+    await userEvent.selectOptions(select, 'tray');
+    expect(api.updateSettings).toHaveBeenCalledWith({ launchBehavior: 'tray' });
+    await waitFor(() => expect(select).toHaveValue('tray'));
+    const limit = screen.getByRole('spinbutton', { name: 'Geschwindigkeitslimit' });
+    expect(limit).toHaveAccessibleDescription(/0 = unbegrenzt/);
+    await userEvent.clear(limit);
+    await userEvent.type(limit, '2048');
+    // Not per key stroke: only when the field is left (or Enter).
+    const downloadCalls = () => api.updateSettings.mock.calls.filter(([p]) => 'downloads' in (p as object));
+    expect(downloadCalls()).toHaveLength(0);
+    await userEvent.tab();
+    expect(downloadCalls()).toEqual([[{ downloads: { speedLimitKbps: 2048 } }]]);
+  });
+
+  it('one switch for automatic updates, a second one for the note', async () => {
+    updater.updateStatus.mockResolvedValue({ state: 'upToDate' });
+    show(<BehaviorSection />);
+    const auto = await screen.findByRole('switch', { name: 'Automatische Updates' });
+    expect(auto).toBeChecked();
+    expect(screen.queryByRole('switch', { name: 'Bei neuer Version Bescheid sagen' })).toBeNull();
+    // Without the automatic the player is still told, unless that is turned off too.
+    await userEvent.click(auto);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ updates: { mode: 'notifyOnly' } });
+    const note = await screen.findByRole('switch', { name: 'Bei neuer Version Bescheid sagen' });
+    expect(auto).not.toBeChecked();
+    expect(note).toBeChecked();
+    await userEvent.click(note);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ updates: { mode: 'off' } });
+    await waitFor(() => expect(note).not.toBeChecked());
+    await userEvent.click(auto);
+    expect(api.updateSettings).toHaveBeenLastCalledWith({ updates: { mode: 'autoInstall' } });
+    await waitFor(() => expect(note).not.toBeInTheDocument());
+
+    expect(screen.getByRole('status')).toHaveTextContent('Du hast die neueste Version.');
+    await userEvent.click(screen.getByRole('button', { name: 'Jetzt prüfen' }));
+    expect(updater.checkForUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('a development build says that it gets no updates, and has no switch that does nothing', async () => {
+    updater.updateStatus.mockResolvedValue({ state: 'disabled' });
+    show(<BehaviorSection />);
+    expect(await screen.findByText(/bekommt keine Updates/)).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+});

@@ -17,6 +17,8 @@ export async function storageUsage(): Promise<StorageView> {
   if (!isTauri()) return { items: [], total: 0 };
   return invoke<StorageView>('storage_usage');
 }
+/** Opens the launcher's data folder in the file manager. */
+export const openDataFolder = () => invoke<void>('storage_open_folder');
 export const clearCache = () => invoke<void>('storage_clear_cache');
 export const emptyTrash = () => invoke<void>('storage_empty_trash');
 

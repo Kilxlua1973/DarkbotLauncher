@@ -2,20 +2,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { JAVA_ERROR_CODES } from '../lib/java';
-import { de } from '../i18n/de';
-import { en } from '../i18n/en';
+import { JAVA_ERROR_CODES } from '../../lib/java';
+import { de } from '../../i18n/de';
+import { en } from '../../i18n/en';
 import { JavaSettings } from './JavaSettings';
 
 const tauri = vi.hoisted(() => ({ desktop: true }));
-vi.mock('../lib/tauri', async (orig) => ({
-  ...(await orig<typeof import('../lib/tauri')>()),
+vi.mock('../../lib/tauri', async (orig) => ({
+  ...(await orig<typeof import('../../lib/tauri')>()),
   isTauri: () => tauri.desktop,
 }));
 
 const api = vi.hoisted(() => ({ listJava: vi.fn(), probeJava: vi.fn() }));
-vi.mock('../lib/java', async (orig) => ({
-  ...(await orig<typeof import('../lib/java')>()),
+vi.mock('../../lib/java', async (orig) => ({
+  ...(await orig<typeof import('../../lib/java')>()),
   listJava: api.listJava,
   probeJava: api.probeJava,
 }));

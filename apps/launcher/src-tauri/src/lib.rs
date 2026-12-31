@@ -196,6 +196,7 @@ pub fn run() {
             import::import_run,
             import::import_cancel,
             storage::storage_usage,
+            storage::storage_open_folder,
             storage::storage_clear_cache,
             storage::storage_empty_trash,
             updater::update_status,
