@@ -8,7 +8,7 @@ members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-darkbot", "crates/d
 default-members = ["crates/dbl-core", "crates/dbl-auth", "crates/dbl-darkbot", "crates/dbl-download", "crates/dbl-java", "crates/dbl-loaders", "crates/dbl-instances", "crates/dbl-import", "crates/dbl-launch"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 authors = ["Mexify"]
 rust-version = "1.85"

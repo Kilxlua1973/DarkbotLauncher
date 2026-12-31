@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+## 0.1.2 – 2026-12-31
+
 - „Update verfügbar“: Gibt es eine neue Version, steht das groß oben im Launcher. Ein Klick auf „Aktualisieren“ lädt sie,
   installiert sie und startet den Launcher neu. Bleibt die Verbindung dabei hängen, sagt er das nach einer halben Minute.
 - Updates laden auch dann zuverlässig, wenn sich viele einen Internetanschluss teilen.
