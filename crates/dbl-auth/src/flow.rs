@@ -55,8 +55,8 @@ impl BrowserLogin {
 /// HTTP client, addresses and client ID. One instance for the whole app.
 #[derive(Debug, Clone)]
 pub struct AuthClient {
-    http: Client,
-    ep: Endpoints,
+    pub(crate) http: Client,
+    pub(crate) ep: Endpoints,
     client_id: String,
     retry_base: Duration,
     poll_unit: Duration,
@@ -89,7 +89,7 @@ impl AuthClient {
         })
     }
 
-    fn ctx<'a>(&'a self, cancel: &'a CancelToken) -> Ctx<'a> {
+    pub(crate) fn ctx<'a>(&'a self, cancel: &'a CancelToken) -> Ctx<'a> {
         Ctx { http: &self.http, cancel, retry_base: self.retry_base }
     }
 

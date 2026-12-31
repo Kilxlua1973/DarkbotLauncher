@@ -15,6 +15,7 @@ mod pictures;
 mod profile;
 mod settings;
 mod shell;
+mod skins;
 mod storage;
 mod updater;
 
@@ -222,6 +223,16 @@ pub fn run() {
             content::pack_check,
             content::pack_import,
             content::pack_install,
+            skins::wardrobe_get,
+            skins::skin_wear,
+            skins::skin_reset,
+            skins::cape_wear,
+            skins::skins_list,
+            skins::skin_add_file,
+            skins::skin_add_worn,
+            skins::skin_change,
+            skins::skin_delete,
+            skins::skin_restore,
             profile::worlds_list,
             profile::world_backup,
             profile::world_delete,

@@ -60,6 +60,19 @@ impl AccountsState {
         Ok(session?)
     }
 
+    /// Skin and capes of an account, after `change` if there is one.
+    pub(crate) async fn wardrobe(
+        &self,
+        app: &AppHandle,
+        account_id: &str,
+        change: Option<dbl_auth::wardrobe::Change>,
+    ) -> Result<dbl_auth::wardrobe::Wardrobe, CommandError> {
+        let (service, _) = self.service().await?;
+        let found = service.wardrobe(account_id, change).await;
+        emit_accounts_changed(app);
+        Ok(found?)
+    }
+
     /// The service, created on first use, and whether logins are kept: the keychain can come back.
     async fn service(&self) -> Result<(Arc<Service>, bool), CommandError> {
         let store = self.keychain.store().await.map_err(CommandError::from)?;

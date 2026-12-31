@@ -51,7 +51,7 @@ struct RawTexture {
 }
 
 /// Only Mojang's official texture server over HTTPS.
-fn official_texture(url: &str) -> Option<String> {
+pub(crate) fn official_texture(url: &str) -> Option<String> {
     let u = url.replacen("http://textures.minecraft.net/", "https://textures.minecraft.net/", 1);
     u.starts_with("https://textures.minecraft.net/texture/").then_some(u)
 }

@@ -73,9 +73,9 @@ fn forget(store: &impl TokenStore, id: &str) -> AuthResult<()> {
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct AccountService<S: TokenStore> {
-    client: AuthClient,
-    store: Arc<S>,
-    path: PathBuf,
+    pub(crate) client: AuthClient,
+    pub(crate) store: Arc<S>,
+    pub(crate) path: PathBuf,
     clock: Clock,
     file_lock: Mutex<()>,
     account_locks: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
@@ -102,7 +102,7 @@ impl<S: TokenStore> AccountService<S> {
         }
     }
 
-    fn now(&self) -> i64 {
+    pub(crate) fn now(&self) -> i64 {
         (self.clock)()
     }
 
@@ -140,7 +140,7 @@ impl<S: TokenStore> AccountService<S> {
 
     /// Changes the account file under the file lock. Before that, tokens of removed accounts are
     /// deleted if the keychain was unavailable then and works now.
-    async fn edit<T: Send + 'static>(
+    pub(crate) async fn edit<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut AccountsFile, &S) -> AuthResult<T> + Send + 'static,
     ) -> AuthResult<T> {

@@ -37,6 +37,12 @@ fn decode(s: &str) -> Option<String> {
 async fn load(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
     let (what, id, name) = parts(path)?;
     let state = app.try_state::<GameState>()?;
+    if what == "skin" {
+        let dirs = state.dirs().clone();
+        return blocking(move || Ok(crate::skins::file(&dirs, &name).and_then(|p| std::fs::read(p).ok())))
+            .await
+            .ok()?;
+    }
     match what.as_str() {
         // `name` only makes the address new when the picture changes.
         "profil" => {

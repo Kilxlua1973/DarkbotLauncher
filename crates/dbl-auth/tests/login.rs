@@ -12,10 +12,11 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use dbl_auth::accounts::AccountsFile;
 use dbl_auth::store::{AnyStore, MemoryStore, TokenStore};
+use dbl_auth::wardrobe::Change;
 use dbl_auth::{AccountService, AuthClient, AuthError, AuthResult, CancelToken, LoginEvent, Secret, Step, XboxProblem};
 use dbl_core::account::{AccountStatus, SkinModel, TokenKind};
 use serde_json::json;
-use wiremock::matchers::{body_string_contains, header, method, path};
+use wiremock::matchers::{body_json, body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const UUID: &str = "069a79f444e94726a5befca90e38aaf5";
@@ -901,5 +902,88 @@ async fn tokens_that_could_not_be_deleted_go_with_the_next_change() {
     assert!(AccountsFile::load(&p, NOW).unwrap().removed.is_empty());
     assert_eq!(keychain.load(&id, TokenKind::MicrosoftRefresh).unwrap(), None);
     assert!(keychain.load(&new, TokenKind::MicrosoftRefresh).unwrap().is_some());
+    cleanup(&p);
+}
+
+/// A real head of a 64 × 64 PNG is enough here.
+fn skin_png() -> Vec<u8> {
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    png.extend_from_slice(b"IHDR\0\0\0\x40\0\0\0\x40");
+    png
+}
+
+#[tokio::test]
+async fn skin_and_capes() {
+    let s = server().await;
+    let (svc, p, id) = seeded(&s, "wardrobe").await;
+    let answer = |skin: &str, variant: &str, worn: &str| {
+        let texture = |t: &str| format!("http://textures.minecraft.net/texture/{t}");
+        json!({ "id": "x", "name": "Steve",
+            "skins": [{ "id": "s", "state": "ACTIVE", "url": texture(skin), "variant": variant }],
+            "capes": [{ "id": "c1", "state": worn, "url": texture("cape"), "alias": "Migrator" }] })
+    };
+    let ok = |v| ResponseTemplate::new(200).set_body_json(v);
+    let token = format!("Bearer {}", mc_token());
+    Mock::given(method("POST"))
+        .and(path("/mc/minecraft/profile/skins"))
+        .and(header("authorization", token.as_str()))
+        .respond_with(ok(answer("neu", "SLIM", "INACTIVE")))
+        .expect(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/mc/minecraft/profile/capes/active"))
+        .and(body_json(json!({ "capeId": "c1" })))
+        .respond_with(ok(answer("neu", "SLIM", "ACTIVE")))
+        .mount(&s)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/mc/minecraft/profile/skins/active"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&s)
+        .await;
+
+    let new = Change::Skin { png: skin_png(), model: SkinModel::Slim };
+    let w = svc.wardrobe(&id, Some(new)).await.unwrap();
+    assert_eq!(w.skin_url.as_deref(), Some("https://textures.minecraft.net/texture/neu"));
+    let sent = s.received_requests().await.unwrap();
+    let sent = sent.iter().find(|r| r.url.path().ends_with("/profile/skins")).unwrap();
+    let body = String::from_utf8_lossy(&sent.body);
+    assert!(body.contains("slim") && body.contains("filename=\"skin.png\""), "{body}");
+
+    let w = svc.wardrobe(&id, Some(Change::Cape("c1".into()))).await.unwrap();
+    assert!(w.capes[0].worn && w.capes[0].name == "Migrator");
+    // The launcher shows the new look at once.
+    let account = svc.list().await.unwrap().get(&id).cloned().unwrap();
+    assert_eq!(account.skin_url, w.skin_url);
+    assert_eq!(account.cape_url.as_deref(), Some("https://textures.minecraft.net/texture/cape"));
+    assert_eq!(account.skin_model, SkinModel::Slim);
+
+    let refused = svc.wardrobe(&id, Some(Change::NoSkin)).await.unwrap_err();
+    assert!(matches!(refused, AuthError::UnexpectedStatus { status: 400, .. }), "{refused:?}");
+    cleanup(&p);
+}
+
+#[tokio::test]
+async fn an_ended_session_is_renewed_once_for_the_skin() {
+    let s = server().await;
+    let (svc, p, id) = seeded(&s, "wardrobe-401").await;
+    // The first answer after the sign-in: not valid any more.
+    Mock::given(method("DELETE"))
+        .and(path("/mc/minecraft/profile/capes/active"))
+        .respond_with(ResponseTemplate::new(401))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&s)
+        .await;
+    let answer = json!({ "id": "x", "name": "Steve", "skins": [], "capes": [] });
+    Mock::given(method("DELETE"))
+        .and(path("/mc/minecraft/profile/capes/active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let w = svc.wardrobe(&id, Some(Change::NoCape)).await.unwrap();
+    assert_eq!((w.skin_url, w.capes.len()), (None, 0));
     cleanup(&p);
 }
