@@ -7,15 +7,18 @@
 //! instances/<uuid>/.unfinished     only while a copy or import fills the folder
 //! ```
 //!
-//! Deleting never destroys anything at once: the folder is moved to `backups/deleted/`.
-//! A linked external `.minecraft` folder is never touched.
+//! Deleting never destroys anything at once: the folder is moved to `backups/deleted/`, and
+//! [`InstanceStore::restore`] brings it back. A linked external `.minecraft` folder is never touched.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod copy;
+mod picture;
+mod trash;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dbl_core::instance::{Instance, Loader};
 use dbl_core::paths::DataDirs;
@@ -25,6 +28,8 @@ use uuid::Uuid;
 
 use copy::Item;
 pub use copy::{Copied, Step};
+pub use picture::{picture_kind, MAX_PICTURE_BYTES};
+pub use trash::Deleted;
 
 const FILE: &str = "instance.json";
 /// Tells a folder the launcher did not finish (power cut, crash) from one that lost its
@@ -59,6 +64,8 @@ pub enum InstanceError {
     Copy { path: PathBuf, cause: String },
     #[error("Die Instanz konnte nicht gelöscht werden: {0}")]
     Delete(String),
+    #[error("Das ist kein Bild, das der Launcher zeigen kann.")]
+    BadPicture,
 }
 
 impl InstanceError {
@@ -77,6 +84,7 @@ impl InstanceError {
             Self::InUse(_) => "INSTANCE_IN_USE",
             Self::Copy { .. } => "INSTANCE_COPY",
             Self::Delete(_) => "DELETE_FAILED",
+            Self::BadPicture => "PICTURE_INVALID",
         }
     }
 
@@ -227,11 +235,18 @@ fn private(rel: &Path) -> bool {
 #[derive(Debug, Clone)]
 pub struct InstanceStore {
     dirs: DataDirs,
+    /// Held while an `instance.json` is read, changed and written again: a game that ends writes its
+    /// play time while the player changes something else.
+    change: Arc<Mutex<()>>,
 }
 
 impl InstanceStore {
     pub fn new(dirs: DataDirs) -> Self {
-        Self { dirs }
+        Self { dirs, change: Arc::default() }
+    }
+
+    fn locked(&self) -> MutexGuard<'_, ()> {
+        self.change.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn dir(&self, id: &Uuid) -> PathBuf {
@@ -317,10 +332,15 @@ impl InstanceStore {
     ) -> InstanceResult<Instance> {
         let mut inst = Instance::new(name.trim(), minecraft.trim(), now);
         inst.game.loader = loader;
+        self.create_from(&inst)?;
+        Ok(inst)
+    }
+
+    /// A new, empty instance with these settings.
+    pub fn create_from(&self, inst: &Instance) -> InstanceResult<()> {
         inst.validate()?;
         std::fs::create_dir_all(self.dir(&inst.id).join(".minecraft")).map_err(|e| io(&e))?;
-        self.save(&inst)?;
-        Ok(inst)
+        self.save(inst)
     }
 
     /// Checks and writes `instance.json` (via a temporary file, so a crash never leaves half a file).
@@ -333,23 +353,12 @@ impl InstanceStore {
         write_atomic(&dir.join(FILE), inst.to_json()?.as_bytes())
     }
 
-    /// Moves the instance folder to `backups/deleted/<id>-<time>` (can be restored by hand).
-    pub fn delete(&self, id: &Uuid, now: i64) -> InstanceResult<PathBuf> {
-        let dir = self.dir(id);
-        if !dir.join(FILE).is_file() {
-            return Err(InstanceError::NotFound);
-        }
-        let trash = self.dirs.backups().join("deleted");
-        std::fs::create_dir_all(&trash).map_err(|e| io(&e))?;
-        let target = trash.join(format!("{id}-{now}"));
-        // Windows moves no folder while a program still has a file in it open.
-        std::fs::rename(&dir, &target).map_err(|e| InstanceError::Delete(e.to_string()))?;
-        Ok(target)
-    }
-
     /// Changes the given top-level fields (each replaced as a whole, e.g. all of `env`).
-    /// Id, creation time, play time and pack origin stay as they are.
-    pub fn update(&self, id: &Uuid, patch: &serde_json::Value) -> InstanceResult<Instance> {
+    /// Id, creation time, play time and pack origin stay as they are. Another version or mod loader
+    /// can damage worlds and settings: before that a [`backup`](Self::backup) is made, and without
+    /// one nothing is changed.
+    pub fn update(&self, id: &Uuid, patch: &serde_json::Value, now: i64) -> InstanceResult<Instance> {
+        let _guard = self.locked();
         let old = self.load(id)?;
         let mut value = serde_json::to_value(&old).map_err(|e| InstanceError::Io(e.to_string()))?;
         if let (Some(target), Some(p)) = (value.as_object_mut(), patch.as_object()) {
@@ -366,11 +375,11 @@ impl InstanceStore {
         next.created_at = old.created_at;
         next.playtime_secs = old.playtime_secs;
         next.last_played_at = old.last_played_at;
-        next.source = old.source;
-        next.mods_dir = old.mods_dir;
+        next.source = old.source.clone();
+        next.mods_dir = old.mods_dir.clone();
         // Pre-/post-launch commands do not run yet; they are not accepted until they do.
-        next.pre_launch = old.pre_launch;
-        next.post_launch = old.post_launch;
+        next.pre_launch = old.pre_launch.clone();
+        next.post_launch = old.post_launch.clone();
         next.name = next.name.trim().to_string();
         next.group = next.group.map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
         // Only a NEW link is checked: an existing one on an unplugged drive must not block
@@ -378,7 +387,12 @@ impl InstanceStore {
         if let Some(dir) = next.linked_game_dir.as_ref().filter(|d| old.linked_game_dir.as_ref() != Some(*d)) {
             self.check_linked_dir(dir)?;
         }
+        next.validate()?;
+        if next.game != old.game {
+            self.backup(id, now)?;
+        }
         self.save(&next)?;
+        self.drop_picture(&old, &next);
         Ok(next)
     }
 
@@ -464,25 +478,23 @@ impl InstanceStore {
     /// Creates the folder of a new instance; `fill` writes what belongs into it. Only then comes
     /// `instance.json`, so an instance is never listed half. After an error nothing is left.
     fn build<T>(&self, inst: &Instance, fill: impl FnOnce(&Path) -> InstanceResult<T>) -> InstanceResult<T> {
+        let building = self.begin(inst)?;
+        let out = fill(&building.dir)?;
+        building.finish(inst)?;
+        Ok(out)
+    }
+
+    /// Like `build`, for files that take longer to come (a modpack from the internet).
+    pub fn begin(&self, inst: &Instance) -> InstanceResult<Building> {
         inst.validate()?;
-        let dir = self.dir(&inst.id);
-        let result = (|| {
-            std::fs::create_dir_all(&dir).map_err(|e| io(&e))?;
-            let marker = std::fs::File::create(dir.join(UNFINISHED)).map_err(|e| io(&e))?;
-            // Held until the end, so a second launcher does not take this copy for an abandoned
-            // one. Where files cannot be locked it goes on without.
-            let _ = fs4::FileExt::try_lock(&marker);
-            let out = fill(&dir)?;
-            std::fs::create_dir_all(dir.join(".minecraft")).map_err(|e| io(&e))?;
-            self.save(inst)?;
-            drop(marker);
-            let _ = std::fs::remove_file(dir.join(UNFINISHED));
-            Ok(out)
-        })();
-        if result.is_err() {
-            let _ = discard(&dir);
-        }
-        result
+        let mut building = Building { store: self.clone(), dir: self.dir(&inst.id), marker: None };
+        std::fs::create_dir_all(&building.dir).map_err(|e| io(&e))?;
+        let marker = std::fs::File::create(building.dir.join(UNFINISHED)).map_err(|e| io(&e))?;
+        // Held until the end, so a second launcher does not take this copy for an abandoned
+        // one. Where files cannot be locked it goes on without.
+        let _ = fs4::FileExt::try_lock(&marker);
+        building.marker = Some(marker);
+        Ok(building)
     }
 
     /// Folders of instances that were never finished because the launcher was ended in the
@@ -529,18 +541,54 @@ impl InstanceStore {
         Ok(())
     }
 
-    /// Zip with `instance.json` and the game folder under `.minecraft/`, both without anything
-    /// personal (see [`strip_for_sharing`] and [`private`]), without natives. The zip may not be
-    /// saved inside the instance or game folder (it would pack itself). Returns the links in the
+    /// Zip with `instance.json`, its picture and the game folder under `.minecraft/`, all without
+    /// anything personal (see [`strip_for_sharing`] and [`private`]), without natives. The zip may not
+    /// be saved inside the instance or game folder (it would pack itself). Returns the links in the
     /// game folder: they are not followed, so what is behind them is missing in the zip.
     pub fn export(&self, id: &Uuid, dest: &Path) -> InstanceResult<Vec<PathBuf>> {
-        use std::io::Write as _;
         let mut inst = self.load(id)?;
         let game = self.open_game_dir(&inst)?;
+        let picture = self.picture(&inst).and_then(|p| std::fs::read(p).ok());
+        let icon = inst.icon.clone();
         strip_for_sharing(&mut inst);
+        if picture.is_some() {
+            inst.icon = icon;
+        }
+        self.pack(&inst, &game, picture.as_deref(), dest, &private)
+    }
+
+    /// Everything of the instance as a zip in `backups/profiles/`, before a change that could damage
+    /// it. "Import" makes a new instance of it. Only logs and caches are left out. `None`: there is
+    /// nothing in it yet that could be lost.
+    pub fn backup(&self, id: &Uuid, now: i64) -> InstanceResult<Option<PathBuf>> {
+        let inst = self.load(id)?;
+        let game = self.open_game_dir(&inst)?;
+        let size = copy::measure(&game, &rebuilt, &mut |_| true)?;
+        if size.files == 0 {
+            return Ok(None);
+        }
+        self.check_space(&size)?;
+        let dir = self.dirs.backups().join("profiles");
+        std::fs::create_dir_all(&dir).map_err(|e| io(&e))?;
+        let dest = dir.join(format!("{id}-{now}.zip"));
+        let picture = self.picture(&inst).and_then(|p| std::fs::read(p).ok());
+        self.pack(&inst, &game, picture.as_deref(), &dest, &rebuilt)?;
+        Ok(Some(dest))
+    }
+
+    fn pack(
+        &self,
+        inst: &Instance,
+        game: &Path,
+        picture: Option<&[u8]>,
+        dest: &Path,
+        leave: &dyn Fn(&Path) -> bool,
+    ) -> InstanceResult<Vec<PathBuf>> {
+        use std::io::Write as _;
+        let id = &inst.id;
         let dest_dir = dest.parent().and_then(|p| std::fs::canonicalize(p).ok());
         let inside = |d: &Path| {
-            [std::fs::canonicalize(&game).ok(), std::fs::canonicalize(self.dir(id)).ok()]
+            [std::fs::canonicalize(game).ok(), std::fs::canonicalize(self.dir(id)).ok()]
                 .into_iter()
                 .flatten()
                 .any(|own| d.starts_with(own))
@@ -561,7 +609,11 @@ impl InstanceStore {
         let run = (|| -> InstanceResult<()> {
             zip.start_file(FILE, opts).map_err(z)?;
             zip.write_all(inst.to_json()?.as_bytes()).map_err(|e| io(&e))?;
-            copy::walk(&game, &private, &mut |rel, item| {
+            if let (Some(bytes), Some(name)) = (picture, picture::own(inst)) {
+                zip.start_file(name, opts).map_err(z)?;
+                zip.write_all(bytes).map_err(|e| io(&e))?;
+            }
+            copy::walk(game, leave, &mut |rel, item| {
                 let name = format!(".minecraft/{}", rel.to_string_lossy().replace('\\', "/"));
                 match item {
                     Item::Folder => zip.add_directory(format!("{name}/"), opts).map_err(z)?,
@@ -616,12 +668,21 @@ impl InstanceStore {
         inst.created_at = now;
         inst.playtime_secs = 0;
         inst.last_played_at = None;
+        // A picture that is none, or too large, is left out: the player can choose another one.
+        let picture = picture::own(&inst).and_then(|name| {
+            let mut bytes = Vec::new();
+            let entry = zip.by_name(name).ok()?;
+            std::io::Read::read_to_end(&mut std::io::Read::take(entry, MAX_PICTURE_BYTES + 1), &mut bytes).ok()?;
+            Some(bytes)
+        });
         strip_for_sharing(&mut inst);
         self.check_space(&Copied { files: zip.len() as u64, bytes: declared, links: Vec::new() })?;
 
-        self.build(&inst, |dir| {
-            let game = dir.join(".minecraft");
-            std::fs::create_dir_all(&game).map_err(|e| io(&e))?;
+        let building = self.begin(&inst)?;
+        if let Some(bytes) = picture {
+            let _ = picture::store_in(&building.dir, &mut inst, &bytes, now);
+        }
+        (|game: &Path| {
             let mut written: u64 = 0;
             for i in 0..zip.len() {
                 let mut entry = zip.by_index(i).map_err(z)?;
@@ -653,18 +714,76 @@ impl InstanceStore {
                 }
             }
             Ok(())
-        })?;
+        })(&building.open_game_dir()?)?;
+        building.finish(&inst)?;
         Ok(inst)
     }
 
     /// After a game session: last played and play time.
     pub fn record_play(&self, id: &Uuid, started_at: i64, secs: u64) -> InstanceResult<Instance> {
+        let _guard = self.locked();
         let mut inst = self.load(id)?;
         inst.last_played_at = Some(started_at);
         inst.playtime_secs = inst.playtime_secs.saturating_add(secs);
         self.save(&inst)?;
         Ok(inst)
     }
+}
+
+/// A new instance whose folder is still being filled. Dropped before [`finish`](Self::finish), e.g.
+/// after an error or "cancel", nothing is left of it.
+#[derive(Debug)]
+pub struct Building {
+    store: InstanceStore,
+    dir: PathBuf,
+    /// Open (and locked) as long as it is not finished.
+    marker: Option<std::fs::File>,
+}
+
+impl Building {
+    /// Its game folder, still empty.
+    pub fn open_game_dir(&self) -> InstanceResult<PathBuf> {
+        let dir = self.dir.join(".minecraft");
+        std::fs::create_dir_all(&dir).map_err(|e| io(&e))?;
+        Ok(dir)
+    }
+
+    /// Everything is there: from now on the instance is listed.
+    pub fn finish(mut self, inst: &Instance) -> InstanceResult<()> {
+        self.open_game_dir()?;
+        self.store.save(inst)?;
+        self.marker = None;
+        let _ = std::fs::remove_file(self.dir.join(UNFINISHED));
+        Ok(())
+    }
+}
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        // Windows removes no file that is still open.
+        let begun = self.marker.take().is_some();
+        if begun || !self.dir.join(FILE).exists() {
+            let _ = discard(&self.dir);
+        }
+    }
+}
+
+/// What a game writes again by itself, or what only tells about earlier starts.
+fn rebuilt(rel: &Path) -> bool {
+    [
+        "logs",
+        "crash-reports",
+        ".fabric",
+        ".quilt",
+        ".mixin.out",
+        "natives",
+        "libraries",
+        "versions",
+        "assets",
+        "webcache2",
+    ]
+    .iter()
+    .any(|name| rel == Path::new(name))
 }
 
 /// Removes the folder of an instance that was never finished. The marker goes last: should this
@@ -738,10 +857,25 @@ mod tests {
         assert_eq!(list.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Creative", "Survival"]);
         assert_eq!((list[0].playtime_secs, list[0].last_played_at, list[0].favorite), (90, Some(400), true));
 
-        let moved = s.delete(&a.id, 500).unwrap();
-        assert!(moved.join("instance.json").is_file(), "kept in backups/deleted");
+        std::fs::write(s.game_dir(&a).join("options.txt"), "x").unwrap();
+        let key = s.delete(&a.id, 500).unwrap();
         assert!(matches!(s.load(&a.id), Err(InstanceError::NotFound)));
         assert_eq!(s.list().0.len(), 1);
+        let trash = s.trash();
+        assert_eq!((trash.len(), trash[0].deleted_at, trash[0].instance.name.as_str()), (1, 500, "Survival"));
+        // Back as it was, and only once.
+        assert_eq!(s.restore(&key).unwrap(), a);
+        assert_eq!(std::fs::read_to_string(s.game_dir(&a).join("options.txt")).unwrap(), "x");
+        assert!(matches!(s.restore(&key), Err(InstanceError::NotFound)));
+        assert!(s.trash().is_empty());
+        // Twice in the same second: both stay apart. "For good" removes exactly one.
+        let first = s.delete(&a.id, 500).unwrap();
+        s.create_from(&a).unwrap();
+        let second = s.delete(&a.id, 500).unwrap();
+        assert_ne!(first, second);
+        s.purge(&first).unwrap();
+        assert_eq!(s.trash().iter().map(|d| d.key.as_str()).collect::<Vec<_>>(), [second.as_str()]);
+        assert!(matches!(s.purge("../../instances"), Err(InstanceError::NotFound)));
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -790,12 +924,12 @@ mod tests {
             "id": uuid::Uuid::new_v4(), "playtimeSecs": 0, "createdAt": 0,
             "quickPlay": {"kind": "server", "address": "play.x.net"}
         });
-        let b = s.update(&a.id, &patch).unwrap();
+        let b = s.update(&a.id, &patch, 30).unwrap();
         assert_eq!(
             (b.id, b.name.as_str(), b.memory.max_mb, b.playtime_secs, b.created_at),
             (a.id, "Neu", 6144, 100, 10)
         );
-        assert!(s.update(&a.id, &serde_json::json!({"memory": {"minMb": 9000, "maxMb": 1024}})).is_err());
+        assert!(s.update(&a.id, &serde_json::json!({"memory": {"minMb": 9000, "maxMb": 1024}}), 30).is_err());
         assert_eq!(s.load(&a.id).unwrap(), b, "invalid change not saved");
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -841,6 +975,98 @@ mod tests {
         assert_eq!(imported.java, dbl_core::instance::JavaChoice::Auto);
         assert_eq!(imported.account, None);
         assert_eq!(s.list().0.len(), 3);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn another_version_only_with_a_backup() {
+        let (s, home) = store("backup");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let profiles = home.join(".darkbot-launcher/backups/profiles");
+        let game =
+            |version: &str| serde_json::json!({ "game": { "minecraft": version, "loader": { "kind": "vanilla" } } });
+        // Nothing in it yet: nothing to save.
+        s.update(&a.id, &game("1.21.1"), 10).unwrap();
+        assert!(!profiles.exists());
+
+        let dir = s.game_dir(&a);
+        for (file, text) in [("saves/Welt/level.dat", "welt"), ("mods/a.jar", "mod"), ("logs/latest.log", "log")] {
+            std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        // Other settings need none.
+        s.update(&a.id, &serde_json::json!({ "favorite": true }), 20).unwrap();
+        s.update(&a.id, &game("1.21.1"), 20).unwrap();
+        assert!(!profiles.exists());
+        assert!(s.update(&a.id, &game("../x"), 20).is_err());
+
+        s.update(&a.id, &game("1.21.4"), 30).unwrap();
+        let zip = profiles.join(format!("{}-30.zip", a.id));
+        // It can be brought back as an instance of its own, as it was before.
+        let back = s.import(&zip, 40).unwrap();
+        assert_eq!((back.game.minecraft.as_str(), back.name.as_str()), ("1.21.1", "A"));
+        assert_eq!(std::fs::read_to_string(s.game_dir(&back).join("saves/Welt/level.dat")).unwrap(), "welt");
+        assert_eq!(std::fs::read_to_string(s.game_dir(&back).join("mods/a.jar")).unwrap(), "mod");
+        assert!(!s.game_dir(&back).join("logs").exists());
+
+        // Without a backup the version stays.
+        std::fs::remove_dir_all(&profiles).unwrap();
+        std::fs::write(&profiles, "im Weg").unwrap();
+        assert!(s.update(&a.id, &game("26.4.1"), 50).is_err());
+        assert_eq!(s.load(&a.id).unwrap().game.minecraft, "1.21.4");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn own_pictures() {
+        let (s, home) = store("picture");
+        let a = s.create("A", "1.21", 0).unwrap();
+        let png = b"\x89PNG\r\n\x1a\nbild";
+        let code = |bytes: &[u8]| s.set_picture(&a.id, bytes, 1).unwrap_err().code();
+        assert_eq!(code(b"<svg onload=x>"), "PICTURE_INVALID");
+        assert_eq!(code(&[png.as_slice(), &vec![0; 2 * 1024 * 1024]].concat()), "PICTURE_INVALID");
+        assert_eq!(s.load(&a.id).unwrap().icon, None);
+
+        let one = s.set_picture(&a.id, png, 1).unwrap();
+        let first = s.picture(&one).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), png);
+        // The next one takes its place, and nothing stays behind.
+        let two = s.set_picture(&a.id, b"\xff\xd8\xffbild", 2).unwrap();
+        assert_eq!(two.icon.as_deref(), Some("icon-2.jpg"));
+        assert!(!first.exists());
+
+        // It comes along with a copy and a zip.
+        let (copy, _) = s.duplicate(&a.id, 3).unwrap();
+        assert!(s.picture(&copy).is_some());
+        s.export(&a.id, &home.join("a.zip")).unwrap();
+        let back = s.import(&home.join("a.zip"), 4).unwrap();
+        assert_eq!(std::fs::read(s.picture(&back).unwrap()).unwrap(), b"\xff\xd8\xffbild");
+
+        // A built-in picture instead.
+        let last = s.update(&a.id, &serde_json::json!({ "icon": "builtin:sword" }), 5).unwrap();
+        assert!(s.picture(&last).is_none() && !s.dir(&a.id).join("icon-2.jpg").exists());
+        // Only its own files are ever removed.
+        s.update(&a.id, &serde_json::json!({ "icon": "instance.json" }), 6).unwrap();
+        s.update(&a.id, &serde_json::json!({ "icon": null }), 7).unwrap();
+        assert!(s.load(&a.id).is_ok());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_is_never_finished_goes_away() {
+        let (s, home) = store("building");
+        let inst = Instance::new("Paket", "1.21", 0);
+        let building = s.begin(&inst).unwrap();
+        std::fs::write(building.open_game_dir().unwrap().join("options.txt"), "x").unwrap();
+        assert!(s.list().0.is_empty() && s.unfinished().is_empty(), "neither listed nor abandoned");
+        drop(building);
+        assert!(!s.dir(&inst.id).exists());
+
+        let building = s.begin(&inst).unwrap();
+        std::fs::write(building.open_game_dir().unwrap().join("options.txt"), "x").unwrap();
+        building.finish(&inst).unwrap();
+        assert_eq!(s.list().0.len(), 1);
+        assert!(s.game_dir(&inst).join("options.txt").is_file() && !s.dir(&inst.id).join(UNFINISHED).exists());
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -1358,7 +1584,7 @@ mod tests {
         let (s, home) = store("linkcheck");
         let a = s.create("A", "1.21", 0).unwrap();
         std::fs::create_dir_all(home.join("x")).unwrap();
-        let code = |dir: &str| s.update(&a.id, &serde_json::json!({ "linkedGameDir": dir })).unwrap_err().code();
+        let code = |dir: &str| s.update(&a.id, &serde_json::json!({ "linkedGameDir": dir }), 30).unwrap_err().code();
         for bad in [
             if cfg!(windows) { "C:/" } else { "/" }.to_string(),
             home.join("x/../.darkbot-launcher").display().to_string(),
@@ -1373,11 +1599,11 @@ mod tests {
         }
         let ok = home.join("mc");
         std::fs::create_dir_all(&ok).unwrap();
-        s.update(&a.id, &serde_json::json!({ "linkedGameDir": ok, "group": "  " })).unwrap();
+        s.update(&a.id, &serde_json::json!({ "linkedGameDir": ok, "group": "  " }), 30).unwrap();
         assert_eq!(s.load(&a.id).unwrap().group, None, "empty group becomes none");
         // Drive unplugged: other changes still work.
         std::fs::remove_dir_all(&ok).unwrap();
-        s.update(&a.id, &serde_json::json!({ "favorite": true })).unwrap();
+        s.update(&a.id, &serde_json::json!({ "favorite": true }), 30).unwrap();
         std::fs::remove_dir_all(&home).unwrap();
     }
 
