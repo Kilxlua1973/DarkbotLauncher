@@ -79,6 +79,11 @@ export function AccountMenu() {
               </button>
             </p>
           )}
+          {(actionError ?? listError) && (
+            <p role="alert" className="text-xs text-danger">
+              {errText((actionError ?? listError)!)}
+            </p>
+          )}
           <ul className="flex flex-col gap-1">
             {list.map((a: AccountSummary) => (
               <li key={a.id} className="flex flex-col gap-1 rounded-dbl px-2 py-1">
@@ -157,11 +162,6 @@ export function AccountMenu() {
               </button>
               <p className="text-xs text-text-muted">{t('account.passwordNote')}</p>
             </>
-          )}
-          {(actionError ?? listError) && (
-            <p role="alert" className="text-xs text-danger">
-              {errText((actionError ?? listError)!)}
-            </p>
           )}
         </div>
       )}

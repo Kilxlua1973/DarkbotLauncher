@@ -117,7 +117,10 @@ describe('AccountMenu', () => {
     expect(retryKeychain).not.toHaveBeenCalled();
     const again = screen.getByRole('button', { name: 'Erneut versuchen' });
     await userEvent.click(again);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/prüfe den Schlüsselbund/);
+    const reason = await screen.findByRole('alert');
+    expect(reason).toHaveTextContent(/prüfe den Schlüsselbund/);
+    // Right below the button: in a small window the end of the menu is out of sight.
+    expect(reason.previousElementSibling).toContainElement(again);
     api.listAccounts.mockResolvedValue({ persistent: true, desktop: true, accounts: [acc('Alex', { active: true })] });
     await userEvent.click(again);
     await waitFor(() => expect(screen.queryByText(/bis der Launcher geschlossen wird/)).not.toBeInTheDocument());
