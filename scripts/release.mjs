@@ -22,7 +22,7 @@ export const INSTALL = `### So installierst du ihn
 
 - **Windows:** Lade unten die Datei, die auf \`_x64-setup.exe\` endet, und öffne sie. Meldet Windows „Der Computer wurde durch Windows geschützt“, klick auf „Weitere Informationen“ und dann auf „Trotzdem ausführen“. Die Warnung kommt, weil der Launcher noch keine gekaufte Signatur hat.
 - **Mac:** Lade die Datei, die auf \`.dmg\` endet: \`aarch64\` für Macs mit Apple-Chip (M1 und neuer), \`x64\` für Macs mit Intel. Zieh den Launcher in „Programme“ und öffne ihn einmal. Danach: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
-- **Linux:** \`.deb\` für Ubuntu und Debian, \`.rpm\` für Fedora, \`.AppImage\` für alle anderen (vorher ausführbar machen).
+- **Linux:** \`.deb\` für Ubuntu und Debian, \`.AppImage\` für alle anderen (vorher ausführbar machen).
 
 Danach im Launcher mit Microsoft anmelden, eine Instanz anlegen und spielen. Neue Versionen holt er sich selbst.`;
 

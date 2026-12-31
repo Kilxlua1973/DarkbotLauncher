@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { after, before, beforeEach, test } from 'node:test';
 import { draft, INSTALL, open, verify } from './release.mjs';
@@ -75,6 +76,13 @@ test('a new tag gets one draft with the changelog; a re-run takes the same one',
   assert.deepEqual([releases[0].draft, releases[0].prerelease], [true, false]);
   assert.deepEqual(await draft(env, files()), first);
   assert.equal(releases.length, 1);
+});
+
+test('the installation help names only files that are really built', () => {
+  const { targets } = JSON.parse(readFileSync(new URL('../apps/launcher/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).bundle;
+  const named = [...INSTALL.matchAll(/`\.(\w+)`/g)].map(([, ending]) => ending.toLowerCase());
+  assert.deepEqual(named.filter((ending) => !targets.includes(ending)), []);
+  assert.ok(named.length >= 3);
 });
 
 test('number after the hyphen: pre-release', async () => {
