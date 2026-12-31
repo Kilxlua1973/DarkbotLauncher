@@ -201,7 +201,7 @@ export function InstanceSettings({ id, onClose }: { id: string; onClose: () => v
       setInitial(toForm(i));
       void qc.invalidateQueries({ queryKey: INSTANCES_KEY });
       // What failed before (a missing folder, a wrong Java) may work now.
-      useGame.getState().onEdited(id);
+      useGame.getState().clearError(id);
       setNotice(t('instanceSettings.saved'));
     },
   });

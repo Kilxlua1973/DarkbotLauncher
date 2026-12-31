@@ -116,6 +116,13 @@ describe('"Play" on the start page', () => {
   });
 });
 
+it('says why a start did not work', async () => {
+  renderHome();
+  await screen.findByRole('option', { name: /Zuletzt/ });
+  act(() => useGame.getState().showError('Zuletzt', { code: 'KEYCHAIN_UNAVAILABLE', message: 'x' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/Start hat nicht geklappt\. Deine Anmeldung kann nicht sicher gespeichert werden/);
+});
+
 it('says "welcome back" only to somebody who already has an instance', async () => {
   renderHome();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Willkommen$/);

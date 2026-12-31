@@ -36,8 +36,8 @@ interface GameState {
   showError: (id: string | null, error: unknown) => void;
   /** Everything the instance needs is there now: an error about missing files is over. */
   onInstalled: (id: string) => void;
-  /** The settings were saved: the last start's error is about the old ones. */
-  onEdited: (id: string) => void;
+  /** The last start's error is over: the settings were saved, or it is played again. */
+  clearError: (id: string) => void;
   markRunning: (ids: string[]) => void;
 }
 
@@ -99,7 +99,7 @@ export const useGame = create<GameState>()((set, get) => ({
       id === null ? { problem: error } : { selected: id, reveal: id, slots: { ...s.slots, [id]: { ...slotOf(s, id), error } } },
     ),
   onInstalled: (id) => set((s) => without(s, id, repairable)),
-  onEdited: (id) => set((s) => without(s, id, () => true)),
+  clearError: (id) => set((s) => without(s, id, () => true)),
   markRunning: (ids) =>
     set((s) => {
       const slots = { ...s.slots };

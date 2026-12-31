@@ -57,6 +57,18 @@ describe('play', () => {
     expect(useDownloads.getState()).toMatchObject({ instance: 'a', running: false, ...shown });
   });
 
+  it('takes the error of the last start away at once', async () => {
+    useGame.getState().showError('a', { code: 'network', message: 'x' });
+    game.needsFiles.mockResolvedValue(true);
+    versions.installInstance.mockImplementation(async () => {
+      expect(useGame.getState().slots.a?.error).toBeNull();
+      throw { code: 'cancelled', message: 'x' };
+    });
+    await play(inst);
+    expect(useGame.getState().slots.a?.error).toBeNull();
+    expect(versions.installInstance).toHaveBeenCalledOnce();
+  });
+
   it('leaves every other problem to the start, which tells it', async () => {
     game.needsFiles.mockRejectedValue({ code: 'INSTANCE_NOT_FOUND', message: 'x' });
     await play(inst);

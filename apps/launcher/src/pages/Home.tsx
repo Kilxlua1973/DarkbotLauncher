@@ -102,7 +102,7 @@ export function Home() {
       )}
       {current && (slot?.error != null || slot?.exit?.error != null) && status === 'idle' && (
         <p role="alert" className="text-sm text-danger">
-          {t('home.startFailed')}{' '}
+          {t('home.startFailed')} {errText(slot.error ?? slot.exit?.error)}{' '}
           <button type="button" onClick={showLog} className="underline">
             {t('home.showLog')}
           </button>

@@ -26,6 +26,7 @@ export const usePlayer = create<PlayerState>()((set, get) => {
     play: async ({ id, name }) => {
       if (busy()) return;
       set({ pending: id, error: null });
+      useGame.getState().clearError(id);
       // Whatever else is wrong with it, the start itself tells.
       const missing = await needsFiles(id).catch(() => false);
       set({ pending: null });
