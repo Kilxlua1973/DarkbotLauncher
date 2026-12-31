@@ -114,12 +114,13 @@ class Ui {
     return found;
   }
 
-  /** Klickt einen Knopf nach seiner Aufschrift, bei einem offenen Dialog den Knopf darin. Er muss sichtbar sein wie für die Maus. */
-  async click(label, seconds = 20) {
+  /** Klickt einen Knopf nach seiner Aufschrift (oder einer von mehreren), bei einem offenen Dialog den Knopf darin. Er muss sichtbar sein wie für die Maus. */
+  async click(labels, seconds = 20) {
+    const list = [labels].flat();
     const clicked = await until(
       () =>
         this.run((wanted) => {
-          const same = (b) => [b.innerText.trim(), b.getAttribute('aria-label')].includes(wanted);
+          const same = (b) => wanted.includes(b.innerText.trim()) || wanted.includes(b.getAttribute('aria-label'));
           const dialog = document.querySelector('[role=dialog][aria-modal=true]');
           const reachable = (b) => {
             b.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -130,10 +131,10 @@ class Ui {
           const button = usable.at(-1);
           button?.click();
           return Boolean(button);
-        }, label),
+        }, list),
       seconds,
     );
-    if (!clicked) throw new Error(`Kein Knopf „${label}“.\nZu sehen war:\n${(await this.text()).slice(0, 1500)}`);
+    if (!clicked) throw new Error(`Kein Knopf „${list.join('“ / „')}“.\nZu sehen war:\n${(await this.text()).slice(0, 1500)}`);
   }
 
   escape() {
@@ -261,15 +262,15 @@ async function replaceItself(ui, texts, version, out, installed) {
   await ui.see(texts['update.ready'].replace('{version}', version), 180);
   await ui.picture(join(out, '1-update-bereit.png'));
   check(`${before} findet und lädt ${version}`, before !== version);
-  await ui.click(texts['update.restart']);
+  await ui.click([texts['update.now'], 'Jetzt neu starten', 'Restart now']); // die letzten beiden bis 0.1.1
   ui.ws.close();
   await until(() => installed() === version, 180);
   check(`${version} ist installiert`, installed() === version, installed());
   const next = await Ui.open();
-  await next.see(texts['update.installed'], 60);
+  await next.see(texts['update.installed'].replace('{version}', version), 60);
   await sleep(2000);
   await next.picture(join(out, '2-nach-dem-update.png'));
-  check('Der Launcher ist von selbst wieder da und sagt, was neu ist', running() === 1, String(running()));
+  check('Der Launcher ist von selbst wieder da und nennt die neue Version', running() === 1, String(running()));
   next.ws.close();
   check('Schließen beendet den Launcher', await close());
 }

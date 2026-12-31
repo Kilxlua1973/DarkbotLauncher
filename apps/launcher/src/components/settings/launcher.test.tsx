@@ -1,17 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LauncherSettings } from '../../lib/settings';
 import { useSettings } from '../../stores/settings';
 import { resetSettingsSync, startSettingsSync } from '../../stores/settingsSync';
+import { useGame } from '../../stores/game';
+import { useUpdate } from '../../stores/update';
 import { BehaviorSection, DownloadsSection } from './launcher';
 
 vi.mock('../../lib/tauri', async (orig) => ({ ...(await orig<typeof import('../../lib/tauri')>()), isTauri: () => true }));
 const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn(), settingsFileExisted: vi.fn() }));
 vi.mock('../../lib/settings', async (orig) => ({ ...(await orig<typeof import('../../lib/settings')>()), ...api }));
-const updater = vi.hoisted(() => ({ updateStatus: vi.fn(), checkForUpdate: vi.fn() }));
+const updater = vi.hoisted(() => ({ checkForUpdate: vi.fn(), installUpdate: vi.fn() }));
 vi.mock('../../lib/updater', () => updater);
 
 const base: LauncherSettings = {
@@ -30,7 +32,8 @@ const base: LauncherSettings = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  updater.updateStatus.mockResolvedValue({ state: 'disabled' });
+  useUpdate.setState({ ...useUpdate.getInitialState(), status: { state: 'disabled' } });
+  updater.checkForUpdate.mockResolvedValue(undefined);
   api.getSettings.mockResolvedValue(base);
   api.settingsFileExisted.mockResolvedValue(true);
   api.updateSettings.mockImplementation(async (p: Partial<LauncherSettings>) => ({ ...base, ...p }));
@@ -109,7 +112,7 @@ describe('the sections from settings.json', () => {
   });
 
   it('one switch for automatic updates, a second one for the note', async () => {
-    updater.updateStatus.mockResolvedValue({ state: 'upToDate' });
+    useUpdate.setState({ status: { state: 'upToDate' } });
     show(<BehaviorSection />);
     const auto = await screen.findByRole('switch', { name: 'Automatische Updates' });
     expect(auto).toBeChecked();
@@ -132,16 +135,24 @@ describe('the sections from settings.json', () => {
     expect(updater.checkForUpdate).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it('without automatic updates a check only looks, and loading takes a second click', async () => {
-    updater.updateStatus.mockResolvedValue({ state: 'upToDate' });
+  it('without automatic updates a check only looks; one click on what it found updates', async () => {
+    useUpdate.setState({ status: { state: 'upToDate' } });
+    updater.checkForUpdate.mockImplementation(async (download: boolean) => {
+      useUpdate.getState().onStatus({ state: download ? 'ready' : 'available', version: '9.9.9', notes: null });
+    });
     show(<BehaviorSection />);
     await userEvent.click(await screen.findByRole('switch', { name: 'Automatische Updates' }));
     await screen.findByRole('switch', { name: 'Bei neuer Version Bescheid sagen' });
-    updater.updateStatus.mockResolvedValue({ state: 'available', version: '9.9.9', notes: null });
     await userEvent.click(screen.getByRole('button', { name: 'Jetzt prüfen' }));
     expect(updater.checkForUpdate).toHaveBeenLastCalledWith(false);
-    await userEvent.click(await screen.findByRole('button', { name: 'Herunterladen' }));
+    const button = await screen.findByRole('button', { name: 'Aktualisieren' });
+    expect(screen.getByRole('status')).toHaveTextContent('Version 9.9.9 gefunden.');
+    act(() => useGame.setState({ slots: { x: { status: 'running', offline: false, lines: [], exit: null, error: null } } }));
+    expect(button).toBeDisabled();
+    act(() => useGame.setState({ slots: {} }));
+    await userEvent.click(button);
     expect(updater.checkForUpdate).toHaveBeenLastCalledWith(true);
+    expect(updater.installUpdate).toHaveBeenCalledOnce();
   });
 
   it('saving the speed limit does not take back a slider that is being moved', async () => {
@@ -162,7 +173,6 @@ describe('the sections from settings.json', () => {
   });
 
   it('a development build says that it gets no updates, and has no switch that does nothing', async () => {
-    updater.updateStatus.mockResolvedValue({ state: 'disabled' });
     show(<BehaviorSection />);
     expect(await screen.findByText(/bekommt keine Updates/)).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();

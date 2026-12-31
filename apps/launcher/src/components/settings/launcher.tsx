@@ -5,7 +5,9 @@ import { useT } from '../../i18n';
 import { errorMessage } from '../../lib/accounts';
 import { getSettings, SETTINGS_KEY, updateSettings, type LaunchBehavior, type LauncherSettings, type UpdateMode } from '../../lib/settings';
 import { isTauri } from '../../lib/tauri';
-import { checkForUpdate, updateStatus } from '../../lib/updater';
+import { checkForUpdate } from '../../lib/updater';
+import { useGame } from '../../stores/game';
+import { gameRuns, useUpdate } from '../../stores/update';
 import { DesktopOnly, PanelButton, Row, Section, Select, SwitchRow } from './parts';
 
 function useSaved() {
@@ -51,10 +53,11 @@ export function BehaviorSection() {
 
 function Updates({ mode, setMode }: { mode: UpdateMode; setMode: (mode: UpdateMode) => void }) {
   const t = useT();
-  const { data: status, refetch } = useQuery({ queryKey: ['update-status'], queryFn: updateStatus, refetchInterval: 5000 });
-  const check = useMutation({ mutationFn: (download: boolean) => checkForUpdate(download), onSettled: () => void refetch() });
-  const found = status?.state === 'available';
-  if (status?.state === 'disabled') return <Row label={t('settings.autoUpdate')} hint={t('update.disabled')} />;
+  const { status, version, wanted, update } = useUpdate();
+  const playing = useGame(gameRuns);
+  // Loads by itself only with automatic updates.
+  const check = useMutation({ mutationFn: () => checkForUpdate(mode === 'autoInstall') });
+  if (status.state === 'disabled') return <Row label={t('settings.autoUpdate')} hint={t('update.disabled')} />;
   return (
     <>
       <SwitchRow
@@ -76,17 +79,22 @@ function Updates({ mode, setMode }: { mode: UpdateMode; setMode: (mode: UpdateMo
         label={t('settings.updateCheck')}
         hint={
           <span role="status">
-            {status?.state === 'checking' && t('update.checking')}
-            {status?.state === 'upToDate' && t('update.upToDate')}
-            {(status?.state === 'available' || status?.state === 'ready' || status?.state === 'downloading') && t('update.found', { version: status.version })}
-            {status?.state === 'error' && t('update.error')}
+            {status.state === 'checking' && t('update.checking')}
+            {status.state === 'upToDate' && t('update.upToDate')}
+            {'version' in status && t('update.found', { version: status.version })} {version != null && playing && t('update.afterGame')}
+            {status.state === 'error' && t('update.error')}
           </span>
         }
       >
-        {/* Loads by itself only with automatic updates, otherwise after a second click. */}
-        <PanelButton disabled={check.isPending} onClick={() => check.mutate(found || mode === 'autoInstall')}>
-          {t(found ? 'update.download' : 'update.checkNow')}
-        </PanelButton>
+        {version != null ? (
+          <PanelButton disabled={wanted || playing} onClick={() => void update()}>
+            {t('update.now')}
+          </PanelButton>
+        ) : (
+          <PanelButton disabled={check.isPending} onClick={() => check.mutate()}>
+            {t('update.checkNow')}
+          </PanelButton>
+        )}
       </Row>
     </>
   );

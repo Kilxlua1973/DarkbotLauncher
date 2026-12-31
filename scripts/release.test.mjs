@@ -54,6 +54,7 @@ beforeEach(() => {
   [releases, assets, calls, placeholders] = [[], new Map(), [], 0];
   env = {
     GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+    GITHUB_SERVER_URL: 'https://github.example',
     GITHUB_REPOSITORY: 'me/launcher',
     GITHUB_REF_NAME: 'v0.2.0',
     GH_TOKEN: 'token',
@@ -136,16 +137,32 @@ const publish = (latest) => assets.set(99, { name: 'latest.json', data: JSON.str
 
 test('complete draft: no problems, every package is loaded once', async () => {
   publish(complete());
-  assert.deepEqual(await verify(env), []);
+  assert.deepEqual((await verify(env)).problems, []);
   assert.equal(calls.filter((c) => c === 'GET /releases/assets/2').length, 1);
 });
 
+test('launchers download from the release page, not from the API with its hourly limit', async () => {
+  const before = complete();
+  publish(before);
+  const { latest } = await verify(env);
+  assert.equal(latest.platforms['windows-x86_64-nsis'].url, 'https://github.example/me/launcher/releases/download/v0.2.0/a_x64-setup.exe');
+  assert.ok(Object.values(latest.platforms).every(({ url }) => url.startsWith('https://github.example/me/launcher/releases/download/v0.2.0/a_')));
+  for (const [key, { signature }] of Object.entries(before.platforms)) assert.equal(latest.platforms[key].signature, signature);
+
+  // One build again: its entry is new, the others keep the address of the page.
+  latest.platforms['linux-x86_64'].url = before.platforms['linux-x86_64'].url;
+  publish(latest);
+  const again = await verify(env);
+  assert.deepEqual(again.problems, []);
+  assert.equal(again.latest.platforms['linux-x86_64'].url, 'https://github.example/me/launcher/releases/download/v0.2.0/a_amd64.AppImage');
+});
+
 test('missing latest.json or system is named', async () => {
-  assert.match((await verify(env)).join(), /latest\.json fehlt/);
+  assert.match((await verify(env)).problems.join(), /latest\.json fehlt/);
   const latest = complete();
   delete latest.platforms['darwin-x86_64'];
   publish(latest);
-  assert.deepEqual(await verify(env), ['macOS (Intel) fehlt in latest.json. Unter Actions diesen einen Build neu starten.']);
+  assert.deepEqual((await verify(env)).problems, ['macOS (Intel) fehlt in latest.json. Unter Actions diesen einen Build neu starten.']);
 });
 
 test('what an installed launcher would reject is found', async () => {
@@ -153,7 +170,7 @@ test('what an installed launcher would reject is found', async () => {
     const latest = complete();
     change(latest, latest.platforms['linux-x86_64']);
     publish(latest);
-    return (await verify(env)).join('\n');
+    return (await verify(env)).problems.join('\n');
   };
   assert.match(await problem((l) => (l.version = '0.1.0')), /nennt Version 0\.1\.0/);
   assert.match(await problem((_, p) => (p.url = p.url.replace('/5', '/55'))), /linux-x86_64: Das Paket .* gibt es in diesem Entwurf nicht/);

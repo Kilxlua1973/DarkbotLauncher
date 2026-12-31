@@ -164,7 +164,7 @@ angenommen, aber Mojang kennt die App-Kennung des Launchers (noch) nicht. Dann:
    startest (das Symbol neben seinem Namen).
 4. Unter **Releases** liegt jetzt ein **Entwurf** mit allen Installern. Einen davon herunterladen und testen.
 5. **Publish release** klicken. Ab jetzt finden installierte Launcher das Update (beim Start und alle 30 Minuten), laden
-   es im Hintergrund und installieren es beim Beenden oder per „Jetzt neu starten“. Unter **Actions** läuft dann
+   es im Hintergrund und installieren es beim Beenden oder mit einem Klick auf „Aktualisieren“. Unter **Actions** läuft dann
    „Update-Probe“: Ein frisches Windows bekommt die vorige Version, und die muss sich selbst aktualisieren.
 6. Den Download auf der Webseite eintragen (nächster Abschnitt).
 

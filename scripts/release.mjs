@@ -1,9 +1,10 @@
 // Release-Workflow (getestet in release.test.mjs):
 //   node scripts/release.mjs draft    Tag und Version prüfen, Entwurf anlegen oder den vorhandenen nehmen
 //   node scripts/release.mjs open     Abbruch, wenn diese Version inzwischen veröffentlicht ist
-//   node scripts/release.mjs verify   latest.json und Update-Pakete prüfen wie ein installierter Launcher
+//   node scripts/release.mjs verify   latest.json und Update-Pakete prüfen wie ein installierter Launcher; schreibt
+//                                     latest.json mit den Adressen der Downloadseite in den aktuellen Ordner
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { matches, signedVersion } from './update-key.mjs';
@@ -93,7 +94,11 @@ export async function open(env) {
   if (!release.draft) throw published(env.GITHUB_REF_NAME);
 }
 
-/** All problems found. The builds write latest.json one after the other and can overwrite each other's entries. */
+/**
+ * All problems found: the builds write latest.json one after the other and can overwrite each other's entries.
+ * And `latest` with the addresses everybody downloads from. The builds enter those of the API, which answers only
+ * 60 times an hour for one internet connection, and many players can share one.
+ */
 export async function verify(env) {
   const api = github(env);
   const version = versionOf(env);
@@ -102,17 +107,20 @@ export async function verify(env) {
   const rerun = 'Unter Actions diesen einen Build neu starten.';
 
   const index = assets.find((a) => a.name === 'latest.json');
-  if (!index) return ['latest.json fehlt im Entwurf. Ohne diese Datei findet kein Launcher das Update.'];
+  if (!index) return { problems: ['latest.json fehlt im Entwurf. Ohne diese Datei findet kein Launcher das Update.'] };
   const latest = JSON.parse((await load(index.id)).toString('utf8'));
   const problems = Object.entries(SYSTEMS)
     .filter(([key]) => !latest.platforms[key])
     .map(([, name]) => `${name} fehlt in latest.json. ${rerun}`);
   if (latest.version !== version) problems.push(`latest.json nennt Version ${latest.version} statt ${version}.`);
 
-  const base = `${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/releases/assets/`;
+  const inApi = (a) => `${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/releases/assets/${a.id}`;
+  const onPage = (a) => `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/releases/download/${env.GITHUB_REF_NAME}/${a.name}`;
   const files = new Map();
-  for (const [key, { url, signature }] of Object.entries(latest.platforms)) {
-    const asset = assets.find((a) => url === `${base}${a.id}`);
+  for (const [key, entry] of Object.entries(latest.platforms)) {
+    const { url, signature } = entry;
+    // A single build started again leaves the others as they were after the first check.
+    const asset = assets.find((a) => url === inApi(a) || url === onPage(a));
     if (!asset) {
       problems.push(`${key}: Das Paket aus latest.json gibt es in diesem Entwurf nicht. ${rerun}`);
       continue;
@@ -120,8 +128,9 @@ export async function verify(env) {
     if (!files.has(asset.id)) files.set(asset.id, await load(asset.id));
     const ok = matches(env.DBL_UPDATER_PUBKEY, files.get(asset.id), signature) && signedVersion(env.DBL_UPDATER_PUBKEY, signature) === version;
     if (!ok) problems.push(`${key}: Die Unterschrift von ${asset.name} passt nicht. ${rerun}`);
+    entry.url = onPage(asset);
   }
-  return problems;
+  return { problems, latest };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -136,8 +145,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     },
     open: () => open(process.env),
     verify: async () => {
-      const problems = await verify(process.env);
+      const { problems, latest } = await verify(process.env);
       if (problems.length) throw new Error(problems.join('\n::error::'));
+      writeFileSync('latest.json', JSON.stringify(latest, null, 2));
       console.log('Alle Update-Pakete sind vollständig und richtig unterschrieben.');
     },
   };

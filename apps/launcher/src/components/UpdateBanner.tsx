@@ -1,38 +1,35 @@
-// Small bar at the top: update available / downloading / ready ("Restart now"), and once
-// after an update: what's new.
+// Bar at the top of every page: a new version is there, one click updates. After an update it says so once.
 import { useEffect, useState } from 'react';
 import { useT } from '../i18n';
+import { NEWS } from '../lib/news';
 import { isTauri } from '../lib/tauri';
-import { checkForUpdate, installUpdate, onUpdateStatus, updateStatus, whatsNew, type UpdateStatus } from '../lib/updater';
+import { onUpdateStatus, updateStatus, whatsNew } from '../lib/updater';
 import { useGame } from '../stores/game';
+import { gameRuns, useUpdate } from '../stores/update';
 import { useGameErrorText } from './gameText';
 
 export function UpdateBanner() {
   const t = useT();
   const errText = useGameErrorText();
-  const [status, setStatus] = useState<UpdateStatus>({ state: 'idle' });
-  const [news, setNews] = useState<string | null>(null);
-  // "Later" applies to this version; a newer one shows again.
-  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const playing = useGame((s) => Object.values(s.slots).some((x) => x.status !== 'idle'));
+  const { status, version, wanted, hiddenFor, error, update, later } = useUpdate();
+  const playing = useGame(gameRuns);
+  const [updated, setUpdated] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) return;
     let alive = true;
     let stop: (() => void) | undefined;
-    void onUpdateStatus((s) => {
-      if (!alive) return;
-      setStatus(s);
-    }).then((fn) => {
-      if (alive) stop = fn;
-      else fn();
+    const { onStatus } = useUpdate.getState();
+    void onUpdateStatus((s) => alive && onStatus(s)).then((fn) => {
+      if (!alive) return fn();
+      stop = fn;
+      // Asked only once the listener is there, so nothing in between is lost.
+      updateStatus()
+        .then((s) => alive && onStatus(s))
+        .catch(() => undefined);
     });
-    updateStatus()
-      .then((s) => alive && setStatus(s))
-      .catch(() => undefined);
     whatsNew()
-      .then((n) => alive && n != null && setNews(n))
+      .then((notes) => alive && setUpdated(notes != null))
       .catch(() => undefined);
     return () => {
       alive = false;
@@ -40,65 +37,71 @@ export function UpdateBanner() {
     };
   }, []);
 
-  const bar = 'flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2 text-sm text-text';
-  if (news != null) {
+  if (wanted) {
+    const percent = status.state === 'downloading' && status.total ? Math.min(100, Math.floor((status.received / status.total) * 100)) : null;
     return (
-      <div role="status" className={bar}>
-        <span className="font-semibold">{t('update.installed')}</span>
-        {news && <span className="max-h-32 flex-1 overflow-y-auto whitespace-pre-line text-text-muted">{news}</span>}
-        <button type="button" onClick={() => setNews(null)} className="underline">
-          {t('update.ok')}
-        </button>
-      </div>
+      <Bar>
+        <p role="status" className="flex-1">
+          {t(status.state === 'ready' ? 'update.installing' : 'update.downloading', { version: version ?? '' })}
+        </p>
+        {percent != null && (
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-label={t('update.title')}
+            className="h-3 w-48 overflow-hidden rounded bg-surface-hover"
+          >
+            <div className="h-full bg-accent transition-[width]" style={{ width: `${percent}%` }} />
+          </div>
+        )}
+      </Bar>
     );
   }
-  const version = 'version' in status ? status.version : null;
-  const hidden = version != null && hiddenFor === `${status.state}:${version}`;
-  const hide = () => version && setHiddenFor(`${status.state}:${version}`);
-  if (hidden) return null;
-  if (status.state === 'available') {
+  if (version != null && version !== hiddenFor) {
     return (
-      <div role="status" className={bar}>
-        <span className="flex-1">{t('update.available', { version: status.version })}</span>
-        <button type="button" onClick={() => checkForUpdate(true).catch((e: unknown) => setError(e))} className="rounded-dbl border border-border px-3 py-1">
-          {t('update.download')}
-        </button>
-        <button type="button" onClick={hide} className="underline">
-          {t('update.later')}
-        </button>
-        {error != null && <span className="w-full text-danger">{errText(error)}</span>}
-      </div>
-    );
-  }
-  if (status.state === 'downloading') {
-    const pct = status.total ? Math.floor((status.received / status.total) * 100) : null;
-    return (
-      <div role="status" className={bar}>
-        {t('update.downloading', { version: status.version })}
-        {pct != null && ` ${pct} %`}
-      </div>
-    );
-  }
-  if (status.state === 'ready') {
-    return (
-      <div role="status" className={bar}>
-        <span className="flex-1">
-          {t('update.ready', { version: status.version })} {playing && t('update.afterGame')}
-        </span>
+      <Bar>
+        <div role="status" className="min-w-0 flex-1">
+          <p className="font-pixel text-lg">{t('update.title')}</p>
+          <p className="text-text-muted">
+            {t(status.state === 'ready' ? 'update.ready' : 'update.available', { version })} {playing && t('update.afterGame')}
+          </p>
+        </div>
         <button
           type="button"
           disabled={playing}
-          onClick={() => installUpdate().catch((e: unknown) => setError(e))}
-          className="rounded-dbl bg-primary px-3 py-1 text-primary-text disabled:opacity-50"
+          onClick={() => void update()}
+          className="font-pixel min-h-11 rounded-dbl bg-primary px-6 py-2 text-base text-primary-text hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {t('update.restart')}
+          {t('update.now')}
         </button>
-        <button type="button" onClick={hide} className="underline">
+        <button type="button" onClick={later} className="underline">
           {t('update.later')}
         </button>
-        {error != null && <span className="w-full text-danger">{errText(error)}</span>}
-      </div>
+        {error != null && (
+          <p role="alert" className="w-full text-danger">
+            {errText(error)}
+          </p>
+        )}
+      </Bar>
+    );
+  }
+  if (updated) {
+    return (
+      <Bar>
+        <p role="status" className="flex-1">
+          {t('update.installed', { version: NEWS.version })}
+        </p>
+        <button type="button" onClick={() => setUpdated(false)} className="underline">
+          {t('update.ok')}
+        </button>
+      </Bar>
     );
   }
   return null;
+}
+
+function Bar({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-4 border-b-2 border-accent bg-panel px-6 py-3 text-sm text-text">{children}</div>;
 }

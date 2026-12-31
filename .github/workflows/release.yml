@@ -213,7 +213,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.create-release.outputs.id }}
           DBL_UPDATER_PUBKEY: ${{ vars.DBL_UPDATER_PUBKEY }}
-        run: node scripts/release.mjs verify
+        run: node scripts/release.mjs verify && gh release upload "$GITHUB_REF_NAME" latest.json --clobber
 
   # Der Installer aus dem Entwurf auf einem Windows, das den Launcher noch nie gesehen hat. Das Ergebnis steht auf der
   # Übersichtsseite des Laufs, die Bilder liegen dort unter „Artifacts“. Vor „Publish“ ansehen.

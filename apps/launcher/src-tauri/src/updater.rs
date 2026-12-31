@@ -1,5 +1,5 @@
 //! Launcher updates: check at start and every N minutes (settings), download in the
-//! background, install when no game runs: at "Restart now" or when the launcher is closed.
+//! background, install when no game runs: at "Update" or when the launcher is closed.
 //! Never restarts on its own.
 //!
 //! Only active in release builds that were given a public key and an update address
@@ -43,7 +43,7 @@ pub enum Status {
         received: u64,
         total: Option<u64>,
     },
-    /// Downloaded and checked; installs at "Restart now" or when the launcher closes.
+    /// Downloaded and checked; installs at "Update" or when the launcher closes.
     Ready {
         version: String,
         notes: Option<String>,
@@ -122,6 +122,8 @@ async fn check_once(app: &AppHandle, download: bool) -> Result<(), String> {
         .endpoints(vec![url])
         .map_err(|e| e.to_string())?
         .timeout(Duration::from_secs(60))
+        // A download may take as long as it needs, but not stand still: then it can be tried again.
+        .configure_client(|client| client.read_timeout(Duration::from_secs(30)))
         .build()
         .map_err(|e| e.to_string())?;
     let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
@@ -159,13 +161,13 @@ async fn check_once(app: &AppHandle, download: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Background loop: first check after 15 s, then every N minutes (settings).
+/// Background loop: first check right after the start, then every N minutes (settings).
 pub fn start_background(app: AppHandle) {
     if !enabled() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(15)).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
         loop {
             let updates = app.try_state::<SettingsState>().map(|s| s.get().updates).unwrap_or_default();
             if updates.mode != UpdateMode::Off {
@@ -233,7 +235,7 @@ fn install(app: &AppHandle, restart: bool) -> Result<(), CommandError> {
     let state = app.try_state::<UpdateState>().ok_or_else(|| error("UPDATE_FAILED", "kein Updater"))?;
     let taken = state.ready.lock().ok().and_then(|mut r| r.take());
     let Some((update, bytes)) = taken else { return Err(error("UPDATE_FAILED", "Kein Update bereit.")) };
-    // Windows: the installer starts the launcher again only after "Restart now", never
+    // Windows: the installer starts the launcher again only after "Update", never
     // after a normal close.
     let update = update.restart_after_install(restart);
     // What's new is shown once after the next start.
@@ -286,7 +288,7 @@ pub async fn update_status(state: tauri::State<'_, UpdateState>) -> Result<Statu
     Ok(state.get())
 }
 
-/// "Check now" and "Download". Without `download` a new version is only shown: the settings
+/// "Check now" and "Update". Without `download` a new version is only shown: the settings
 /// promise that nothing is loaded before the player wants it, unless updates are automatic.
 #[tauri::command]
 pub async fn update_check(app: AppHandle, download: bool) -> Result<(), CommandError> {
@@ -303,7 +305,7 @@ pub async fn update_check(app: AppHandle, download: bool) -> Result<(), CommandE
     Ok(())
 }
 
-/// "Restart now".
+/// "Update", once everything is loaded.
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), CommandError> {
     check_install(&app, true)?;
