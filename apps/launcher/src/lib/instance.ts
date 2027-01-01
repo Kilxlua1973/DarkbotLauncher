@@ -46,6 +46,8 @@ export const openInstanceFolder = (id: string) => invoke<void>('instance_open_fo
 export const createShortcut = (id: string) => invoke<string>('instance_shortcut', { id });
 /** The Minecraft versions the DarkBot menu exists for (with Fabric or Quilt). */
 export const companionVersions = () => invoke<string[]>('companion_versions');
+/** Loaders that take our mod for the menu in the game. */
+export const MENU_LOADERS = ['fabric', 'quilt'];
 export const systemMemory = () => invoke<SystemMemory>('system_memory');
 
 /** `-Xss1M "-Dname=a b"` → `['-Xss1M', '-Dname=a b']` (quotes group, like a shell, but nothing runs). */

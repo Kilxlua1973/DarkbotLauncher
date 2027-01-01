@@ -3,7 +3,7 @@
 ## Unveröffentlicht
 
 - Auf der Startseite steht über „Spielen“, welche Mods im gewählten Profil dabei sind, mit ihren Bildern. Ein Klick zeigt
-  die ganze Liste mit einem Schalter für jede Mod, „Ändern“ führt zu den Mods des Profils.
+  die ganze Liste mit einem Schalter für jede Mod, auch für unsere eigene, „Ändern“ führt zu den Mods des Profils.
 - Neue Profile mit Fabric bringen die DarkBot-Mods gleich mit: schnelleres Spiel, Sprachchat und kleine Hilfen. Es sind
   freie Mods anderer Entwickler, geladen von Modrinth. Für vorhandene Profile stehen sie im Reiter „Mods“.
 - Neue Seite „Shop“ mit den Bereichen, die später kommen. Zu kaufen gibt es noch nichts.

@@ -11,6 +11,7 @@ import { INSTANCES_KEY, LOADER_KINDS, LOADER_NAMES, STARTABLE_LOADERS, type Inst
 import {
   formatEnv,
   companionVersions,
+  MENU_LOADERS,
   getInstance,
   isDangerousArg,
   joinArgs,
@@ -146,9 +147,6 @@ const builtinOf = (p: InstanceView): PictureChoice | null => {
   return name && { kind: 'builtin', name };
 };
 const gb = (mb: number, language: string) => (mb / 1024).toLocaleString(language, { maximumFractionDigits: 1 });
-
-/** Loaders that take our mod for the menu in the game. */
-const MENU_LOADERS = ['fabric', 'quilt'];
 
 function GameMenuSwitch({ on, possible, versions, onChange }: { on: boolean; possible: boolean; versions: string[]; onChange: (on: boolean) => void }) {
   const t = useT();

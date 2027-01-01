@@ -4,6 +4,7 @@ import eu.darkbot.mod.Core;
 import eu.darkbot.mod.Features;
 import java.util.List;
 import java.util.Optional;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
@@ -15,6 +16,8 @@ import net.minecraft.world.item.component.ItemContainerContents;
 /** What is in a shulker box, shown under its name. */
 public record BoxTooltip(Inside inside) implements ClientTooltipComponent {
     private static final int ROW = 9;
+    /** Another mod shows the same, and it is among the mods of every new profile: one picture is enough. */
+    private static final boolean SHOWN_ALREADY = FabricLoader.getInstance().isModLoaded("shulkerboxtooltip");
 
     /** Every place of the box, empty ones too. */
     public record Inside(List<ItemStack> items) implements TooltipComponent {
@@ -24,7 +27,8 @@ public record BoxTooltip(Inside inside) implements ClientTooltipComponent {
     }
 
     public static Optional<TooltipComponent> of(ItemStack stack) {
-        return Hooks.active() && Features.SHULKER.on() ? Core.guard(Features.SHULKER, () -> inside(stack), Optional.empty()) : Optional.empty();
+        if (SHOWN_ALREADY || !Hooks.active() || !Features.SHULKER.on()) return Optional.empty();
+        return Core.guard(Features.SHULKER, () -> inside(stack), Optional.empty());
     }
 
     private static Optional<TooltipComponent> inside(ItemStack stack) {

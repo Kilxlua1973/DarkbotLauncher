@@ -236,6 +236,31 @@ describe('Mods des gewählten Profils', () => {
     expect(await bar()).toHaveTextContent('3 Mods, 2 von DarkBot');
   });
 
+  it('unsere eigene Mod steht mit da und lässt sich ausschalten', async () => {
+    let gameMenu = true;
+    const mine = {
+      companion_versions: ['26.4.1'],
+      instance_get: () => ({ gameMenu }),
+      instance_update: ({ patch }: { patch: { gameMenu: boolean } }) => ({ gameMenu: (gameMenu = patch.gameMenu) }),
+    };
+    const rust = open([packed('Sodium', 'sodium')], mine);
+    const row = within(await bar());
+    const toggle = await row.findByRole('button', { name: '2 Mods von DarkBot dabei' });
+    expect(toggle.querySelectorAll('.dbl-picture')).toHaveLength(2);
+    await userEvent.click(toggle);
+    expect(row.getAllByRole('listitem')[0]).toHaveTextContent('DarkBot-Modvon uns');
+    await userEvent.click(row.getByRole('switch', { name: 'DarkBot-Mod eingeschaltet' }));
+    expect(rust.sent('instance_update')).toEqual([{ id: 'Zuletzt-id', patch: { gameMenu: false } }]);
+    expect(await row.findByRole('button', { name: '1 Mod dabei' })).toBeInTheDocument();
+    // Auch ganz ohne andere Mods lässt sie sich wieder einschalten.
+    endRust();
+    open([], mine);
+    const empty = within(await bar());
+    await userEvent.click(await empty.findByRole('button', { name: 'Keine Mods dabei' }));
+    await userEvent.click(empty.getByRole('switch'));
+    expect(await empty.findByRole('button', { name: '1 Mod dabei' })).toBeInTheDocument();
+  });
+
   it('nur mit Fabric heißt es „von DarkBot“', async () => {
     mockRust(answers([profile('Zuletzt', { loader: 'neo-forge', loaderVersion: '1', lastPlayedAt: 9 })], { content_list: { items: [packed('Sodium', 'sodium'), packed('Lithium', 'lithium')], missing: [], unknown: 0, shaderModMissing: false } }));
     show(<Home />);

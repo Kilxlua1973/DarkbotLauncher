@@ -22,6 +22,8 @@ export const en: Record<MessageKey, string> = {
   'modBar.unreadable': 'The mods cannot be read right now',
   'modBar.change': 'Change',
   'modBar.changeOf': 'Change the mods of {name}',
+  'modBar.own': 'DarkBot mod',
+  'modBar.ownBy': 'made by us',
   'modBar.wrongLoader': 'other loader',
   'modBar.pack': '{n} mods from DarkBot included',
   'modBar.mixed': '{n} mods, {ours} from DarkBot',

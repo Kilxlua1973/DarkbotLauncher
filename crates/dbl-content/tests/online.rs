@@ -246,4 +246,14 @@ async fn the_real_server() {
     let numbers: Vec<_> = p.files.iter().map(|f| format!("{} {}", f.project, f.file.filename)).collect();
     assert!(p.files.len() >= 2 && p.impossible.is_empty(), "{numbers:?}");
     println!("{numbers:?}");
+    // The mods every new Fabric profile gets (`PACK` in content.ts): complete, and they get along.
+    let pack = [
+        "P7dR8mSH", "AANobbMI", "gvQqBUqZ", "uXXizFIs", "5ZwdcRci", "mOgUt4GM", "EsAfCjCV", "2M01OLQq", "9eGKb6K1",
+        "zV5r3pPn", "kYuIpRLv", "9s6osm5g", "Ha28R6CL", "eXts2L7r",
+    ];
+    let maybe = pack.map(|id| Wanted { optional: true, ..want(id) });
+    for minecraft in ["1.20.1", "1.21.10", "26.4.1"] {
+        let p = plan(&api, Fit { minecraft, ..FIT }, &maybe, &BTreeSet::new()).await.unwrap();
+        assert!(p.files.len() == pack.len() && p.impossible.is_empty() && p.conflicts.is_empty(), "{minecraft}: {p:?}");
+    }
 }

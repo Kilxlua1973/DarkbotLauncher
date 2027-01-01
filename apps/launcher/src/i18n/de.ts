@@ -20,6 +20,8 @@ export const de = {
   'modBar.unreadable': 'Die Mods lassen sich gerade nicht lesen',
   'modBar.change': 'Ändern',
   'modBar.changeOf': 'Mods von {name} ändern',
+  'modBar.own': 'DarkBot-Mod',
+  'modBar.ownBy': 'von uns',
   'modBar.wrongLoader': 'anderer Loader',
   'modBar.pack': '{n} Mods von DarkBot dabei',
   'modBar.mixed': '{n} Mods, {ours} von DarkBot',
