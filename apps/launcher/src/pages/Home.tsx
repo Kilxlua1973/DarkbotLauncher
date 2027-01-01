@@ -1,6 +1,7 @@
 // Startseite: die eigene Figur, der große Spielen-Knopf mit Profilauswahl und rechts, was neu ist.
 import { useState } from 'react';
 import { Backdrop } from '../components/Backdrop';
+import { ModBar } from '../components/content/ModBar';
 import { DownloadStatus } from '../components/DownloadStatus';
 import { Figure3D } from '../components/Figure';
 import { useInstallErrorText } from '../components/gameText';
@@ -97,6 +98,7 @@ export function Home() {
                 {t('home.startFailed')} {errText(problem)} {showLog}
               </p>
             )}
+            {current && <ModBar key={current.id} profile={current} />}
             <PlayButton
               profiles={profiles}
               selected={current}

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NEWS } from '../lib/news';
@@ -163,4 +163,65 @@ it('was neu ist, steht nur auf Deutsch da, denn nur so gibt es den CHANGELOG', (
   show(<Home />);
   expect(screen.queryByRole('listitem')).toBeNull();
   expect(ACCOUNT.name).toBe('DB_Tester');
+});
+
+describe('Mods des gewählten Profils', () => {
+  const item = (name: string, more: object = {}) => ({
+    file: `${name}.jar`, enabled: true, isFolder: false, bytes: 1, changed: 1, wrongLoader: false, wrongVersion: false, id: name, name, version: '1.0',
+    description: null, authors: [], loaders: ['fabric'], icon: null, needs: [], provides: [], origin: null, ...more,
+  });
+  const many = (n: number) => Array.from({ length: n }, (_, i) => item(`Mod${i}`));
+  const open = (items: unknown) => {
+    const rust = mockRust(answers(list(), { content_list: typeof items === 'function' ? items : { items, missing: [], unknown: 3, shaderModMissing: false } }));
+    show(<Home />);
+    return rust;
+  };
+  const bar = () => screen.findByRole('group', { name: 'Mods in Zuletzt' });
+
+  it('zeigt Bilder, Anzahl und die Liste, auch mit der Tastatur', async () => {
+    const rust = open([...many(21), item('Lampe', { icon: 'a/b.png' }), item('Aus', { enabled: false, file: 'aus.jar.disabled' }), item('Forge-Mod', { wrongLoader: true })]);
+    const row = within(await bar());
+    const toggle = row.getByRole('button', { name: '22 Mods dabei' });
+    expect(toggle).toHaveTextContent('+14');
+    // Ein echtes Bild steht vor den Anfangsbuchstaben.
+    expect(toggle.querySelector('.dbl-picture')?.querySelector('img')).not.toBeNull();
+    expect(toggle.querySelectorAll('.dbl-picture')).toHaveLength(8);
+
+    toggle.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const entries = within(row.getByRole('region')).getAllByRole('listitem');
+    expect(entries).toHaveLength(24);
+    expect(entries.find((e) => e.textContent?.includes('Aus'))).toHaveTextContent('aus');
+    expect(entries.find((e) => e.textContent?.includes('Forge-Mod'))).toHaveTextContent('anderer Loader');
+    await userEvent.keyboard('{Escape}');
+    expect(row.queryByRole('region')).toBeNull();
+    // Die Startseite fragt Modrinth nicht nach unbekannten Dateien.
+    expect(rust.sent('content_identify')).toHaveLength(0);
+
+    await userEvent.click(row.getByRole('button', { name: 'Mods von Zuletzt ändern' }));
+    expect(useNav.getState()).toMatchObject({ page: 'profile', profile: 'Zuletzt-id', tab: 'mods' });
+  });
+
+  it('geht mit einer, ohne und mit unlesbaren Mods', async () => {
+    open([item('Lampe')]);
+    expect(await bar()).toHaveTextContent('1 Mod dabei');
+    endRust();
+    open([]);
+    expect(await bar()).toHaveTextContent('Keine Mods dabei');
+    expect(within(await bar()).getAllByRole('button')).toHaveLength(1);
+    endRust();
+    open(() => {
+      throw { code: 'INSTANCE_IO', message: 'x' };
+    });
+    expect(await bar()).toHaveTextContent('Die Mods lassen sich gerade nicht lesen');
+  });
+
+  it('steht nicht da, wenn das Profil keinen Mod-Loader hat', async () => {
+    const rust = open(many(2));
+    await bar();
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'Davor-id');
+    expect(screen.queryByRole('group', { name: /Mods in/ })).toBeNull();
+    expect(rust.sent('content_list')).toEqual([{ id: 'Zuletzt-id', kind: 'mod', world: null }]);
+  });
 });

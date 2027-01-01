@@ -949,6 +949,71 @@
     font-size: calc(24 * var(--u));
   }
 
+  /* ── Mods auf der Startseite ── */
+  .dbl-modbar {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    width: calc(530 * var(--u));
+    max-width: 100%;
+    min-height: calc(44 * var(--u));
+    color: var(--dbl-text-muted);
+    font-size: calc(14 * var(--u));
+  }
+  .dbl-modbar > button {
+    cursor: pointer;
+  }
+  .dbl-modbar > button:hover {
+    color: var(--dbl-text);
+    background: rgb(255 255 255 / 0.05);
+  }
+  .dbl-modbar__open {
+    display: flex;
+    flex: 1;
+    gap: calc(12 * var(--u));
+    align-items: center;
+    min-width: 0;
+    padding: 0 calc(14 * var(--u));
+    text-align: left;
+  }
+  .dbl-modbar__pictures {
+    display: flex;
+    flex: none;
+  }
+  .dbl-modbar__pictures > * + * {
+    margin-left: calc(-7 * var(--u));
+  }
+  .dbl-modbar__more {
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    min-width: calc(32 * var(--u));
+    height: calc(28 * var(--u));
+    padding: 0 calc(5 * var(--u));
+    border: 1px solid var(--dbl-accent);
+    background: var(--dbl-background);
+    color: var(--dbl-text);
+    font-size: calc(12 * var(--u));
+  }
+  .dbl-modbar__change {
+    display: flex;
+    flex: none;
+    gap: calc(8 * var(--u));
+    align-items: center;
+    padding: 0 calc(14 * var(--u));
+    border-left: 1px solid var(--dbl-line);
+  }
+  .dbl-modbar__list {
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    max-height: min(calc(320 * var(--u)), 45vh);
+    margin-bottom: calc(4 * var(--u));
+    padding: calc(8 * var(--u));
+    overflow-y: auto;
+    color: var(--dbl-text);
+  }
+
   /* ── DarkCraft-Karte ── */
   .dbl-world {
     background-image: linear-gradient(180deg, transparent 40%, var(--dbl-surface)), url('./assets/welt-1280.webp');

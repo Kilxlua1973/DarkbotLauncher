@@ -2,6 +2,9 @@
 
 ## Unveröffentlicht
 
+- Auf der Startseite steht über „Spielen“, welche Mods im gewählten Profil dabei sind, mit ihren Bildern. Ein Klick zeigt
+  die ganze Liste, „Ändern“ führt zu den Mods des Profils.
+
 ## 0.2.1 – 2027-01-01
 
 - Braucht ein Mod einen neueren Fabric Loader, sagt der Launcher das jetzt im Klartext: nach dem Absturz und schon vorher im

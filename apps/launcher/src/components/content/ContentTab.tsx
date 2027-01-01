@@ -50,7 +50,7 @@ const FILES: Record<ContentKind, string[]> = { mod: ['jar'], 'resource-pack': ['
 const NO_ITEMS: ContentView = { items: [], missing: [], unknown: 0, shaderModMissing: false };
 
 export const itemName = (i: ContentItem) => i.origin?.title ?? i.name ?? i.file.replace(/\.disabled$/, '').replace(/\.(jar|zip)$/i, '');
-const itemVersion = (i: ContentItem) => i.origin?.number ?? i.version;
+export const itemVersion = (i: ContentItem) => i.origin?.number ?? i.version;
 
 type Show = 'all' | 'on' | 'off' | 'updates' | 'problems';
 type Order = 'name' | 'new' | 'size';
