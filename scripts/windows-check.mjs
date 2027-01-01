@@ -121,7 +121,7 @@ class Ui {
       () =>
         this.run((wanted) => {
           const same = (b) => wanted.includes(b.innerText.trim()) || wanted.includes(b.getAttribute('aria-label'));
-          const dialog = document.querySelector('[role=dialog][aria-modal=true]');
+          const dialog = [...document.querySelectorAll('dialog[open], [role=dialog][aria-modal=true]')].at(-1);
           const reachable = (b) => {
             b.scrollIntoView({ block: 'center', behavior: 'instant' });
             const { x, y, width, height } = b.getBoundingClientRect();
@@ -187,12 +187,12 @@ async function use(ui, texts, out) {
   check('Einführung beim ersten Start', true);
   await ui.click(texts['tutorial.skip']);
 
-  // Der große Knopf geht vom ersten Start an, auch ohne Instanz. Zuerst fragt er nach dem Konto.
+  // Der große Knopf geht vom ersten Start an, auch ohne Profil. Zuerst fragt er nach dem Konto.
   await ui.click(texts['nav.home']);
   await ui.see(texts['home.newest']);
   await ui.click(texts['home.play']);
   await ui.see(texts['account.passwordNote']);
-  check('„Spielen“ geht ohne Instanz und führt zur Anmeldung', true);
+  check('„Spielen“ geht ohne Profil und führt zur Anmeldung', true);
   await ui.escape();
 
   // Anmeldung mit Code: Microsoft muss die Registrierung des Launchers annehmen und einen Code geben.
@@ -223,30 +223,41 @@ async function use(ui, texts, out) {
   await ui.see(texts['account.signInCode']);
   await ui.escape();
 
-  // Eine Instanz mit Fabric: lädt Minecraft, den Mod-Lader und Java von den echten Servern.
+  // Ein Profil mit Fabric: lädt Minecraft, den Mod-Loader und Java von den echten Servern.
   await ui.click(texts['nav.instances']);
-  await until(() => ui.run((label) => ![...document.querySelectorAll('button')].find((b) => b.innerText.trim() === label)?.disabled, texts['instances.create']), 60);
-  await ui.run(() => {
-    const select = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'fabric'));
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'fabric');
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await ui.see(texts['instances.loaderVersion'], 40);
+  await ui.click(texts['profiles.new']);
+  await until(() => ui.run(() => document.querySelector('dialog[open] input[value=fabric]')), 20);
+  await ui.run(() => document.querySelector('dialog[open] input[value=fabric]').click());
+  await ui.see(texts['profiles.loaderVersion'].replace('{loader}', 'Fabric'), 40);
+  await sleep(1500);
+  await pic('4-neues-profil');
   const began = Date.now();
   await ui.click(texts['instances.create'], 40);
   const way = await until(() => ui.run(() => document.querySelector('li [role=progressbar]')?.closest('li').innerText), 60);
-  check('Fortschritt steht direkt bei der Instanz', way, way?.split('\n').find((l) => l.includes('%')));
+  check('Fortschritt steht direkt beim Profil', way, way?.split('\n').find((l) => l.includes('%')));
   await sleep(4000);
-  await pic('4-laden');
+  await pic('5-laden');
   const ready = texts['versions.done'].split('{version}').at(-1).split('{')[0].trim();
   await until(async () => (await ui.text()).includes(ready) || (await ui.run(() => Boolean(document.querySelector('[role=alert]')))), 15 * 60);
-  await pic('5-geladen');
+  await pic('6-geladen');
   const line = (await ui.text()).split('\n').find((l) => l.includes(ready));
   const alert = await ui.run(() => [...document.querySelectorAll('[role=alert]')].map((a) => a.innerText).join(' | '));
   check('Minecraft mit Fabric und Java geladen', line && !alert, `${line ?? ''} ${alert} (${Math.round((Date.now() - began) / 1000)} s)`.trim());
   const java = readdirSync(join(data, 'java'), { recursive: true }).find((f) => /bin[\\/]java\.exe$/.test(f));
   const version = java ? spawnSync(join(data, 'java', java), ['-version'], { encoding: 'utf8' }) : { stderr: 'java.exe fehlt' };
   check('Das geladene Java läuft', version.status === 0, version.stderr.split('\n')[0].trim());
+
+  // Eine Mod von Modrinth, über das Fenster mit allen Profilen.
+  const name = await ui.run(() => document.querySelector('main li[aria-label], li[aria-label]').getAttribute('aria-label'));
+  await ui.click(texts['nav.mods']);
+  await ui.click(texts['mods.install'], 40);
+  await ui.click(texts['install.into'].replace('{name}', name), 40);
+  const mods = () => readdirSync(join(data, 'instances'), { recursive: true }).filter((f) => /[\\/]mods[\\/][^\\/]+\.jar$/.test(f));
+  await until(() => mods().length > 0, 120);
+  await sleep(2000);
+  await pic('7-mod-installiert');
+  check('Mod von Modrinth ins Profil geladen', mods().length > 0, mods().join(', '));
+  await ui.click(texts['ui.close']);
 
   // Ohne Konto startet nichts, der Launcher bittet um die Anmeldung.
   await ui.click(texts['nav.home']);
@@ -255,12 +266,12 @@ async function use(ui, texts, out) {
   check('„Spielen“ ohne Konto führt zur Anmeldung', true);
   await ui.escape();
 
-  for (const [name, nav] of [['6-darkbot', 'nav.darkbot'], ['7-einstellungen', 'nav.settings']]) {
+  for (const [file, nav] of [['8-skins', 'nav.skins'], ['9-capes', 'nav.capes'], ['10-darkbot', 'nav.darkbot'], ['11-einstellungen', 'nav.settings']]) {
     await ui.click(texts[nav]);
     await sleep(1500);
-    await pic(name);
+    await pic(file);
   }
-  desktopPicture(join(out, '8-fenster.png'));
+  desktopPicture(join(out, '12-fenster.png'));
 }
 
 /** Die installierte vorige Version holt sich `version` und startet neu. */
@@ -314,7 +325,7 @@ async function main([folder, out, version]) {
     testSettings(true);
     start(exe);
     ui = await Ui.open();
-    const texts = (await ui.see([en['nav.instances'], de['nav.instances']], 60)) === de['nav.instances'] ? de : en;
+    const texts = (await ui.see([en['nav.settings'], de['nav.settings']], 60)) === de['nav.settings'] ? de : en;
     check('Launcher startet', true, `${((Date.now() - began) / 1000).toFixed(1)} s`);
     if (version) return await replaceItself(ui, texts, version, out, installed);
     await use(ui, texts, out);
@@ -330,8 +341,8 @@ async function main([folder, out, version]) {
     await ui.see(texts['home.welcome'], 60);
     await sleep(3000);
     const again = await ui.text();
-    await ui.picture(join(out, '9-zweiter-start.png'));
-    check('Nach dem Neustart ist die Instanz noch da', !again.includes(texts['home.newest']) && !again.includes(texts['tutorial.welcome.title']));
+    await ui.picture(join(out, '13-zweiter-start.png'));
+    check('Nach dem Neustart ist das Profil noch da', !again.includes(texts['home.newest']) && !again.includes(texts['tutorial.welcome.title']));
     ui.ws.close();
     await close();
   } catch (e) {
@@ -353,7 +364,7 @@ async function main([folder, out, version]) {
   const left = () => [...[exe, ...links].filter(existsSync), ...(entry().status === 0 ? ['Eintrag unter „Apps“'] : [])].join(', ');
   await until(() => !left(), 60);
   check('Entfernen: Programm, Verknüpfungen und Eintrag weg', !left(), left());
-  check('Entfernen: Instanzen und Welten bleiben', existsSync(join(data, 'instances')));
+  check('Entfernen: Profile und Welten bleiben', existsSync(join(data, 'instances')));
 
   if (msi) {
     // Er nimmt den Ordner einer früheren Installation, sonst „Programme“.
