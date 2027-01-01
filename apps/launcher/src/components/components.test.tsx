@@ -44,7 +44,7 @@ describe('Sidebar', () => {
 
   it('zeigt nur Seiten, auf denen es etwas zu tun gibt', () => {
     withQuery(<Sidebar />);
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Start', 'Profile', 'Mods', 'Skins', 'DarkBot', 'Einstellungen']);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Start', 'Profile', 'Mods', 'Skins', 'Capes', 'DarkBot', 'Einstellungen']);
   });
 
   it('wechselt die Seite per Klick und markiert sie', async () => {

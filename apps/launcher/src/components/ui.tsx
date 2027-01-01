@@ -95,8 +95,8 @@ export interface MenuItem {
   disabled?: boolean;
 }
 
-/** Knopf mit einer Liste von Befehlen darunter. */
-export function Menu({ label, items, small = false }: { label: string; items: MenuItem[]; small?: boolean }) {
+/** Knopf mit einer Liste von Befehlen darunter: drei Punkte, oder mit Symbol und Text. */
+export function Menu({ label, items, small = false, icon }: { label: string; items: MenuItem[]; small?: boolean; icon?: IconName }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -124,11 +124,17 @@ export function Menu({ label, items, small = false }: { label: string; items: Me
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        title={label}
+        title={icon ? undefined : label}
         onClick={() => setOpen(!open)}
-        className={`dbl-btn dbl-btn--second dbl-btn--icon ${small ? 'dbl-btn--small' : ''}`}
+        className={`dbl-btn dbl-btn--second ${icon ? '' : 'dbl-btn--icon'} ${small ? 'dbl-btn--small' : ''}`}
       >
-        <Icon name="dots" size={14} />
+        <Icon name={icon ?? 'dots'} size={icon ? 13 : 14} />
+        {icon && (
+          <>
+            {label}
+            <Icon name="down" size={10} />
+          </>
+        )}
       </button>
       {open && (
         <div ref={list} role="menu" aria-label={label} onKeyDown={onKeyDown} className="dbl-popup dbl-menu top-full right-0 mt-1">
@@ -155,6 +161,38 @@ export function Menu({ label, items, small = false }: { label: string; items: Me
   );
 }
 
+interface TabsProps<T extends string> {
+  /** Davon heißen die Reiter `<id>-<Reiter>` und der Inhalt `<id>-panel`. */
+  id: string;
+  label: string;
+  value: T;
+  options: { id: T; label: string; count?: number }[];
+  onChange: (id: T) => void;
+}
+
+/** Reiter; mit den Pfeiltasten geht es zum nächsten. Den Inhalt zeichnet die Seite. */
+export function Tabs<T extends string>({ id, label, value, options, onChange }: TabsProps<T>) {
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = options[(options.findIndex((o) => o.id === value) + step + options.length) % options.length];
+    if (!next) return;
+    onChange(next.id);
+    document.getElementById(`${id}-${next.id}`)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="dbl-tabs">
+      {options.map((o) => (
+        <button key={o.id} id={`${id}-${o.id}`} type="button" role="tab" aria-selected={o.id === value} aria-controls={`${id}-panel`} tabIndex={o.id === value ? 0 : -1} onClick={() => onChange(o.id)} className="dbl-px">
+          {o.label}
+          {o.count !== undefined && o.count > 0 && <small>{o.count}</small>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Select({ className = '', children, ...props }: ComponentProps<'select'>) {
   return (
     <span className={`dbl-select ${className}`}>
@@ -166,12 +204,12 @@ export function Select({ className = '', children, ...props }: ComponentProps<'s
   );
 }
 
-/** Kleine Auswahl in einer Leiste: „Version: Alle“ */
-export function Pick({ label, children, ...props }: ComponentProps<'select'> & { label: string }) {
+/** Kleine Auswahl in einer Leiste: „Version: Alle“. `short`: Die Auswahl sagt schon selbst, worum es geht. */
+export function Pick({ label, short = false, children, ...props }: ComponentProps<'select'> & { label: string; short?: boolean }) {
   const id = useId();
   return (
     <span className="dbl-pick">
-      <span>
+      <span className={short ? 'sr-only' : ''}>
         <label htmlFor={id}>{label}</label>:
       </span>
       <select {...props} id={id}>

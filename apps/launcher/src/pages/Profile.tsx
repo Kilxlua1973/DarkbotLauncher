@@ -13,7 +13,7 @@ import { Picture } from '../components/Picture';
 import { loaderText, PlayStop, ProfileState, useLastPlayed } from '../components/profiles/ProfileRow';
 import { ConfirmRemove, ProfileSettingsDialog } from '../components/profiles/ProfileSettings';
 import { useProfileActions, useProfiles } from '../components/profiles/useProfiles';
-import { Alert, Dialog, Menu, Pick, Waiting } from '../components/ui';
+import { Alert, Dialog, Menu, Pick, Tabs, Waiting } from '../components/ui';
 import { useNow } from '../components/useNow';
 import { useT } from '../i18n';
 import { listShots, listWorlds, shotsKey, worldsKey } from '../lib/content';
@@ -64,14 +64,6 @@ function Open({ profile }: { profile: InstanceView }) {
     shots: useQuery({ queryKey: shotsKey(id), queryFn: () => listShots(id) }).data?.length,
   };
   const show = (next: ProfileTab) => go('profile', { profile: id, tab: next });
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    const next = PROFILE_TABS[(PROFILE_TABS.indexOf(tab) + step + PROFILE_TABS.length) % PROFILE_TABS.length] as ProfileTab;
-    show(next);
-    document.getElementById(`tab-${next}`)?.focus();
-  };
 
   return (
     <>
@@ -117,14 +109,7 @@ function Open({ profile }: { profile: InstanceView }) {
         </div>
       </Header>
       <div className="flex min-h-0 flex-1 flex-col px-6 pt-3">
-        <div role="tablist" aria-label={t('tab.title')} onKeyDown={onKeyDown} className="dbl-tabs">
-          {PROFILE_TABS.map((p) => (
-            <button key={p} id={`tab-${p}`} type="button" role="tab" aria-selected={p === tab} aria-controls="tab-panel" tabIndex={p === tab ? 0 : -1} onClick={() => show(p)} className="dbl-px">
-              {t(`tab.${p}`)}
-              {counts[p] !== undefined && counts[p] > 0 && <small>{counts[p]}</small>}
-            </button>
-          ))}
-        </div>
+        <Tabs id="tab" label={t('tab.title')} value={tab} options={PROFILE_TABS.map((p) => ({ id: p, label: t(`tab.${p}`), count: counts[p] }))} onChange={show} />
         <div
           id="tab-panel"
           role="tabpanel"

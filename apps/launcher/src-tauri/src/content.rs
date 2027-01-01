@@ -208,6 +208,12 @@ pub async fn content_identify(
     world: Option<String>,
 ) -> Result<ContentView, CommandError> {
     let place = place(&state, &id, kind, world.as_deref()).await?;
+    identify(&content, &place).await?;
+    blocking(move || Ok(view(&place))).await
+}
+
+async fn identify(content: &ContentState, place: &Place) -> Result<(), CommandError> {
+    let kind = place.kind;
     let p = place.clone();
     let mut known = blocking(move || {
         let mut known = Known::load(&p.known);
@@ -225,20 +231,73 @@ pub async fn content_identify(
     let items = blocking(move || Ok(p.items())).await?;
     let new = items.iter().filter(|i| known.is_new(kind, i)).filter_map(|i| known.hash(kind, i).cloned());
     let hashes: Vec<String> = new.collect::<BTreeSet<_>>().into_iter().collect();
-    if !hashes.is_empty() {
-        let api = content.modrinth()?;
-        let versions = api.by_hash(&hashes).await?;
-        let origins = origins(&api, versions.values()).await?;
-        for hash in hashes {
-            let origin = versions.get(&hash).and_then(|v| origins.get(&v.id)).cloned();
-            known.set_origin(hash, origin);
-        }
+    if hashes.is_empty() {
+        return Ok(());
     }
+    let api = content.modrinth()?;
+    let versions = api.by_hash(&hashes).await?;
+    let origins = origins(&api, versions.values()).await?;
+    for hash in hashes {
+        let origin = versions.get(&hash).and_then(|v| origins.get(&v.id)).cloned();
+        known.set_origin(hash, origin);
+    }
+    let file = place.known.clone();
     blocking(move || {
-        known.save(&place.known);
-        Ok(view(&place))
+        known.save(&file);
+        Ok(())
     })
     .await
+}
+
+/// A profile something from Modrinth could go into.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    id: Uuid,
+    /// It has it already.
+    there: bool,
+    /// There is a version for its Minecraft version and its loader.
+    fits: bool,
+}
+
+/// All profiles, with the answer whether they have this project and whether there is a version for
+/// them. One that cannot be opened (its folder is gone) is missing.
+#[tauri::command]
+pub async fn content_targets(
+    state: State<'_, GameState>,
+    content: State<'_, ContentState>,
+    project: String,
+    kind: Kind,
+) -> Result<Vec<Target>, CommandError> {
+    let store = state.store().clone();
+    let (all, _) = blocking(move || Ok(store.list())).await?;
+    let mut places = Vec::new();
+    for inst in &all {
+        places.extend(place(&state, &inst.id.to_string(), kind, None).await.ok());
+    }
+    let loaders: BTreeSet<&str> = places.iter().flat_map(|p| p.loaders().iter().copied()).collect();
+    let minecraft: BTreeSet<&str> = places.iter().map(|p| p.inst.game.minecraft.as_str()).collect();
+    let versions = if loaders.is_empty() {
+        Vec::new()
+    } else {
+        let (loaders, minecraft): (Vec<_>, Vec<_>) = (loaders.into_iter().collect(), minecraft.into_iter().collect());
+        let list = async { Ok(content.modrinth()?.versions(&project, &loaders, &minecraft).await?) }.await;
+        noted("Versionen bei Modrinth", list)?
+    };
+    let mut targets = Vec::new();
+    for place in places {
+        // What Modrinth does not tell now, it may tell the next time.
+        let _ = identify(&content, &place).await;
+        let fits = !place.loaders().is_empty() && versions.iter().any(|v| place.fit().takes(v));
+        let (id, project) = (place.inst.id, project.clone());
+        let there = blocking(move || {
+            let known = Known::load(&place.known);
+            let same = |i: &Item| known.origin(place.kind, i).is_some_and(|o| o.project_id == project);
+            Ok(place.items().iter().any(same))
+        });
+        targets.push(Target { id, there: there.await?, fits });
+    }
+    Ok(targets)
 }
 
 /// Versions with the title and picture of their projects, by version id.

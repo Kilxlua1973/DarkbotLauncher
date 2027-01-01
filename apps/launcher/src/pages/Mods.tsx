@@ -1,9 +1,11 @@
 // Alles von Modrinth: Modpacks (werden ein eigenes Profil), Mods, Ressourcenpakete, Shader und
-// Datenpakete, mit Filtern. Eingebaut wird in das oben gewählte Profil.
+// Datenpakete, mit Filtern. Das oben gewählte Profil bestimmt, was passt; beim Installieren fragt ein
+// Fenster, in welches es soll.
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ContentPicture } from '../components/content/ContentPicture';
 import { useContent } from '../components/content/ContentTab';
+import { InstallDialog } from '../components/content/InstallDialog';
 import { SearchResults, useCategoryName, useCompact, useOpenPage, useSearch } from '../components/content/ProjectSearch';
 import { useInstall } from '../components/content/useInstall';
 import { VersionDialog } from '../components/content/VersionDialog';
@@ -68,6 +70,7 @@ function Browser() {
   const { kind } = filter;
   const target = targetOf(profiles, nav.profile, kind);
   const [world, setWorld] = useState('');
+  const [installing, setInstalling] = useState<SearchHit | null>(null);
   const worlds = useQuery({ queryKey: worldsKey(target?.id ?? ''), queryFn: () => listWorlds(target?.id ?? ''), enabled: kind === 'datapack' && target !== null });
   const intoWorld = worlds.data?.find((w) => w.folder === world) ?? worlds.data?.[0];
   const place: Place | null = kind !== 'modpack' && target && (kind !== 'datapack' || intoWorld) ? { id: target.id, kind: CONTENT_OF[kind], world: kind === 'datapack' ? (intoWorld?.folder ?? null) : null } : null;
@@ -200,16 +203,19 @@ function Browser() {
               <DownloadStatus named />
             </div>
           )}
-          {kind !== 'modpack' && list.data && !target && <p className="text-sm text-warning">{t(kind === 'mod' ? 'mods.needLoader' : 'mods.needProfile')}</p>}
+          {kind === 'datapack' && list.data && !target && <p className="text-sm text-warning">{t('mods.needProfile')}</p>}
           {vanilla && <p className="text-sm text-warning">{t('content.noLoader')}</p>}
           {kind === 'datapack' && target && worlds.data && !intoWorld && <p className="text-sm text-warning">{t('content.noWorld')}</p>}
         </div>
 
         <div className="mt-3">
-          <SearchResults search={search}>{(hit) => <Card hit={hit} kind={kind} place={place} target={target} there={there.has(hit.projectId)} blocked={vanilla} />}</SearchResults>
+          <SearchResults search={search}>{(hit) => <Card hit={hit} kind={kind} place={place} target={target} there={there.has(hit.projectId)} blocked={vanilla} onInstall={() => setInstalling(hit)} />}</SearchResults>
         </div>
         <p className="mt-4 text-xs text-text-muted">{t('mods.source')}</p>
       </section>
+      {installing && kind !== 'modpack' && kind !== 'datapack' && (
+        <InstallDialog project={installing.projectId} title={installing.title} kind={kind} first={target?.id ?? null} onClose={() => setInstalling(null)} />
+      )}
     </>
   );
 }
@@ -219,12 +225,14 @@ interface CardProps {
   kind: ProjectKind;
   place: Place | null;
   target: InstanceView | null;
-  /** Schon eingebaut. */
+  /** Im gewählten Profil ist es schon. */
   there: boolean;
   blocked: boolean;
+  /** Fragt, in welches Profil. */
+  onInstall: () => void;
 }
 
-function Card({ hit, kind, place, target, there, blocked }: CardProps) {
+function Card({ hit, kind, place, target, there, blocked, onInstall }: CardProps) {
   const t = useT();
   const compact = useCompact();
   const category = useCategoryName();
@@ -236,6 +244,7 @@ function Card({ hit, kind, place, target, there, blocked }: CardProps) {
   const running = useGame((s) => kind === 'mod' && target !== null && (s.slots[target.id]?.status === 'running' || target.running));
   const [choosing, setChoosing] = useState(false);
   const pack = kind === 'modpack';
+  const asks = !pack && kind !== 'datapack';
   const off = downloading || running || blocked || (!pack && !place);
   const add = (version: string | null) => {
     if (pack) void installPack(hit.title, hit.projectId, version);
@@ -288,8 +297,8 @@ function Card({ hit, kind, place, target, there, blocked }: CardProps) {
       <button type="button" disabled={off} aria-label={t('mods.chooseNamed', { name: hit.title })} title={t('content.otherVersion')} onClick={() => setChoosing(true)} className="dbl-btn dbl-btn--second dbl-btn--icon">
         <Icon name="layers" size={13} />
       </button>
-      {!there && (
-        <button type="button" disabled={off} aria-label={t('content.addNamed', { name: hit.title })} onClick={() => add(null)} className="dbl-btn">
+      {(asks || !there) && (
+        <button type="button" disabled={!asks && off} aria-haspopup={asks ? 'dialog' : undefined} aria-label={t('mods.installNamed', { name: hit.title })} onClick={() => (asks ? onInstall() : add(null))} className="dbl-btn">
           <Icon name="download" size={12} />
           {t('mods.install')}
         </button>

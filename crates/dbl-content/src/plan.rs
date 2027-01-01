@@ -20,6 +20,13 @@ pub struct Fit<'a> {
     pub minecraft: &'a str,
 }
 
+impl Fit<'_> {
+    pub fn takes(&self, version: &Version) -> bool {
+        (self.loaders.is_empty() || version.loaders.iter().any(|l| self.loaders.contains(&l.as_str())))
+            && version.game_versions.iter().any(|m| m == self.minecraft)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Wanted {
     pub project: String,

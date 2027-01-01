@@ -1,4 +1,4 @@
-// Skins und Umhänge über das Rust-Backend. Die Sammlung liegt nur auf diesem Computer. Was das Konto
+// Skins und die Capes des Kontos über das Rust-Backend. Die Sammlung liegt nur auf diesem Computer. Was das Konto
 // trägt, steht bei Minecraft.
 import { invoke } from '@tauri-apps/api/core';
 
@@ -13,7 +13,7 @@ export interface Cape {
 export interface Wardrobe {
   skinUrl: string | null;
   skinModel: SkinModel;
-  /** Alle Umhänge, die dem Konto gehören. */
+  /** Alle Capes, die dem Konto gehören. */
   capes: Cape[];
 }
 export interface Skin {

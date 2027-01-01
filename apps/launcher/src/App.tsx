@@ -4,6 +4,7 @@ import { ACCOUNTS_KEY } from './components/AccountMenu';
 import { LoginDialog } from './components/LoginDialog';
 import { Sidebar } from './components/Sidebar';
 import { SplashScreen } from './components/SplashScreen';
+import { Capes } from './pages/Capes';
 import { DarkBot } from './pages/DarkBot';
 import { Gallery } from './pages/Gallery';
 import { Home } from './pages/Home';
@@ -13,6 +14,7 @@ import { Profiles } from './pages/Profiles';
 import { Settings } from './pages/Settings';
 import { Skins } from './pages/Skins';
 import { listenAuthEvents } from './lib/accounts';
+import { CAPES_KEY, listenCapeEvents } from './lib/capes';
 import { darkbotData, darkbotState, listenDarkbotEvents } from './lib/darkbot';
 import { listenImportEvents } from './lib/importer';
 import { reread } from './lib/queryClient';
@@ -67,10 +69,32 @@ const PAGE: Record<PageId, ComponentType> = {
   profile: Profile,
   mods: Mods,
   skins: Skins,
+  capes: Capes,
   gallery: Gallery,
   darkbot: DarkBot,
   settings: Settings,
 };
+
+/** Ein laufendes Spiel hat das Cape gewechselt oder will zur Seite „Capes“. */
+function useCapeEvents() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void listenCapeEvents({
+      changed: (all) => alive && qc.setQueryData(CAPES_KEY, all),
+      wanted: () => alive && useNav.getState().go('capes'),
+    }).then((fn) => {
+      if (alive) stop = fn;
+      else fn();
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [qc]);
+}
 
 /** A start from the tray or a shortcut failed: open the page that tells why and can help. */
 function showFailedStart() {
@@ -231,6 +255,7 @@ export function App({ splashMs = 900 }: AppProps) {
   useAuthEvents();
   useGameEvents();
   useImportEvents();
+  useCapeEvents();
   useDarkbot();
   useEffect(() => {
     void startSettingsSync();

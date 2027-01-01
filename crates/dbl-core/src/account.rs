@@ -41,7 +41,7 @@ pub struct Account {
     pub skin_url: Option<String>,
     #[serde(default)]
     pub skin_model: SkinModel,
-    /// Adresse des aktiven offiziellen Umhangs, falls einer gewählt ist.
+    /// Adresse des aktiven offiziellen Capes, falls eines gewählt ist.
     #[serde(default)]
     pub cape_url: Option<String>,
     pub added_at: i64,

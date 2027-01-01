@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use dbl_content::modrinth::{loader_names, Modrinth, Project, Query, Sort};
+use dbl_content::modrinth::{loader_names, Modrinth, Project, Query, Sort, Version};
 use dbl_content::plan::{plan, Fit, Wanted};
 use serde_json::{json, Value};
 use wiremock::matchers::{body_partial_json, method, path, query_param};
@@ -38,6 +38,16 @@ const FIT: Fit = Fit { loaders: &["fabric"], minecraft: "1.21.10" };
 
 fn want(project: &str) -> Wanted {
     Wanted { project: project.into(), version: None, optional: false }
+}
+
+#[test]
+fn a_version_fits_by_minecraft_and_loader() {
+    let v: Version = serde_json::from_value(version("menu", "m1", "release", "2026-01-01", json!([]))).unwrap();
+    let fits = |loaders: &[&str], minecraft: &str| Fit { loaders, minecraft }.takes(&v);
+    assert!(FIT.takes(&v));
+    // Quilt also loads what is for Fabric; packs do not ask for a loader.
+    assert!(fits(loader_names("quilt", "1.21.10"), "1.21.10") && fits(&[], "1.21.10"));
+    assert!(!fits(&["forge"], "1.21.10") && !fits(&["fabric"], "1.21.1"));
 }
 
 #[tokio::test]

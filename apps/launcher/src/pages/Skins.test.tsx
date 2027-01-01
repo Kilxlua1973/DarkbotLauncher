@@ -1,7 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Skin, Wardrobe } from '../lib/skins';
+import { useNav } from '../stores/navigation';
 import { useNotices } from '../stores/notices';
 import { endRust, fail, mockRust, type Answers } from '../test/darkbot';
 import { ACCOUNT, answers, resetStores, show } from '../test/profiles';
@@ -20,7 +21,7 @@ const wardrobe = (more: Partial<Wardrobe> = {}): Wardrobe => ({
 });
 
 function open(list: Skin[], more: Answers = {}) {
-  const rust = mockRust(answers([], { skins_list: () => structuredClone(list), wardrobe_get: wardrobe(), ...more }));
+  const rust = mockRust(answers([], { skins_list: () => structuredClone(list), wardrobe_get: wardrobe(), capes_list: { capes: [], worn: null, favourites: [] }, ...more }));
   return { rust, ...show(<Skins />) };
 }
 const card = (name: string) => screen.findByRole('button', { name: new RegExp(`^${name}`) });
@@ -56,19 +57,16 @@ it('lehnt Minecraft ab, steht der Grund da und die Auswahl bleibt', async () => 
   expect(screen.getByRole('img', { name: 'Spielfigur: Glut' })).toBeInTheDocument();
 });
 
-it('Umhänge: nur die eigenen, ansehen von hinten, anziehen und ablegen', async () => {
-  const { rust } = open([], { cape_wear: (a: unknown) => wardrobe({ capes: wardrobe().capes.map((c) => ({ ...c, worn: c.id === (a as { cape: string | null }).cape })) }) });
-  const capes = within(await screen.findByRole('region', { name: 'Umhänge deines Kontos' }));
-  expect((await capes.findAllByRole('listitem')).map((li) => li.textContent?.trim())).toEqual(['Keiner', 'MigratorAngezogen', 'Vanilla']);
-  await userEvent.click(capes.getByRole('button', { name: 'Vanilla' }));
-  expect(screen.getByRole('button', { name: 'Von vorn' })).toHaveAttribute('aria-pressed', 'true');
-  await userEvent.click(screen.getByRole('button', { name: 'Anziehen' }));
-  expect(rust.sent('cape_wear')).toEqual([{ account: 'a', cape: 'c2' }]);
-  await waitFor(() => expect(notices()).toEqual(['Du trägst jetzt den Umhang „Vanilla“.']));
-  await userEvent.click(capes.getByRole('button', { name: /^Keiner/ }));
-  await userEvent.click(screen.getByRole('button', { name: 'Anziehen' }));
-  await waitFor(() => expect(notices()[0]).toBe('Du trägst jetzt keinen Umhang.'));
-  expect(rust.sent('cape_wear').at(-1)).toEqual({ account: 'a', cape: null });
+it('zeigt das Cape mit und führt zur Seite „Capes“', async () => {
+  const { container } = open([]);
+  const shows = (part: string) => waitFor(() => expect(container.querySelector('.dbl-figure__part--cape')?.innerHTML).toContain(part));
+  await shows(`${TEXTURE}c1`);
+  await userEvent.click(screen.getByRole('button', { name: 'Cape wechseln' }));
+  expect(useNav.getState().page).toBe('capes');
+  cleanup();
+  // Das eigene geht vor, denn so sieht man sich selbst im Spiel.
+  const own = open([], { capes_list: { capes: [{ id: 'mein', name: 'Glut', addedAt: 1, wings: true }], worn: 'mein', favourites: [] } });
+  await waitFor(() => expect(own.container.querySelector('.dbl-figure__part--cape')?.innerHTML).toContain('/cape/-/mein'));
 });
 
 it('umbenennen, schmale Arme, löschen und zurückholen', async () => {
@@ -138,7 +136,6 @@ it('ohne Konto: ansehen geht, anziehen erst nach dem Anmelden', async () => {
   await userEvent.click(await card('Glut'));
   expect(screen.queryByRole('button', { name: 'Anziehen' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Mit Microsoft anmelden' })).toBeInTheDocument();
-  expect(screen.getByText('Nach dem Anmelden stehen hier die Umhänge deines Kontos.')).toBeInTheDocument();
   expect(rust.sent('wardrobe_get')).toEqual([]);
 });
 

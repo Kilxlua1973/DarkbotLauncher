@@ -7,12 +7,15 @@
 - DarkCraft mit einem Klick: „Auf den Server“ legt das passende Profil an, lädt die richtige Version und verbindet dich.
 - Mods, Modpacks, Ressourcenpakete, Shader und Datenpakete direkt im Launcher suchen und einbauen. Angezeigt wird, was zu
   Version und Mod-Loader passt; fehlende Mods holt er dazu. Geladen wird nur von Modrinth, jede Datei mit Prüfsumme.
+- Beim Installieren fragt ein Fenster, in welches Profil es soll. Was schon drin ist, hat einen Haken.
 - Mods einzeln aus- und einschalten, aktualisieren oder eine andere Fassung wählen.
 - Import von Modrinth-Paketen (.mrpack), auch per Ziehen ins Fenster, und Übernehmen aus einem anderen Profil.
 - Löschen fragt nach und lässt sich rückgängig machen. Vor einem Wechsel der Minecraft-Version legt der Launcher eine
   Sicherung an.
 - Welten sichern und direkt starten, Bilder aus dem Spiel ansehen, alte Protokolle und Absturzberichte lesen.
-- Skins und Umhänge: eigene Sammlung mit Vorschau in 3D, anziehen mit einem Klick.
+- Skins: eigene Sammlung mit Vorschau in 3D, anziehen mit einem Klick.
+- Capes: eine eigene Seite. Aus jedem Bild wird ein Cape, auf Wunsch auch für die Flügel, oder du malst eines mit der
+  Vorlage. Deine eigenen siehst im Spiel nur du; die Capes aus deinem Minecraft-Konto sehen alle.
 - Oben im Fenster stehen laufende Spiele mit „Beenden“, die letzten Meldungen und dein Konto.
 - Neues Aussehen in Schwarz und Rot wie dark-bot.eu. Schrift, Startbild, Funken oder Schnee stellst du selbst ein. Das
   alte Aussehen gibt es weiter als Theme „Violett“.

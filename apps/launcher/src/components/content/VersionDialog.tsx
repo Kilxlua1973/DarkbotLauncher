@@ -40,6 +40,7 @@ export function VersionDialog({ project, title, kind, profile, current, onPick, 
           {t('content.versionsAll', { version: profile.minecraft })}
         </label>
       )}
+      {profile && <p className="text-sm text-text-muted">{t('content.versionsInto', { name: profile.name })}</p>}
       {versions.isPending && <Waiting />}
       {versions.error != null && <Alert>{errText(versions.error)}</Alert>}
       {versions.data && list.length === 0 && <p className="text-sm text-text-muted">{t('content.versionsNone')}</p>}

@@ -10,6 +10,7 @@ const ICONS: Record<(typeof PAGES)[number], IconName> = {
   instances: 'grid',
   mods: 'mods',
   skins: 'head',
+  capes: 'cape',
   darkbot: 'robot',
   settings: 'gear',
 };

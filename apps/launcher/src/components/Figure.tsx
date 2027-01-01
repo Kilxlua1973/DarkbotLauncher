@@ -14,6 +14,8 @@ export interface Look {
   skin?: string | null;
   model?: SkinModel;
   cape?: string | null;
+  /** Das Cape als Flügel zeigen, wie mit Elytren. */
+  wings?: boolean;
 }
 
 interface Part {
@@ -54,8 +56,9 @@ function useOldSkin(src: string): boolean {
 
 interface FaceProps {
   src: string;
-  /** Breite des ganzen Bildes in Punkten. */
+  /** Breite und Höhe des ganzen Bildes in Punkten. */
   sheet?: number;
+  tall?: number;
   uv: [number, number];
   size: [number, number];
   /** So viel größer gezeichnet (die zweite Schicht steht etwas ab). */
@@ -63,9 +66,11 @@ interface FaceProps {
   mirror?: boolean;
   /** Bei Kästen: wie die Fläche im Raum steht. */
   turn?: string;
+  /** Liegt ohne echte Tiefe obenauf. */
+  top?: boolean;
 }
 
-function Face({ src, sheet = 64, uv, size: [w, h], grow = 0, mirror = false, turn }: FaceProps) {
+function Face({ src, sheet = 64, tall = sheet, uv, size: [w, h], grow = 0, mirror = false, turn, top = false }: FaceProps) {
   const [fw, fh] = [w + 2 * grow, h + 2 * grow];
   const [sx, sy] = [fw / w, fh / h];
   const style: CSSProperties = {
@@ -73,16 +78,28 @@ function Face({ src, sheet = 64, uv, size: [w, h], grow = 0, mirror = false, tur
     height: `${fh}em`,
     backgroundImage: `url("${src}")`,
     // Höhe aus dem Bild: 64 × 64 und 64 × 32 passen beide.
-    backgroundSize: grow ? `${sheet * sx}em ${sheet * sy}em` : `${sheet}em auto`,
+    backgroundSize: grow ? `${sheet * sx}em ${tall * sy}em` : `${sheet}em auto`,
     backgroundPosition: `${-uv[0] * sx}em ${-uv[1] * sy}em`,
     transform: [turn && `translate(-50%, -50%) ${turn}`, mirror && 'scaleX(-1)'].filter(Boolean).join(' ') || undefined,
+    zIndex: top ? 1 : undefined,
   };
   return <span className={turn ? 'dbl-figure__face' : 'dbl-figure__flat'} style={style} />;
 }
 
-function Box({ src, uv: [u, v], size: [w, h, d], grow = 0, mirror = false, sheet }: { src: string; uv: [number, number]; size: [number, number, number]; grow?: number; mirror?: boolean; sheet?: number }) {
+interface BoxProps {
+  src: string;
+  uv: [number, number];
+  size: [number, number, number];
+  /** Diese Seite ist gerade vorn. */
+  near: 'front' | 'back';
+  grow?: number;
+  mirror?: boolean;
+  tall?: number;
+}
+
+function Box({ src, uv: [u, v], size: [w, h, d], near, grow = 0, mirror = false, tall }: BoxProps) {
   const depth = (n: number) => `translateZ(${n / 2 + grow}em)`;
-  const face = (key: string, uv: [number, number], size: [number, number], turn: string) => <Face key={key} src={src} sheet={sheet} uv={uv} size={size} grow={grow} mirror={mirror} turn={turn} />;
+  const face = (key: string, uv: [number, number], size: [number, number], turn: string) => <Face key={key} src={src} tall={tall} uv={uv} size={size} grow={grow} mirror={mirror} turn={turn} top={key === near} />;
   // Gespiegelt tauschen die Seiten ihre Plätze.
   const [right, left] = mirror ? [90, -90] : [-90, 90];
   return (
@@ -105,7 +122,7 @@ interface Props {
   /** Höhe in Punkten bei normaler Schriftgröße. */
   height: number;
   label: string;
-  /** Von hinten, für Umhänge. */
+  /** Von hinten, für Capes. */
   behind?: boolean;
 }
 
@@ -117,6 +134,9 @@ export function Figure3D({ look, height, label, behind = false }: Props) {
   const [turn, setTurn] = useState(START);
   const drag = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => setTurn({ ...START, yaw: behind ? 208 : 28 }), [behind]);
+  // Tiefe sortiert der Browser selbst. Ohne Grafikkarte kann er das nicht immer: Dann gilt diese Reihenfolge.
+  const away = Math.cos((turn.yaw * Math.PI) / 180) < 0;
+  const near = away ? 'back' : 'front';
   const by = (yaw: number, pitch: number) => setTurn((t) => ({ yaw: t.yaw + yaw, pitch: clamp(t.pitch + pitch, -35, 35) }));
   return (
     <div
@@ -151,15 +171,22 @@ export function Figure3D({ look, height, label, behind = false }: Props) {
       <div className="dbl-figure__space" style={{ transform: `rotateX(${turn.pitch}deg) rotateY(${turn.yaw}deg)` }}>
         {parts(look.model === 'slim').map((p) => (
           <div key={p.key} className={`dbl-figure__part dbl-figure__part--${p.key}`} style={{ '--x': `${p.at[0]}em`, '--y': `${p.at[1]}em` } as CSSProperties}>
-            <Box src={src} uv={old && p.old ? p.old : p.uv} size={p.size} mirror={old && p.old !== undefined} />
-            {(!old || p.key === 'head') && <Box src={src} uv={p.over} size={p.size} grow={p.key === 'head' ? 0.5 : 0.25} />}
+            <Box src={src} uv={old && p.old ? p.old : p.uv} size={p.size} near={near} mirror={old && p.old !== undefined} />
+            {(!old || p.key === 'head') && <Box src={src} uv={p.over} size={p.size} near={near} grow={p.key === 'head' ? 0.5 : 0.25} />}
           </div>
         ))}
-        {look.cape && (
-          <div className="dbl-figure__part dbl-figure__part--cape">
-            <Box src={look.cape} uv={[0, 0]} size={[10, 16, 1]} />
+        {look.cape && !look.wings && (
+          <div className="dbl-figure__part dbl-figure__part--cape" style={{ zIndex: away ? 1 : -1 }}>
+            <Box src={look.cape} uv={[0, 0]} size={[10, 16, 1]} near={away ? 'front' : 'back'} />
           </div>
         )}
+        {look.cape &&
+          look.wings &&
+          (['L', 'R'] as const).map((side) => (
+            <div key={side} className={`dbl-figure__part dbl-figure__part--wing${side}`} style={{ zIndex: away ? 1 : -1 }}>
+              <Box src={look.cape as string} uv={[22, 0]} size={[10, 20, 2]} near={near} grow={1} tall={32} mirror={side === 'R'} />
+            </div>
+          ))}
       </div>
     </div>
   );
@@ -186,7 +213,7 @@ export function FigureFlat({ look, height }: { look: Look; height: number }) {
   );
 }
 
-/** Die Außenseite eines Umhangs. */
+/** Die Außenseite eines Capes. */
 export function CapePicture({ src, height }: { src: string; height: number }) {
   return (
     <span aria-hidden="true" className="dbl-figure-flat dbl-figure-flat--cape" style={{ fontSize: `calc(${height / 16} * var(--u))` }}>

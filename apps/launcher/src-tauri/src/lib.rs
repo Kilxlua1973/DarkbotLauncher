@@ -219,6 +219,7 @@ pub fn run() {
             content::content_add_files,
             content::content_add_missing,
             content::content_install,
+            content::content_targets,
             content::content_updates,
             content::content_take,
             content::mods_search,

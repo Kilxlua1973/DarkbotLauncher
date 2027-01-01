@@ -90,6 +90,15 @@ export const addContentFiles = (p: Place, paths: string[]) =>
 export const addMissing = (id: string) => invoke<Installed>('content_add_missing', { id });
 export const installContent = (p: Place, wanted: { project: string; version?: string }[], optional = false) =>
   invoke<Installed>('content_install', { ...p, wanted, optional });
+export interface InstallTarget {
+  id: string;
+  /** Es ist schon drin. */
+  there: boolean;
+  /** Es gibt eine Fassung für Minecraft-Version und Loader des Profils. */
+  fits: boolean;
+}
+/** Alle Profile, in die etwas von Modrinth kommen könnte. */
+export const installTargets = (project: string, kind: ContentKind) => invoke<InstallTarget[]>('content_targets', { project, kind });
 export const contentUpdates = (p: Place) => invoke<ContentUpdate[]>('content_updates', { ...p });
 
 export const TAKE_PARTS = ['mods', 'config', 'resource-packs', 'shaders', 'worlds', 'settings'] as const;

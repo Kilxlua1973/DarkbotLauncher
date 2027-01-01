@@ -18,15 +18,23 @@ import { useProfileActions } from './useProfiles';
 type LoaderChoice = 'vanilla' | LoaderKind;
 const FRESH = 10 * 60 * 1000;
 
-export function NewProfileDialog({ profiles, onClose }: { profiles: InstanceView[]; onClose: () => void }) {
+/** Das Profil soll für etwas Bestimmtes sein: ein Vorschlag, was dazu passt, und was danach kommt. */
+export interface Wished {
+  loader?: LoaderKind;
+  minecraft?: string;
+  hint: string;
+  onCreated: (inst: InstanceView) => void;
+}
+
+export function NewProfileDialog({ profiles, wished, onClose }: { profiles: InstanceView[]; wished?: Wished; onClose: () => void }) {
   const t = useT();
   const errText = useGameErrorText();
   const { arrived, run } = useProfileActions();
   const group0 = useListFilter((s) => (s.group.startsWith('own:') ? s.group.slice('own:'.length) : ''));
   const [name, setName] = useState('');
   const [picture, setPicture] = useState<PictureChoice>({ kind: 'builtin', name: 'block' });
-  const [loader, setLoader] = useState<LoaderChoice>('vanilla');
-  const [version, setVersion] = useState('');
+  const [loader, setLoader] = useState<LoaderChoice>(wished?.loader ?? 'vanilla');
+  const [version, setVersion] = useState(wished?.minecraft ?? '');
   const [loaderVersion, setLoaderVersion] = useState('');
   const [snapshots, setSnapshots] = useState(false);
   const [group, setGroup] = useState(group0);
@@ -62,7 +70,8 @@ export function NewProfileDialog({ profiles, onClose }: { profiles: InstanceView
     },
     onSuccess: (inst) => {
       onClose();
-      void arrived(inst);
+      if (wished) wished.onCreated(inst);
+      else void arrived(inst);
     },
   });
 
@@ -145,7 +154,7 @@ export function NewProfileDialog({ profiles, onClose }: { profiles: InstanceView
         {withLoader && loaderVersions.isSuccess && loaderList.length === 0 && <p className="text-sm text-warning">{t('instances.loaderMissing', { loader: loaderName, version: chosen })}</p>}
         {withLoader && loaderVersions.error != null && <Alert>{errText(loaderVersions.error)}</Alert>}
         {create.error != null && <Alert>{errText(create.error)}</Alert>}
-        <p className="text-sm text-text-muted">{t('profiles.newHint')}</p>
+        <p className="text-sm text-text-muted">{wished?.hint ?? t('profiles.newHint')}</p>
         <div className="dbl-foot">
           <button type="button" disabled={create.isPending} onClick={onClose} className="dbl-btn dbl-btn--second">
             {t('versions.cancel')}

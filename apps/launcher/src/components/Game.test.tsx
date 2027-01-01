@@ -207,7 +207,7 @@ describe('texts for every crash and launch code', () => {
   });
 
   it('no command of the app answers with a code that has no text', () => {
-    const files = ['accounts', 'content', 'downloads', 'game', 'import', 'java', 'pictures', 'profile', 'settings', 'shell', 'skins', 'storage', 'updater'];
+    const files = ['accounts', 'capes', 'content', 'downloads', 'game', 'import', 'java', 'pictures', 'profile', 'settings', 'shell', 'skins', 'storage', 'updater'];
     const codes = new Set<string>();
     for (const file of files) {
       const rust = readRepoFile(`apps/launcher/src-tauri/src/${file}.rs`).split('#[cfg(test)]')[0]!;

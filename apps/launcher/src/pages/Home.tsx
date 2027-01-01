@@ -9,6 +9,7 @@ import { PlayButton } from '../components/PlayButton';
 import { useProfiles } from '../components/profiles/useProfiles';
 import { useAccount } from '../components/useAccount';
 import { usePlay } from '../components/usePlay';
+import { useSeenCape } from '../components/wardrobe/useWardrobe';
 import { useT } from '../i18n';
 import { canStart } from '../lib/game';
 import { NEWS } from '../lib/news';
@@ -24,6 +25,7 @@ export function Home() {
   const t = useT();
   const [selected, setSelected] = useState<string | null>(null);
   const account = useAccount();
+  const cape = useSeenCape(account?.capeUrl);
   // Zuletzt gespielt steht oben (sortiert Rust). Was noch nicht starten kann, kommt zuletzt, damit
   // „Spielen“ nie damit anfängt.
   const list = useProfiles();
@@ -59,7 +61,7 @@ export function Home() {
             {list.data && profiles.length === 0 && <p className="max-w-xl text-center">{t('home.newestHint')}</p>}
             <div className="my-auto flex flex-col items-center">
               <p className="dbl-name dbl-px">{account?.name ?? 'DarkBot'}</p>
-              <Figure3D look={{ skin: account?.skinUrl, model: account?.skinModel, cape: account?.capeUrl }} height={300} label={t('skins.figure', { name: account?.name ?? 'DarkBot' })} />
+              <Figure3D look={{ skin: account?.skinUrl, model: account?.skinModel, cape }} height={300} label={t('skins.figure', { name: account?.name ?? 'DarkBot' })} />
             </div>
             {account === null && isTauri() && (
               <div className="dbl-row flex flex-wrap items-center justify-center gap-3 px-4 py-3">

@@ -438,6 +438,22 @@
     background: linear-gradient(90deg, var(--dbl-nav-end), var(--dbl-surface) 60%);
     box-shadow: inset calc(3 * var(--u)) 0 0 var(--dbl-accent);
   }
+  .dbl-row--off {
+    background: transparent;
+  }
+  .dbl-row--off > :not(div) {
+    opacity: 0.45;
+  }
+  .dbl-badge {
+    display: inline-block;
+    margin-top: calc(3 * var(--u));
+    padding: 0 calc(6 * var(--u));
+    border: 1px solid color-mix(in srgb, var(--dbl-success) 55%, var(--dbl-background));
+    background: color-mix(in srgb, var(--dbl-success) 14%, var(--dbl-background));
+    color: var(--dbl-success);
+    font-size: calc(11.5 * var(--u));
+    line-height: calc(18 * var(--u));
+  }
   .dbl-info {
     display: flex;
     flex-wrap: wrap;
@@ -674,6 +690,13 @@
   .dbl-figure__part--cape {
     transform: translate3d(0, -8em, -2.3em) rotateX(7deg) translate3d(0, 8em, -0.5em) rotateY(180deg);
   }
+  /* Flügel hängen an den Schultern und stehen unten ab. */
+  .dbl-figure__part--wingL {
+    transform: translate3d(5em, -8em, -2.5em) rotateZ(-15deg) rotateX(-15deg) translate3d(-5em, 10em, -1em);
+  }
+  .dbl-figure__part--wingR {
+    transform: translate3d(-5em, -8em, -2.5em) rotateZ(15deg) rotateX(-15deg) translate3d(5em, 10em, -1em);
+  }
   .dbl-figure__face,
   .dbl-figure__flat {
     position: absolute;
@@ -783,6 +806,9 @@
     color: var(--dbl-text-muted);
     text-align: center;
     cursor: pointer;
+  }
+  .dbl-card--cape {
+    height: calc(146 * var(--u));
   }
   .dbl-cape-none {
     width: calc(50 * var(--u));

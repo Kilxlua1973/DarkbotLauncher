@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { InstanceView } from '../lib/game';
-import type { ProjectKind, SearchHit } from '../lib/content';
+import type { InstallTarget, ProjectKind, SearchHit } from '../lib/content';
 import { useGame } from '../stores/game';
 import { useModsPage } from '../stores/modsPage';
 import { useNav } from '../stores/navigation';
@@ -61,7 +61,7 @@ it('zeigt, was zum Profil passt, mit Zahlen in der gewählten Sprache', async ()
   const { rust } = open();
   const lamp = await card('Lampe');
   expect(screen.getByText('82.076 Treffer')).toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'Einbauen in' })).toHaveValue('Fabrik-id');
+  expect(screen.getByRole('combobox', { name: 'Profil' })).toHaveValue('Fabrik-id');
   expect(last(rust)).toMatchObject({ kind: 'mod', loaders: ['fabric'], versions: ['26.4.1'], sort: 'relevance', offset: 0, limit: 20 });
   expect(lamp).toHaveTextContent('von jemand');
   expect(lamp).toHaveTextContent('1,2 Mio.');
@@ -103,45 +103,124 @@ it('„Mehr zeigen“ holt die nächste Seite, nichts steht doppelt da', async (
   expect(screen.queryByRole('button', { name: 'Mehr zeigen' })).toBeNull();
 });
 
-it('baut ins gewählte Profil ein, auch eine bestimmte Fassung', async () => {
-  const versions = [{ id: 'v9', number: '9.0', name: '', kind: 'release', loaders: ['fabric'], minecraft: ['26.4.1'], published: '2026-12-02T10:00:00Z', size: 3000 }];
-  const { rust } = open(undefined, { content_install: { added: ['Lampe'], missing: [], conflicts: [] }, mods_versions: versions });
-  await userEvent.click(within(await card('Lampe')).getByRole('button', { name: 'Lampe hinzufügen' }));
-  const into = { id: 'Fabrik-id', kind: 'mod', world: null, optional: false };
-  expect(rust.sent('content_install')).toEqual([{ ...into, wanted: [{ project: 'p-Lampe' }] }]);
-  await userEvent.click(within(await card('Licht')).getByRole('button', { name: 'Fassung von Licht wählen' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Nehmen' }));
-  await waitFor(() => expect(rust.sent('content_install').at(-1)).toEqual({ ...into, wanted: [{ project: 'p-Licht', version: 'v9' }] }));
+const DONE = { added: ['Lampe'], missing: [], conflicts: [] };
+const target = (p: InstanceView, more: Partial<InstallTarget> = {}): InstallTarget => ({ id: p.id, there: false, fits: true, ...more });
+const installs = async (name: string) => {
+  await userEvent.click(within(await card(name)).getByRole('button', { name: `${name} installieren` }));
+  return within(await screen.findByRole('dialog', { name: `Installieren: ${name}` }));
+};
+
+it('fragt beim Installieren, in welches Profil, und macht einen Haken daran', async () => {
+  const old = profile('Alt', { minecraft: '1.12.2', loader: 'forge', lastPlayedAt: 1 });
+  const other = profile('Zweites', { minecraft: '26.3', loader: 'quilt', lastPlayedAt: 3 });
+  const there = new Set<string>([other.id]);
+  const { rust } = open([old, PLAIN, FABRIC, other], {
+    content_targets: () => [target(old, { fits: false }), target(PLAIN, { fits: false }), target(FABRIC, { there: there.has(FABRIC.id) }), target(other, { there: there.has(other.id) })],
+    content_install: (a: unknown) => {
+      there.add((a as { id: string }).id);
+      return DONE;
+    },
+  });
+  const box = await installs('Lampe');
+  expect(rust.sent('content_targets')).toEqual([{ project: 'p-Lampe', kind: 'mod' }]);
+  // Zuerst das oben gewählte, dann die zuletzt gespielten.
+  const names = () => box.getAllByRole('listitem').map((li) => li.getAttribute('aria-label'));
+  expect(names()).toEqual(['Fabrik', 'Schlicht', 'Zweites', 'Alt']);
+  const row = (name: string) => within(box.getByRole('listitem', { name }));
+  expect(await row('Zweites').findByRole('img', { name: 'Schon da' })).toBeInTheDocument();
+  expect(box.getByRole('listitem', { name: 'Schlicht' })).toHaveTextContent('SchlichtMinecraft 1.21.10Zuletzt gespieltOhne Mod-Loader gehen keine Mods');
+  expect(box.getByRole('listitem', { name: 'Alt' })).toHaveTextContent('Minecraft 1.12.2 · ForgeDafür gibt es keine Fassung');
+  expect(box.getAllByRole('button', { name: /installieren$/ })).toHaveLength(1);
+  await userEvent.click(row('Fabrik').getByRole('button', { name: 'In „Fabrik“ installieren' }));
+  expect(rust.sent('content_install')).toEqual([{ id: 'Fabrik-id', kind: 'mod', world: null, wanted: [{ project: 'p-Lampe' }], optional: false }]);
+  // Das Fenster bleibt offen: Dasselbe kann gleich noch in ein anderes.
+  expect(await row('Fabrik').findByRole('img', { name: 'Schon da' })).toBeInTheDocument();
+  await userEvent.type(box.getByRole('textbox', { name: 'Profil suchen' }), 'zwei');
+  expect(names()).toEqual(['Zweites']);
+  await userEvent.click(box.getByRole('button', { name: 'Schließen' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('was schon da ist, wird nicht noch einmal geladen', async () => {
+it('läuft das Spiel, gehen dort keine Mods hinein, Pakete schon', async () => {
+  const more = { content_targets: [target(FABRIC)] };
+  const { unmount } = open([FABRIC], more);
+  act(() => useGame.getState().onStatus('Fabrik-id', 'running', false));
+  const box = await installs('Lampe');
+  expect(await box.findByText('Hier läuft gerade das Spiel')).toBeInTheDocument();
+  expect(box.getByRole('button', { name: 'In „Fabrik“ installieren' })).toBeDisabled();
+  unmount();
+  open([FABRIC], more, 'resourcepack');
+  const packs = await installs('Lampe');
+  expect(await packs.findByRole('button', { name: 'In „Fabrik“ installieren' })).toBeEnabled();
+});
+
+it('ohne Antwort von Modrinth steht der Grund im Fenster, und man kann es noch einmal versuchen', async () => {
+  let down = true;
+  open([FABRIC], { content_targets: () => (down ? fail('MODRINTH_DOWN')() : [target(FABRIC)]) });
+  const box = await installs('Lampe');
+  expect(await box.findByRole('alert')).toHaveTextContent(/Modrinth/);
+  expect(box.queryByRole('button', { name: 'In „Fabrik“ installieren' })).toBeNull();
+  down = false;
+  await userEvent.click(box.getByRole('button', { name: 'Erneut versuchen' }));
+  expect(await box.findByRole('button', { name: 'In „Fabrik“ installieren' })).toBeEnabled();
+});
+
+it('ein neues Profil aus dem Fenster passt schon zum Mod und bekommt ihn gleich', async () => {
+  const list: InstanceView[] = [];
+  const version = { id: 'v', number: '1', name: '', kind: 'release', published: '', size: 1 };
+  const { rust } = open(list, {
+    content_targets: () => list.map((p) => target(p)),
+    content_install: DONE,
+    mods_versions: [
+      { ...version, kind: 'beta', loaders: ['neoforge'], minecraft: ['26.4.1'] },
+      { ...version, loaders: ['quilt', 'fabric'], minecraft: ['1.21.9', '1.21.10', '25w45a'] },
+    ],
+    loader_versions: [{ version: '0.20.1', stable: true }],
+    instance_create: () => {
+      const made = profile('Laterne', { loader: 'fabric', minecraft: '1.21.10' });
+      list.push(made);
+      return made;
+    },
+  });
+  const box = await installs('Lampe');
+  expect(box.getByText('Es gibt noch kein Profil. Leg eines an, dann kommt es gleich dort hinein.')).toBeInTheDocument();
+  await userEvent.click(box.getByRole('button', { name: 'Neues Profil' }));
+  const form = within(await screen.findByRole('dialog', { name: 'Neues Profil' }));
+  expect(form.getByRole('radio', { name: 'Fabric' })).toBeChecked();
+  await waitFor(() => expect(form.getByRole('combobox', { name: 'Minecraft-Version' })).toHaveValue('1.21.10'));
+  expect(form.getByText('„Lampe“ kommt gleich mit hinein. Alles andere lädt „Spielen“.')).toBeInTheDocument();
+  await waitFor(() => expect(form.getByRole('button', { name: 'Profil anlegen' })).toBeEnabled());
+  await userEvent.click(form.getByRole('button', { name: 'Profil anlegen' }));
+  await waitFor(() => expect(rust.sent('content_install')).toMatchObject([{ id: 'Laterne-id', wanted: [{ project: 'p-Lampe' }] }]));
+  // Man bleibt hier und kann weiter aussuchen.
+  expect(useNav.getState().page).toBe('mods');
+  expect(await box.findByRole('listitem', { name: 'Laterne' })).toBeInTheDocument();
+});
+
+it('eine bestimmte Fassung kommt ins gewählte Profil', async () => {
+  const versions = [{ id: 'v9', number: '9.0', name: '', kind: 'release', loaders: ['fabric'], minecraft: ['26.4.1'], published: '2026-12-02T10:00:00Z', size: 3000 }];
+  const { rust } = open(undefined, { content_install: DONE, mods_versions: versions });
+  await userEvent.click(within(await card('Licht')).getByRole('button', { name: 'Fassung von Licht wählen' }));
+  expect(await screen.findByText('Kommt in das Profil „Fabrik“.')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('button', { name: 'Nehmen' }));
+  await waitFor(() => expect(rust.sent('content_install')).toEqual([{ id: 'Fabrik-id', kind: 'mod', world: null, optional: false, wanted: [{ project: 'p-Licht', version: 'v9' }] }]));
+});
+
+it('sagt, was im gewählten Profil schon da ist', async () => {
   const item = { file: 'l.jar', enabled: true, isFolder: false, bytes: 1, changed: 1, wrongLoader: false, wrongVersion: false, id: 'l', name: 'L', version: '1', description: null, authors: [], loaders: [], icon: null, needs: [], provides: [], origin: { projectId: 'p-Lampe', versionId: 'v', number: '1', kind: 'release', published: '', minecraft: [], needs: [], title: 'Lampe', slug: 'lampe', iconUrl: null } };
   open(undefined, { content_list: { items: [item], missing: [], unknown: 0, shaderModMissing: false } });
-  const lamp = within(await card('Lampe'));
-  expect(await lamp.findByText('Schon da')).toBeInTheDocument();
-  expect(lamp.queryByRole('button', { name: 'Lampe hinzufügen' })).toBeNull();
-});
-
-it('sagt, warum es nicht geht: kein Loader, kein Profil, das Spiel läuft', async () => {
-  const { unmount } = open([PLAIN]);
-  expect(await screen.findByText(/brauchst du zuerst ein Profil mit Mod-Loader/)).toBeInTheDocument();
-  expect(within(await card('Lampe')).getByRole('button', { name: 'Lampe hinzufügen' })).toBeDisabled();
-  await pick('Einbauen in', 'Schlicht-id').catch(() => undefined);
-  unmount();
-  resetStores();
-  open();
-  await waitFor(async () => expect(within(await card('Lampe')).getByRole('button', { name: 'Lampe hinzufügen' })).toBeEnabled());
-  act(() => useGame.getState().onStatus('Fabrik-id', 'running', false));
-  expect(within(await card('Lampe')).getByRole('button', { name: 'Lampe hinzufügen' })).toBeDisabled();
-  await pick('Einbauen in', 'Schlicht-id');
+  expect(await within(await card('Lampe')).findByText('Schon da')).toBeInTheDocument();
+  // In ein anderes Profil kann es trotzdem.
+  expect(within(await card('Lampe')).getByRole('button', { name: 'Lampe installieren' })).toBeEnabled();
+  await pick('Profil', 'Schlicht-id');
   expect(await screen.findByText(/Ohne Mod-Loader lädt Minecraft keine Mods/)).toBeInTheDocument();
 });
 
 it('ein Modpack wird ein eigenes Profil', async () => {
   const { rust } = open(undefined, { pack_install: profile('Lampenpaket') }, 'modpack');
   await card('Lampe');
-  expect(screen.queryByRole('combobox', { name: 'Einbauen in' })).toBeNull();
-  await userEvent.click(within(await card('Lampe')).getByRole('button', { name: 'Lampe hinzufügen' }));
+  expect(screen.queryByRole('combobox', { name: 'Profil' })).toBeNull();
+  await userEvent.click(within(await card('Lampe')).getByRole('button', { name: 'Lampe installieren' }));
   await waitFor(() => expect(rust.sent('pack_install')).toEqual([{ project: 'p-Lampe', version: null }]));
 });
 
@@ -150,7 +229,7 @@ it('Datenpakete kommen in die gewählte Welt', async () => {
   const { rust } = open([PLAIN], { worlds_list: [world('Insel'), world('Wüste')], content_install: { added: ['Lampe'], missing: [], conflicts: [] } }, 'datapack');
   await card('Lampe');
   await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Welt' }), await screen.findByRole('option', { name: 'Wüste' }));
-  await userEvent.click(within(await card('Lampe')).getByRole('button', { name: 'Lampe hinzufügen' }));
+  await userEvent.click(within(await card('Lampe')).getByRole('button', { name: 'Lampe installieren' }));
   expect(rust.sent('content_install')).toEqual([{ id: 'Schlicht-id', kind: 'data-pack', world: 'Wüste', wanted: [{ project: 'p-Lampe' }], optional: false }]);
 });
 
