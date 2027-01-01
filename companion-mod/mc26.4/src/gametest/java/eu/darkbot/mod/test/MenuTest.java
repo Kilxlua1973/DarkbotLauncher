@@ -6,6 +6,7 @@ import eu.darkbot.mod.Feature;
 import eu.darkbot.mod.Features;
 import eu.darkbot.mod.hud.Elements;
 import eu.darkbot.mod.hud.HudElement;
+import eu.darkbot.mod.mc.Connection;
 import eu.darkbot.mod.mc.CornerButton;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.ui.Editor;
@@ -20,11 +21,14 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
@@ -53,6 +57,8 @@ public final class MenuTest implements FabricClientGameTest {
         LOG.info("== {}", name);
         try {
             what.run();
+            String rests = game.computeOnClient(mc -> Features.all().stream().filter(Feature::faulty).map(f -> f.id).toList().toString());
+            yes(rests.equals("[]"), "went wrong: " + rests);
         } catch (Throwable e) {
             LOG.error("== {} failed", name, e);
             wrong.add(name + ": " + e);
@@ -63,8 +69,11 @@ public final class MenuTest implements FabricClientGameTest {
             game.runOnClient(mc -> {
                 if (mc.gui.screen() != null) mc.gui.setScreen(null);
                 for (Feature f : Features.all()) f.reset();
+                // The notes about new recipes would cover a quarter of every picture.
+                Features.NO_POPUPS.set(true);
                 mc.options.setCameraType(CameraType.FIRST_PERSON);
             });
+            command("kill @e[type=!minecraft:player]", "tp @a ~x.5 ~y ~z.5 0 10");
             look(0, 10);
         }
     }
@@ -105,6 +114,14 @@ public final class MenuTest implements FabricClientGameTest {
     /** With the real mouse, at a point in the coordinates of the window. */
     private void click(double gx, double gy, int button) {
         point(gx, gy);
+        input.pressMouse(button);
+        game.waitTicks(3);
+    }
+
+    /** In one of our windows, in their own measure: at 1280 × 720 it is 640 × 360. */
+    private void view(double ux, double uy, int button) {
+        input.setCursorPos(ux * 2, uy * 2);
+        game.waitTicks(2);
         input.pressMouse(button);
         game.waitTicks(3);
     }
@@ -154,11 +171,11 @@ public final class MenuTest implements FabricClientGameTest {
             picture("02-konten");
             yes(Core.launcher().accounts().size() == 3, "accounts: " + Core.launcher().accounts());
             // The third one has to sign in again, the second one works.
-            click(width() / 2.0, height() / 2.0 - 110 + 30 + 2 * 27 + 12, InputConstants.MOUSE_BUTTON_LEFT);
+            view(320, 180 - 110 + 30 + 2 * 27 + 12, InputConstants.MOUSE_BUTTON_LEFT);
             context.waitTicks(20);
             picture("03-konto-abgemeldet");
             yes(name().equals(FakeLauncher.ONE), "still the first: " + name());
-            click(width() / 2.0, height() / 2.0 - 110 + 30 + 27 + 12, InputConstants.MOUSE_BUTTON_LEFT);
+            view(320, 180 - 110 + 30 + 27 + 12, InputConstants.MOUSE_BUTTON_LEFT);
             context.waitFor(mc -> mc.getUser().getName().equals(FakeLauncher.TWO), 400);
             context.waitTicks(10);
             picture("04-konto-gewechselt");
@@ -185,6 +202,23 @@ public final class MenuTest implements FabricClientGameTest {
             world = null;
         }
         context.waitForScreen(TitleScreen.class);
+        step("connection lost", () -> {
+            game.runOnClient(mc -> {
+                Features.RECONNECT.set(true);
+                Features.RECONNECT.seconds.set(3.0);
+                // Nobody listens there: it must fail, and then count again.
+                Connection.to(new ServerData("Probe", "127.0.0.1:1", ServerData.Type.OTHER));
+            });
+            game.setScreen(() -> new DisconnectedScreen(new TitleScreen(), Component.literal("Probe"), Component.translatable("disconnect.timeout")));
+            game.waitTicks(10);
+            picture("90-getrennt");
+            Screen first = game.computeOnClient(mc -> mc.gui.screen());
+            game.waitFor(mc -> mc.gui.screen() != first, 200);
+            game.waitFor(mc -> mc.gui.screen() instanceof DisconnectedScreen, 600);
+            game.waitTicks(10);
+            picture("91-wieder-getrennt");
+        });
+        game.setScreen(TitleScreen::new);
         step("the end", () -> yes(context.computeOnClient(mc -> Hooks.active()), "something of ours went wrong, see the log"));
         if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " steps failed:\n" + String.join("\n", wrong));
         LOG.info("== everything passed");
@@ -196,6 +230,7 @@ public final class MenuTest implements FabricClientGameTest {
 
     private void inWorld() {
         step("name in the world", () -> yes(game.computeOnClient(mc -> mc.player.getGameProfile().name()).equals(FakeLauncher.TWO), "plays as " + name()));
+        game.runOnClient(mc -> Features.NO_POPUPS.set(true));
         // A stage in front of the player, who looks along +z.
         command(
             "gamemode survival @a", "effect give @a minecraft:resistance infinite 4 true", "effect give @a minecraft:saturation infinite 1 true",
@@ -206,6 +241,12 @@ public final class MenuTest implements FabricClientGameTest {
             "item replace entity @a armor.legs with minecraft:golden_leggings[damage=90]", "item replace entity @a armor.feet with minecraft:diamond_boots",
             "item replace entity @a weapon.offhand with minecraft:shield");
         game.waitTicks(20);
+        step("notes in the corner", () -> {
+            game.runOnClient(mc -> Features.NO_POPUPS.set(false));
+            command("recipe take @a *", "recipe give @a minecraft:stick");
+            game.waitTicks(20);
+            picture("09-hinweis");
+        });
         step("standard displays", () -> picture("10-standard"));
         step("all displays", () -> {
             game.runOnClient(mc -> {
@@ -241,9 +282,15 @@ public final class MenuTest implements FabricClientGameTest {
             game.runOnClient(mc -> Core.game().show(new Menu()));
             picture("13-menue");
             // Its field for searching takes letters.
-            click(width() / 2.0 + 40, height() / 2.0 - Math.min(height() - 12, 290) / 2.0 + 37, InputConstants.MOUSE_BUTTON_LEFT);
+            view(360, 180 - 145 + 37, InputConstants.MOUSE_BUTTON_LEFT);
             input.typeChars("zoom");
+            // The key of the friends list of the game is a letter like any other here.
+            input.pressKey(InputConstants.KEY_O);
+            yes(screen(s -> s != null && s.isInputCaptured()), "the field has the keys");
             picture("14-menue-suche");
+            boolean before = game.computeOnClient(mc -> Features.ZOOM.chosen());
+            view(200, 100, InputConstants.MOUSE_BUTTON_LEFT);
+            yes(game.computeOnClient(mc -> Features.ZOOM.chosen()) != before, "the only card is the zoom");
             for (Menu.Tab tab : Menu.Tab.values()) {
                 if (tab == Menu.Tab.MODS) continue;
                 game.runOnClient(mc -> {
@@ -337,7 +384,6 @@ public final class MenuTest implements FabricClientGameTest {
             input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
             game.waitTicks(2);
             game.takeScreenshot("32-treffer-normal");
-            command("kill @e[type=minecraft:cow]", "kill @e[type=minecraft:item]");
         });
         step("things on the ground", () -> {
             command(
@@ -349,7 +395,6 @@ public final class MenuTest implements FabricClientGameTest {
             picture("33-schwebend");
             on(Features.ITEM_PHYSICS);
             picture("34-liegend");
-            command("kill @e[type=minecraft:item]");
         });
         step("glint and hand", () -> {
             picture("35-glanz-normal");
@@ -381,21 +426,46 @@ public final class MenuTest implements FabricClientGameTest {
             });
             picture("41-ohne-ruestung-mit-namen");
         });
+        step("own cape", () -> {
+            game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
+            look(0, 15);
+            picture("44-ohne-cape");
+            game.runOnClient(mc -> Core.game().show(new Menu(Menu.Tab.CAPES)));
+            game.waitTicks(10);
+            picture("45-cape-menue");
+            // The first card takes it off, then „Streifen“, then „Karo“.
+            cape(1);
+            picture("46-cape-menue-gewaehlt");
+            yes(game.computeOnClient(mc -> Core.launcher().cape() != null && Core.launcher().cape().id().equals("streifen")), "the first own cape");
+            game.setScreen(() -> null);
+            picture("47-cape-streifen");
+            command("item replace entity @a armor.chest with minecraft:elytra");
+            picture("48-fluegel-aus-dem-cape");
+            game.runOnClient(mc -> Core.launcher().wear("karo"));
+            game.waitTicks(10);
+            picture("49-fluegel-wie-im-spiel");
+            command("item replace entity @a armor.chest with minecraft:iron_chestplate");
+            picture("49b-cape-karo");
+            game.runOnClient(mc -> Core.game().show(new Menu(Menu.Tab.CAPES)));
+            game.waitTicks(10);
+            cape(0);
+            yes(game.computeOnClient(mc -> Core.launcher().cape() == null), "taken off");
+        });
         step("arrow trail", () -> {
             on(Features.ARROW_TRAIL);
             command("item replace entity @a weapon.mainhand with minecraft:bow", "give @a minecraft:arrow 5");
+            game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
             look(20, -15);
             input.holdMouseFor(InputConstants.MOUSE_BUTTON_RIGHT, 25);
             game.waitTicks(4);
             game.takeScreenshot("42-pfeilspur");
             game.waitTicks(40);
-            command("kill @e[type=minecraft:arrow]", "item replace entity @a weapon.mainhand with minecraft:iron_sword[enchantments={\"minecraft:sharpness\":3}]");
+            command("item replace entity @a weapon.mainhand with minecraft:iron_sword[enchantments={\"minecraft:sharpness\":3}]");
         });
         step("tnt", () -> {
             on(Features.TNT_TIME, Features.PARTICLES);
             command("summon minecraft:tnt ~x.5 ~y " + (z + 5) + ".5 {fuse:400}");
             picture("43-tnt");
-            command("kill @e[type=minecraft:tnt]");
         });
         parts();
         windows();
@@ -495,7 +565,7 @@ public final class MenuTest implements FabricClientGameTest {
             on(Features.SHINY_POTIONS);
             game.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
             game.waitTicks(3);
-            double[] at = slot(3);
+            double[] at = hotbar(3);
             point(at[0], at[1]);
             picture("62-shulker");
         });
@@ -503,7 +573,7 @@ public final class MenuTest implements FabricClientGameTest {
             on(Features.SLOT_LOCK);
             game.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
             game.waitTicks(3);
-            double[] at = slot(1);
+            double[] at = hotbar(1);
             point(at[0], at[1]);
             input.pressKey(InputConstants.KEY_L);
             game.waitTicks(3);
@@ -534,16 +604,16 @@ public final class MenuTest implements FabricClientGameTest {
         });
     }
 
-    /** The middle of a place of the own inventory in the open window. */
-    private double[] slot(int number) {
-        return game.computeOnClient(mc -> {
-            for (GuiEventListener one : mc.gui.screen().children()) {
-                if (one instanceof net.minecraft.client.gui.components.inventory.SlotWidget s && s.slot().container instanceof Inventory && s.slot().getContainerSlot() == number) {
-                    return new double[] {s.getX() + 9, s.getY() + 9};
-                }
-            }
-            throw new AssertionError("no place " + number);
-        });
+    /** A card on the page with the capes. */
+    private void cape(int number) {
+        // The menu is 520 × 290 of our units in the middle of 640 × 360.
+        view((640 - 520) / 2 + 8 + 31 + 67 * number, (360 - 290) / 2 + 60 + 40, InputConstants.MOUSE_BUTTON_LEFT);
+        game.waitTicks(10);
+    }
+
+    /** The middle of a place of the hotbar in the open inventory: a window of 176 × 166 in the middle. */
+    private double[] hotbar(int number) {
+        return game.computeOnClient(mc -> new double[] {(mc.gui.screen().width - 176) / 2 + 16 + 18 * number, (mc.gui.screen().height - 166) / 2 + 150});
     }
 
     private int count(int slot) {
@@ -561,7 +631,6 @@ public final class MenuTest implements FabricClientGameTest {
             input.pressKey(InputConstants.KEY_Q);
             game.waitTicks(5);
             yes(count(1) == 0, "the whole stack: " + count(1));
-            command("kill @e[type=minecraft:item]");
             game.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
         });
         step("sprint", () -> {
@@ -571,7 +640,16 @@ public final class MenuTest implements FabricClientGameTest {
             boolean sprints = game.computeOnClient(mc -> mc.player.isSprinting());
             input.releaseKey(InputConstants.KEY_W);
             yes(sprints, "walks instead of running");
-            command("tp @a ~x.5 ~y ~z.5 0 10");
+        });
+        step("text on a key", () -> {
+            on(Features.AUTO_TEXT);
+            game.runOnClient(mc -> {
+                Features.AUTO_TEXT.texts.get(0).set("Guten Tag");
+                Features.AUTO_TEXT.keys.get(0).set((int) 'J');
+            });
+            input.pressKey(InputConstants.KEY_J);
+            game.waitTicks(10);
+            picture("67-autotext");
         });
         step("waypoint with a key", () -> {
             int before = game.computeOnClient(mc -> Core.waypoints().ofWorld(Core.game()).size());

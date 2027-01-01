@@ -21,7 +21,7 @@ public final class Compass extends HudElement {
     private List<Waypoints.Point> points = List.of();
 
     Compass() {
-        super("compass", false, 0.5f, 0.01f);
+        super("compass", false, Places.Spot.at(0.5f, 0, 0, 2, 0.5f, 0));
     }
 
     /** Degrees from the north, clockwise. In Minecraft 0 is the south. */

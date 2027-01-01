@@ -13,22 +13,22 @@ public final class Features {
 
     // ---- what Minecraft shows itself
 
-    public static final Part BOSS_BAR = new Part("bossbar", (w, h) -> new Box(w / 2f - 91, 3, 182, 14));
+    public static final Part BOSS_BAR = new Part("bossbar", 0.5f, 0, (w, h) -> new Box(w / 2f - 91, 3, 182, 14));
 
     public static final class Scoreboard extends Part {
         public final Setting.Toggle numbers = toggle("numbers", true);
 
         Scoreboard() {
-            super("scoreboard", (w, h) -> new Box(w - 100, h / 2f - 50, 99, 90));
+            super("scoreboard", 1, 0.5f, (w, h) -> new Box(w - 100, h / 2f - 50, 99, 90));
         }
     }
 
     public static final Scoreboard SCOREBOARD = new Scoreboard();
-    public static final Part TITLE = new Part("title", (w, h) -> new Box(w / 2f - 100, h / 2f - 45, 200, 65));
-    public static final Part ACTION_BAR = new Part("actionbar", (w, h) -> new Box(w / 2f - 80, h - 74, 160, 13));
-    public static final Part TAB_LIST = new Part("tablist", (w, h) -> new Box(w / 2f - 110, 9, 220, 80));
-    public static final Part HOTBAR = new Part("hotbar", (w, h) -> new Box(w / 2f - 91, h - 49, 182, 49));
-    public static final Part EFFECT_ICONS = new Part("effecticons", (w, h) -> new Box(w - 76, 1, 75, 50));
+    public static final Part TITLE = new Part("title", 0.5f, 0.5f, (w, h) -> new Box(w / 2f - 100, h / 2f - 45, 200, 65));
+    public static final Part ACTION_BAR = new Part("actionbar", 0.5f, 1, (w, h) -> new Box(w / 2f - 80, h - 74, 160, 13));
+    public static final Part TAB_LIST = new Part("tablist", 0.5f, 0, (w, h) -> new Box(w / 2f - 110, 9, 220, 80));
+    public static final Part HOTBAR = new Part("hotbar", 0.5f, 1, (w, h) -> new Box(w / 2f - 91, h - 49, 182, 49));
+    public static final Part EFFECT_ICONS = new Part("effecticons", 1, 0, (w, h) -> new Box(w - 76, 1, 75, 50));
 
     public static final class Chat extends Part {
         public final Setting.Toggle clear = toggle("clear", false);
@@ -36,7 +36,7 @@ public final class Features {
         public final Setting.Number history = number("history", 100, 100, 2000, 100, "");
 
         Chat() {
-            super("chat", (w, h) -> new Box(0, h - 130, Math.min(w, 330), 90));
+            super("chat", 0, 1, (w, h) -> new Box(0, h - 130, Math.min(w, 330), 90));
         }
     }
 

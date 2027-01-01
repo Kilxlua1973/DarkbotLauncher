@@ -17,6 +17,10 @@ public final class Names {
 
     public static Component clean(Component text) {
         if (text == null || !Hooks.active() || !Features.STREAMER.on()) return text;
+        return Core.guard(Features.STREAMER, () -> replaced(text), text);
+    }
+
+    private static Component replaced(Component text) {
         long now = System.currentTimeMillis();
         if (now - asked > 500) {
             asked = now;

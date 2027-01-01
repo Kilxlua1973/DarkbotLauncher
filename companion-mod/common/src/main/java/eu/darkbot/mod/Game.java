@@ -142,6 +142,9 @@ public interface Game {
     /** The names of everybody who is on this server, without one's own. */
     List<String> players();
 
+    /** A picture from the disk, null if it is none. */
+    eu.darkbot.mod.ui.Picture read(String file);
+
     /** Opens the chat with this already written. */
     void write(String text);
 

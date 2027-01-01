@@ -18,6 +18,7 @@ public final class ViewScreen extends Screen {
     private final Screen before;
     private final Ui ui;
     private boolean writing;
+    private boolean broken;
 
     ViewScreen(View view, Screen before) {
         super(Component.literal("DarkBot"));
@@ -38,19 +39,37 @@ public final class ViewScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
+        if (broken) return;
         McCanvas c = new McCanvas(g);
-        view.behind(c);
-        double x = minecraft.mouseHandler.getScaledXPos(minecraft.getWindow());
-        double y = minecraft.mouseHandler.getScaledYPos(minecraft.getWindow());
-        ui.begin(c, Core.theme(), x, y);
-        view.draw(ui);
-        ui.end();
+        try {
+            view.behind(c);
+            ui.begin(c, Core.theme(), minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()), minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
+            view.draw(ui);
+            ui.end();
+        } catch (RuntimeException e) {
+            // The window closes in the next tick, the game goes on.
+            broken = true;
+            c.back(0);
+            Hooks.LOG.error("[DarkBot] {}", view.getClass().getSimpleName(), e);
+            return;
+        }
         // The game only sends letters to those who asked for them.
         if (writing != ui.writing()) {
             writing = !writing;
             if (writing) minecraft.textInputManager().startTextInput(this);
             else minecraft.textInputManager().stopTextInput(this);
         }
+    }
+
+    @Override
+    public void tick() {
+        if (broken) onClose();
+    }
+
+    /** Whoever writes in a field does not want the keys of the game (friends, full screen). */
+    @Override
+    public boolean isInputCaptured() {
+        return ui.writing();
     }
 
     @Override

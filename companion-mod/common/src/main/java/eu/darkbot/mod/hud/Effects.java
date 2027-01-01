@@ -13,7 +13,7 @@ public final class Effects extends HudElement {
     private List<Game.Effect> effects = List.of();
 
     Effects() {
-        super("effects", false, 1, 0.3f);
+        super("effects", false, Places.Spot.RIGHT);
     }
 
     static String name(Game.Effect e) {

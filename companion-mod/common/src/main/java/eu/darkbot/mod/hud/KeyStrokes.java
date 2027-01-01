@@ -18,7 +18,7 @@ public final class KeyStrokes extends HudElement {
 
     KeyStrokes() {
         // Every key has its own ground.
-        super("keys", false, 1, 1, false);
+        super("keys", false, Places.Spot.CORNER, false);
     }
 
     @Override

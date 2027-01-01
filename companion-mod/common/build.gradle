@@ -25,6 +25,11 @@ def allTests = tasks.register('allTests', JavaExec) {
     systemProperty 'java.awt.headless', 'true'
 }
 
+tasks.named('test') {
+    // Gradle would look for a test library here.
+    enabled = false
+}
+
 tasks.named('check') {
     dependsOn allTests
 }

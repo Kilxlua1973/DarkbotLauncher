@@ -3,16 +3,19 @@ package eu.darkbot.mod.test;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import eu.darkbot.mod.link.Launcher;
+import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import javax.imageio.ImageIO;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 
-/** Plays the launcher at the other end of the line: two accounts, nothing of them is real. */
+/** Plays the launcher at the other end of the line: two accounts, nothing of them is real, and two capes. */
 public final class FakeLauncher implements PreLaunchEntrypoint {
     static final String ONE = "DB_Tester";
     static final String TWO = "DB_Zweiter";
@@ -42,6 +45,13 @@ public final class FakeLauncher implements PreLaunchEntrypoint {
                 String answer = switch (o.get("ask").getAsString()) {
                     case "hello" -> key.equals(o.get("key").getAsString()) ? list() : null;
                     case "accounts" -> list();
+                    case "capes" -> "\"ok\":{\"capes\":[" + cape("streifen") + "," + cape("karo") + "]}";
+                    case "cape" -> {
+                        String wanted = o.get("cape").getAsString();
+                        String told = "{\"tell\":\"cape\",\"cape\":" + (wanted.isEmpty() ? "null" : cape(wanted)) + "}\n";
+                        game.getOutputStream().write(told.getBytes(StandardCharsets.UTF_8));
+                        yield "\"ok\":{}";
+                    }
                     case "session" -> session(o.get("account").getAsString());
                     default -> "\"ok\":{}";
                 };
@@ -51,6 +61,25 @@ public final class FakeLauncher implements PreLaunchEntrypoint {
         } catch (IOException e) {
             System.out.println("fake launcher: " + e);
         }
+    }
+
+    /** „streifen“: 64 × 32 with wings; „karo“: 256 × 128, with nothing where the wings are. */
+    private static String cape(String id) throws IOException {
+        File file = new File("fake-" + id + ".png").getAbsoluteFile();
+        if (!file.exists()) {
+            boolean small = id.equals("streifen");
+            int s = small ? 1 : 4;
+            BufferedImage image = new BufferedImage(64 * s, 32 * s, BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < (small ? 22 : 17) * s; y++) {
+                for (int x = 0; x < (small ? 46 : 22) * s; x++) {
+                    boolean red = small ? y / 2 % 2 == 0 : (x / 6 + y / 6) % 2 == 0;
+                    image.setRGB(x, y, red ? 0xFFFF2D46 : 0xFF140A0E);
+                }
+            }
+            ImageIO.write(image, "png", file);
+        }
+        String path = file.getPath().replace("\\", "\\\\");
+        return "{\"id\":\"" + id + "\",\"name\":\"" + (id.equals("karo") ? "Karo" : "Streifen") + "\",\"file\":\"" + path + "\"}";
     }
 
     private static String list() {

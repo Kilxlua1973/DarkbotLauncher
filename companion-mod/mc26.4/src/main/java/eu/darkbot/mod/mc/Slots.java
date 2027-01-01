@@ -5,6 +5,7 @@ import eu.darkbot.mod.Features;
 import eu.darkbot.mod.Texts;
 import eu.darkbot.mod.ui.Icons;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -47,13 +48,16 @@ public final class Slots {
         if (!Hooks.active() || !slot.isActive()) return;
         McCanvas c = new McCanvas(g);
         if (!wanted.isEmpty() && slot.hasItem()) {
-            if (fits(slot.getItem())) c.frame(x + 1, y + 1, 16, 16, Core.theme().accent());
-            else c.fill(x + 1, y + 1, 16, 16, 0xC0000000);
+            Core.draws(c, Features.INVENTORY_SEARCH, () -> {
+                if (fits(slot.getItem())) c.frame(x + 1, y + 1, 16, 16, Core.theme().accent());
+                else c.fill(x + 1, y + 1, 16, 16, 0xC0000000);
+            });
         }
-        if (locked(slot)) {
+        if (!locked(slot) || everything()) return;
+        Core.draws(c, Features.SLOT_LOCK, () -> {
             c.frame(x, y, 18, 18, Core.theme().accent());
             c.picture(Icons.of("lock"), x + 1, y + 1, 6, 6, Core.theme().accent());
-        }
+        });
     }
 
     /** The number in the own inventory, -1 for a place in a chest. */
@@ -65,8 +69,13 @@ public final class Slots {
         return Features.SLOT_LOCK.holds(own(slot));
     }
 
+    /** The creative inventory: whatever goes there comes back with a click, so nothing in it is locked. */
+    private static boolean everything() {
+        return Minecraft.getInstance().gui.screen() instanceof CreativeModeInventoryScreen;
+    }
+
     public static boolean toggle(Slot slot) {
-        if (own(slot) < 0) return false;
+        if (own(slot) < 0 || everything()) return false;
         Features.SLOT_LOCK.toggle(own(slot));
         Core.game().clickSound();
         return true;
@@ -74,7 +83,7 @@ public final class Slots {
 
     /** Whether this click would take something away from a locked place. */
     public static boolean stops(SlotWidget widget, int button, ContainerInput how, AbstractContainerMenu menu) {
-        if (!Hooks.active() || !Features.SLOT_LOCK.on()) return false;
+        if (!Hooks.active() || !Features.SLOT_LOCK.on() || everything()) return false;
         boolean takes = how == ContainerInput.PICKUP || how == ContainerInput.QUICK_MOVE || how == ContainerInput.SWAP || how == ContainerInput.THROW;
         if (takes && widget != null && widget.slot().hasItem() && locked(widget.slot())) return true;
         // With a number key: `button` is the place in the hotbar, 40 the other hand.

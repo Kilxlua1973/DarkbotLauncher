@@ -6,6 +6,7 @@ import com.mojang.authlib.services.MinecraftServicesDiscoveryService;
 import com.mojang.authlib.services.signaling.MinecraftServicesSignalingService;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.realmsclient.client.RealmsClient;
 import com.mojang.realmsclient.gui.RealmsDataFetcher;
 import eu.darkbot.mod.Core;
@@ -15,7 +16,10 @@ import eu.darkbot.mod.Keys;
 import eu.darkbot.mod.link.Launcher;
 import eu.darkbot.mod.mixin.MinecraftAccess;
 import eu.darkbot.mod.mixin.RealmsClientAccess;
+import eu.darkbot.mod.ui.Picture;
 import eu.darkbot.mod.ui.View;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -373,6 +377,24 @@ public final class McGame implements Game {
     public List<String> players() {
         if (mc.getConnection() == null) return List.of();
         return mc.getConnection().getOnlinePlayers().stream().map(p -> p.getProfile().name()).filter(n -> !n.equals(accountName())).toList();
+    }
+
+    @Override
+    public Picture read(String file) {
+        return picture("file/" + file, file);
+    }
+
+    static Picture picture(String id, String file) {
+        try (InputStream in = Files.newInputStream(Path.of(file)); NativeImage image = NativeImage.read(in)) {
+            int[] argb = new int[image.getWidth() * image.getHeight()];
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) argb[y * image.getWidth() + x] = image.getPixel(x, y);
+            }
+            return new Picture(id, image.getWidth(), image.getHeight(), argb);
+        } catch (IOException | RuntimeException e) {
+            Hooks.LOG.warn("[DarkBot] This picture cannot be read: {}", e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     @Override

@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import eu.darkbot.mod.ui.Canvas;
+import eu.darkbot.mod.ui.OpenCanvas;
 import eu.darkbot.mod.ui.Picture;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -22,7 +22,7 @@ import javax.imageio.ImageIO;
  * Draws into a picture, so our windows can be looked at without the game. The letters come from a Minecraft that lies on this
  * computer (system property „minecraft“); without one every letter is a block of six pixels.
  */
-final class PaintCanvas implements Canvas {
+final class PaintCanvas extends OpenCanvas {
     private record Glyph(BufferedImage from, int x, int y, int w, int h, float scale, int ascent, int advance) {}
 
     private record State(float x, float y, float scale) {}
@@ -177,8 +177,8 @@ final class PaintCanvas implements Canvas {
         return w;
     }
 
-    @Override public void push() { states.addLast(now); }
-    @Override public void pop() { now = states.removeLast(); }
+    @Override protected void opened() { states.addLast(now); }
+    @Override protected void closed() { now = states.removeLast(); }
     @Override public void move(float x, float y) { now = new State(now.x + x * now.scale, now.y + y * now.scale, now.scale); }
     @Override public void scale(float factor) { now = new State(now.x, now.y, now.scale * factor); }
 
@@ -187,11 +187,11 @@ final class PaintCanvas implements Canvas {
     }
 
     @Override
-    public void clip(float x, float y, float w, float h) {
+    protected void clipped(float x, float y, float w, float h) {
         clips.addLast(new int[] {(int) Math.floor(sx(x)), (int) Math.floor(sy(y)), (int) Math.ceil(sx(x + w)), (int) Math.ceil(sy(y + h))});
     }
 
-    @Override public void unclip() { clips.removeLast(); }
+    @Override protected void unclipped() { clips.removeLast(); }
 
     @Override
     public void item(Object stack, float x, float y) {

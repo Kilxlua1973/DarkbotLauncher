@@ -8,8 +8,8 @@ import eu.darkbot.mod.ui.Canvas;
 import com.google.gson.JsonObject;
 
 /**
- * A display on the screen that can be moved. Its place is a share of the free room: 0 is at the left edge, 1 at the right one,
- * whatever the size of the window and of the display.
+ * A display on the screen that can be moved. Until then {@link Places} finds a place for it. After that its place is a share of
+ * the free room: 0 is at the left edge, 1 at the right one, whatever the size of the window and of the display.
  */
 public abstract class HudElement extends Feature implements Movable {
     protected static final int PAD = 3;
@@ -22,8 +22,8 @@ public abstract class HudElement extends Feature implements Movable {
     public final Setting.Colour accent;
     public final Setting.Toggle shadow;
 
-    private final float standardX;
-    private final float standardY;
+    private final Places.Spot standard;
+    private boolean moved;
     private float shareX;
     private float shareY;
     private Box box;
@@ -31,14 +31,13 @@ public abstract class HudElement extends Feature implements Movable {
     protected float w;
     protected float h;
 
-    protected HudElement(String id, boolean standard, float x, float y) {
-        this(id, standard, x, y, true);
+    protected HudElement(String id, boolean on, Places.Spot standard) {
+        this(id, on, standard, true);
     }
 
-    protected HudElement(String id, boolean standard, float x, float y, boolean ground) {
-        super(Group.HUD, id, standard);
-        standardX = shareX = x;
-        standardY = shareY = y;
+    protected HudElement(String id, boolean on, Places.Spot standard, boolean ground) {
+        super(Group.HUD, id, on);
+        this.standard = standard;
         size = number("size", 100, 50, 300, 10, " %");
         colour = colour("colour", 0xFFF5F1F2);
         accent = colour("accent", 0xFFFF2D46);
@@ -53,19 +52,30 @@ public abstract class HudElement extends Feature implements Movable {
     /** Draws it with its corner at 0, 0. */
     protected abstract void paint(Canvas c);
 
-    public final void render(Canvas c, Game g, boolean example) {
+    /** Somebody has put it somewhere. */
+    public final boolean moved() {
+        return moved;
+    }
+
+    /** Those with a fixed place come first in {@link Places}, the others give way. */
+    final int turn() {
+        return moved ? 0 : standard.side() == Places.Side.OWN ? 1 : 2;
+    }
+
+    public final void render(Canvas c, Game g, Places places, boolean example) {
         w = h = 0;
+        box = null;
         prepare(c, g, example);
-        if (w <= 0 || h <= 0) {
-            box = null;
-            return;
-        }
+        if (w <= 0 || h <= 0) return;
         float s = (float) (size.get() / 100);
-        float x = place(shareX, c.width() - w * s);
-        float y = place(shareY, c.height() - h * s);
-        box = new Box(x, y, w * s, h * s);
+        if (moved) {
+            box = new Box(place(shareX, c.width() - w * s), place(shareY, c.height() - h * s), w * s, h * s);
+            places.take(box);
+        } else {
+            box = places.find(standard, w * s, h * s);
+        }
         c.push();
-        c.move(x, y);
+        c.move(box.x(), box.y());
         if (s != 1) c.scale(s);
         if (back.get()) c.fill(0, 0, w, h, backColour.get());
         paint(c);
@@ -87,6 +97,7 @@ public abstract class HudElement extends Feature implements Movable {
     @Override
     public void moveTo(float x, float y, int width, int height) {
         if (box == null) return;
+        moved = true;
         shareX = share(x, width - box.w());
         shareY = share(y, height - box.h());
         box = new Box(place(shareX, width - box.w()), place(shareY, height - box.h()), box.w(), box.h());
@@ -112,14 +123,14 @@ public abstract class HudElement extends Feature implements Movable {
 
     @Override
     public void reset() {
-        shareX = standardX;
-        shareY = standardY;
+        moved = false;
         super.reset();
     }
 
     @Override
     protected JsonObject save() {
         JsonObject o = super.save();
+        if (!moved) return o;
         o.addProperty("x", Math.round(shareX * 10_000) / 10_000.0);
         o.addProperty("y", Math.round(shareY * 10_000) / 10_000.0);
         return o;
@@ -128,13 +139,18 @@ public abstract class HudElement extends Feature implements Movable {
     @Override
     protected void load(JsonObject o) {
         super.load(o);
-        shareX = read(o, "x", standardX);
-        shareY = read(o, "y", standardY);
+        float x = read(o, "x");
+        float y = read(o, "y");
+        moved = x >= 0 && y >= 0;
+        if (!moved) return;
+        shareX = x;
+        shareY = y;
     }
 
-    private static float read(JsonObject o, String key, float standard) {
-        if (o == null || !o.has(key) || !o.get(key).isJsonPrimitive() || !o.getAsJsonPrimitive(key).isNumber()) return standard;
+    /** -1 if there is nothing useful. */
+    private static float read(JsonObject o, String key) {
+        if (o == null || !o.has(key) || !o.get(key).isJsonPrimitive() || !o.getAsJsonPrimitive(key).isNumber()) return -1;
         float v = o.get(key).getAsFloat();
-        return v >= 0 && v <= 1 ? v : standard;
+        return v >= 0 && v <= 1 ? v : -1;
     }
 }

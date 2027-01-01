@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 /**
  * The line to the launcher that started the game. It only exists on this computer, and only for this one start: the launcher
  * gives the game a port and a key that works once. Over it come the accounts, never a password; nothing of it is written down.
+ * And the player's own capes, which only they see.
  */
 public final class Launcher {
     /** „<port>:<key>“ */
@@ -45,6 +46,9 @@ public final class Launcher {
         }
     }
 
+    /** One of the player's own capes; `file` is a picture on this computer. */
+    public record Cape(String id, String name, String file) {}
+
     /** What the launcher answered instead: a code for {@link eu.darkbot.mod.Texts} and its own words. */
     public static final class Refused extends RuntimeException {
         public final String code;
@@ -60,6 +64,7 @@ public final class Launcher {
     private final AtomicInteger next = new AtomicInteger(1);
     private volatile OutputStream out;
     private volatile List<Account> accounts = List.of();
+    private volatile Cape cape;
 
     private Launcher(Consumer<String> log) {
         this.log = log;
@@ -92,6 +97,7 @@ public final class Launcher {
         } catch (IOException e) {
             log.accept("[DarkBot] No line to the launcher: " + e.getClass().getSimpleName());
         } finally {
+            // The cape stays on: the game goes on without the launcher.
             out = null;
             accounts = List.of();
             open.values().forEach(f -> f.completeExceptionally(new Refused("GONE", "")));
@@ -102,6 +108,11 @@ public final class Launcher {
     private void read(String line) {
         try {
             JsonObject o = JsonParser.parseString(line).getAsJsonObject();
+            if (o.has("tell")) {
+                // Not asked for: somebody changed it in the launcher.
+                if (o.get("tell").getAsString().equals("cape")) cape = cape(o.get("cape"));
+                return;
+            }
             CompletableFuture<JsonObject> f = open.remove(o.get("id").getAsInt());
             if (f == null) return;
             if (o.get("ok") instanceof JsonObject ok) {
@@ -147,7 +158,13 @@ public final class Launcher {
             }
         }
         accounts = List.copyOf(found);
+        if (answer.has("cape")) cape = cape(answer.get("cape"));
         return accounts;
+    }
+
+    private static Cape cape(JsonElement e) {
+        if (!(e instanceof JsonObject o)) return null;
+        return new Cape(o.get("id").getAsString(), o.get("name").getAsString(), o.get("file").getAsString());
     }
 
     /** The launcher is on the other end. */
@@ -179,5 +196,33 @@ public final class Launcher {
     /** Brings the launcher to the front, where another account can be added. */
     public CompletableFuture<Void> showLogin() {
         return ask("login", new JsonObject()).thenAccept(o -> {});
+    }
+
+    /** The own cape that is on; null: none. */
+    public Cape cape() {
+        return cape;
+    }
+
+    /** All own capes, as they are in the launcher right now. */
+    public CompletableFuture<List<Cape>> capes() {
+        return ask("capes", new JsonObject()).thenApply(o -> {
+            List<Cape> found = new ArrayList<>();
+            if (o.get("capes") instanceof JsonArray list) {
+                for (JsonElement e : list) found.add(cape(e));
+            }
+            return List.copyOf(found);
+        });
+    }
+
+    /** Puts an own cape on; null: takes it off. The launcher tells it to every game that is running. */
+    public CompletableFuture<Void> wear(String id) {
+        JsonObject more = new JsonObject();
+        more.addProperty("cape", id == null ? "" : id);
+        return ask("cape", more).thenAccept(o -> {});
+    }
+
+    /** Brings the launcher to the front, where capes are made. */
+    public CompletableFuture<Void> showCapes() {
+        return ask("capepage", new JsonObject()).thenAccept(o -> {});
     }
 }

@@ -1,6 +1,6 @@
 package eu.darkbot.mod.mc;
 
-import eu.darkbot.mod.ui.Canvas;
+import eu.darkbot.mod.ui.OpenCanvas;
 import eu.darkbot.mod.ui.Picture;
 import java.util.HashMap;
 import java.util.Map;
@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
 
 /** Draws with the means of the game. Made anew for every frame. */
-public final class McCanvas implements Canvas {
+public final class McCanvas extends OpenCanvas {
     private static final Map<String, ResolvableProfile> FACES = new HashMap<>();
     private final GuiGraphicsExtractor g;
     private final Font font = Minecraft.getInstance().font;
@@ -76,12 +76,12 @@ public final class McCanvas implements Canvas {
     }
 
     @Override
-    public void push() {
+    protected void opened() {
         g.pose().pushMatrix();
     }
 
     @Override
-    public void pop() {
+    protected void closed() {
         g.pose().popMatrix();
     }
 
@@ -96,12 +96,12 @@ public final class McCanvas implements Canvas {
     }
 
     @Override
-    public void clip(float x, float y, float w, float h) {
+    protected void clipped(float x, float y, float w, float h) {
         g.enableScissor((int) Math.floor(x), (int) Math.floor(y), (int) Math.ceil(x + w), (int) Math.ceil(y + h));
     }
 
     @Override
-    public void unclip() {
+    protected void unclipped() {
         g.disableScissor();
     }
 

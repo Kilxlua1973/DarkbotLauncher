@@ -18,10 +18,15 @@ public class Part extends Feature implements Movable {
     private final Setting.Number right = number("right", 0, -100, 100, 0.1, " %");
     private final Setting.Number down = number("down", 0, -100, 100, 0.1, " %");
     private final Place place;
+    /** The point of the frame that stays where it is when the size changes: 0 left or top, 1 right or bottom. */
+    private final float fixedX;
+    private final float fixedY;
 
-    public Part(String id, Place place) {
+    public Part(String id, float fixedX, float fixedY, Place place) {
         super(Group.PARTS, id, false);
         this.place = place;
+        this.fixedX = fixedX;
+        this.fixedY = fixedY;
     }
 
     /** Before Minecraft draws it. False: it should not draw it, and there is no {@link #end}. */
@@ -31,11 +36,11 @@ public class Part extends Feature implements Movable {
         if (on()) {
             Box b = place.at(c.width(), c.height());
             float s = (float) (size.get() / 100);
-            float middleX = b.x() + b.w() / 2;
-            float middleY = b.y() + b.h() / 2;
-            c.move((float) (right.get() / 100 * c.width()) + middleX, (float) (down.get() / 100 * c.height()) + middleY);
+            float x = b.x() + b.w() * fixedX;
+            float y = b.y() + b.h() * fixedY;
+            c.move((float) (right.get() / 100 * c.width()) + x, (float) (down.get() / 100 * c.height()) + y);
             c.scale(s);
-            c.move(-middleX, -middleY);
+            c.move(-x, -y);
         }
         return true;
     }
@@ -54,8 +59,8 @@ public class Part extends Feature implements Movable {
         Box b = place.at(width, height);
         float s = (float) (size.get() / 100);
         return new Box(
-            (float) (b.x() + b.w() * (1 - s) / 2 + right.get() / 100 * width),
-            (float) (b.y() + b.h() * (1 - s) / 2 + down.get() / 100 * height),
+            (float) (b.x() + b.w() * (1 - s) * fixedX + right.get() / 100 * width),
+            (float) (b.y() + b.h() * (1 - s) * fixedY + down.get() / 100 * height),
             b.w() * s,
             b.h() * s);
     }

@@ -24,7 +24,10 @@ public record BoxTooltip(Inside inside) implements ClientTooltipComponent {
     }
 
     public static Optional<TooltipComponent> of(ItemStack stack) {
-        if (!Hooks.active() || !Features.SHULKER.on()) return Optional.empty();
+        return Hooks.active() && Features.SHULKER.on() ? Core.guard(Features.SHULKER, () -> inside(stack), Optional.empty()) : Optional.empty();
+    }
+
+    private static Optional<TooltipComponent> inside(ItemStack stack) {
         ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
         if (contents == null) return Optional.empty();
         List<ItemStack> items = contents.itemCopies().limit(6 * ROW).toList();

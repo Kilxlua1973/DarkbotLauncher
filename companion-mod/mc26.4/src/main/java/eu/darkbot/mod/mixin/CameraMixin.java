@@ -49,11 +49,12 @@ abstract class CameraMixin {
         throw new AssertionError();
     }
 
-    /** Without the jump when sprinting; dying and water still count. */
+    /** Without the jump when sprinting; dying and water still count, and so does a spyglass. */
     private float own(float fov) {
         double wanted = Features.FOV.degrees.get();
         float set = wanted > 0 ? (float) wanted : minecraft.options.fov().get();
-        if (Features.FOV.still.get()) return modifyFovBasedOnDeathOrFluid(1, set);
+        boolean glass = minecraft.player != null && minecraft.player.isScoping();
+        if (Features.FOV.still.get() && !glass) return modifyFovBasedOnDeathOrFluid(1, set);
         return fov * set / minecraft.options.fov().get();
     }
 }

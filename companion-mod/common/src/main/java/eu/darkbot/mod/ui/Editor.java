@@ -5,6 +5,7 @@ import eu.darkbot.mod.Feature;
 import eu.darkbot.mod.Features;
 import eu.darkbot.mod.Texts;
 import eu.darkbot.mod.hud.Box;
+import eu.darkbot.mod.hud.Elements;
 import eu.darkbot.mod.hud.HudElement;
 import eu.darkbot.mod.hud.Movable;
 import java.util.List;
@@ -38,7 +39,7 @@ public final class Editor implements View {
     public void behind(Canvas c) {
         open = true;
         c.fill(0, 0, c.width(), c.height(), 0x70000000);
-        for (Movable m : Features.movable()) if (m instanceof HudElement e) e.render(c, Core.game(), true);
+        Elements.paint(c, true);
     }
 
     @Override

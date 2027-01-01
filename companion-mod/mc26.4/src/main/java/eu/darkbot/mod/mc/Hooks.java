@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 
 /** Where the mixins lead to: they themselves stay as thin as possible. */
 public final class Hooks {
-    private static final Logger LOG = LoggerFactory.getLogger("DarkBot");
+    static final Logger LOG = LoggerFactory.getLogger("DarkBot");
 
     /** What this version has built, apart from the displays. */
     static final Set<String> BUILT = Set.of(
@@ -31,7 +31,7 @@ public final class Hooks {
 
     private Hooks() {}
 
-    /** Something of ours went wrong: the game goes on without it. */
+    /** Something went wrong that nobody of ours can do without: the game goes on without all of it. */
     private static void broken(String where, Throwable e) {
         if (!failed) LOG.error("[DarkBot] {}", where, e);
         failed = true;
@@ -45,12 +45,14 @@ public final class Hooks {
                 Core.start(new McGame(), BUILT, System.getenv(), LOG::info);
             }
             Core.tick();
-            Tints.tick();
-            Trail.tick();
-            if (Core.game().inWorld()) Connection.playing();
         } catch (RuntimeException e) {
             broken("tick", e);
+            return;
         }
+        Core.guard(Features.HIT_COLOUR, Tints::hit);
+        Core.guard(Features.GLINT, Tints::glint);
+        Core.guard(Features.ARROW_TRAIL, Trail::tick);
+        if (Core.game().inWorld()) Connection.playing();
     }
 
     public static boolean active() {

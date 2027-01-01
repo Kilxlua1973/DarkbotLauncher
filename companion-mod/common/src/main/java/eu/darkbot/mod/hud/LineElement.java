@@ -21,8 +21,8 @@ public class LineElement extends HudElement {
     private List<Line> now = List.of();
 
     /** `lines` gets the game and whether an example is wanted; an empty list shows nothing. */
-    public LineElement(String id, boolean standard, float x, float y, BiFunction<Game, Boolean, List<Line>> lines) {
-        super(id, standard, x, y);
+    LineElement(String id, boolean on, Places.Spot standard, BiFunction<Game, Boolean, List<Line>> lines) {
+        super(id, on, standard);
         this.lines = lines;
         this.label = toggle("label", true);
     }

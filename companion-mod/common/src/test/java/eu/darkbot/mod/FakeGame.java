@@ -14,6 +14,7 @@ public final class FakeGame implements Game {
     final Path folder;
     public boolean german = true;
     public boolean inWorld = true;
+    public boolean broken;
     public boolean windowOpen;
     public View view;
     public String server = "play.example.org";
@@ -43,7 +44,10 @@ public final class FakeGame implements Game {
     @Override public boolean german() { return german; }
     @Override public boolean inWorld() { return inWorld; }
     @Override public boolean windowOpen() { return windowOpen || view != null; }
-    @Override public int fps() { return 144; }
+    @Override public int fps() {
+        if (broken) throw new IllegalStateException("Probe");
+        return 144;
+    }
     @Override public int ping() { return server == null ? -1 : 23; }
     @Override public double x() { return x; }
     @Override public double y() { return y; }
@@ -98,6 +102,19 @@ public final class FakeGame implements Game {
 
     @Override public List<String> players() { return players; }
     @Override public void write(String text) { said.add("… " + text); }
+
+    @Override
+    public eu.darkbot.mod.ui.Picture read(String file) {
+        try {
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(Path.of(file).toFile());
+            if (image == null) return null;
+            int w = image.getWidth();
+            return new eu.darkbot.mod.ui.Picture(file, w, image.getHeight(), image.getRGB(0, 0, w, image.getHeight(), null, 0, w));
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
     @Override public boolean muted(String uuid) { return muted.contains(uuid); }
 
     @Override

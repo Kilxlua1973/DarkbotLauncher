@@ -23,7 +23,7 @@ abstract class LightmapMixin {
 
     private boolean darkbot$was;
 
-    /** Bright everywhere: the light every place has anyway becomes white. */
+    /** Bright everywhere: the light every place has anyway becomes white. What the darkness effect takes away stays away. */
     @Inject(method = "extract", at = @At("HEAD"))
     private void darkbot$again(LightmapRenderState state, float partial, CallbackInfo ci) {
         boolean bright = Hooks.active() && Features.FULLBRIGHT.on();
@@ -35,7 +35,6 @@ abstract class LightmapMixin {
     private void darkbot$bright(LightmapRenderState state, float partial, CallbackInfo ci) {
         if (!darkbot$was) return;
         state.ambientColor = WHITE;
-        state.darknessEffectScale = 0;
         state.bossOverlayWorldDarkening = 0;
     }
 }

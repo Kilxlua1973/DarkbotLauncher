@@ -15,7 +15,7 @@ public final class Armor extends HudElement {
     private float each;
 
     Armor() {
-        super("armor", true, 1, 0.55f);
+        super("armor", true, Places.Spot.CORNER);
     }
 
     @Override

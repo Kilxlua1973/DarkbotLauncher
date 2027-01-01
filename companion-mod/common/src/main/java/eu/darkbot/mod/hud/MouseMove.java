@@ -9,7 +9,7 @@ public final class MouseMove extends HudElement {
     private static final int SIDE = 34;
 
     MouseMove() {
-        super("mousemove", false, 0.86f, 1);
+        super("mousemove", false, Places.Spot.CORNER);
     }
 
     @Override

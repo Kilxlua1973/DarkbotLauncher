@@ -6,6 +6,7 @@ import eu.darkbot.mod.hud.Box;
 import eu.darkbot.mod.hud.Elements;
 import eu.darkbot.mod.hud.HudElement;
 import eu.darkbot.mod.hud.Movable;
+import eu.darkbot.mod.hud.Places;
 import eu.darkbot.mod.link.Launcher;
 import eu.darkbot.mod.ui.Editor;
 import eu.darkbot.mod.ui.Icons;
@@ -331,6 +332,15 @@ public final class AllTests {
         });
     }
 
+    /** The point that must not move: top middle, right middle, bottom left. */
+    private static float[] corner(Box b, int which) {
+        return switch (which) {
+            case 0 -> new float[] {b.x() + b.w() / 2, b.y()};
+            case 1 -> new float[] {b.x() + b.w(), b.y() + b.h() / 2};
+            default -> new float[] {b.x(), b.y() + b.h()};
+        };
+    }
+
     private static void displays() {
         test("Alle Anzeigen zeichnen sich, mit und ohne Beispiele, und hinterlassen nichts", () -> {
             FakeGame g = start();
@@ -338,7 +348,7 @@ public final class AllTests {
                 e.set(true);
                 for (boolean sample : new boolean[] {true, false}) {
                     PaintCanvas c = new PaintCanvas(480, 270, 1);
-                    e.render(c, g, sample);
+                    e.render(c, g, new Places(480, 270), sample);
                     yes(c.clean(), e.id + " lässt etwas offen");
                     if (sample) yes(c.touched[2] > c.touched[0], e.id + " zeigt kein Beispiel");
                     if (c.touched[2] < c.touched[0]) continue;
@@ -350,7 +360,9 @@ public final class AllTests {
             start();
             for (Feature f : Features.all()) f.set(true);
             PaintCanvas c = new PaintCanvas(480, 270, 1);
-            new Editor().behind(c);
+            Editor editor = new Editor();
+            editor.behind(c);
+            editor.closed();
             for (Movable m : Features.movable()) {
                 Box b = m.box(480, 270);
                 if (b == null) continue;
@@ -366,9 +378,90 @@ public final class AllTests {
             }
             for (Feature f : Features.all()) f.reset();
         });
+        test("Größer gestellt bleibt jeder Teil des Spiels an seinem Rand", () -> {
+            start();
+            int w = 480;
+            int h = 270;
+            float[][] fixed = new float[3][];
+            eu.darkbot.mod.hud.Part[] parts = {Features.TAB_LIST, Features.SCOREBOARD, Features.CHAT};
+            for (int i = 0; i < 3; i++) fixed[i] = corner(parts[i].box(w, h), i);
+            for (eu.darkbot.mod.hud.Part p : parts) p.resize(150);
+            for (int i = 0; i < 3; i++) {
+                float[] now = corner(parts[i].box(w, h), i);
+                near(fixed[i][0], now[0], 0.01);
+                near(fixed[i][1], now[1], 0.01);
+            }
+            // What is drawn must be where the frame says: the upper edge of the list, in the middle.
+            Features.TAB_LIST.set(true);
+            PaintCanvas c = new PaintCanvas(w, h, 1);
+            yes(Features.TAB_LIST.begin(c), "wird gezeichnet");
+            c.fill(w / 2f - 110, 9, 220, 80, 0xFFFFFFFF);
+            Features.TAB_LIST.end(c);
+            Box list = Features.TAB_LIST.box(w, h);
+            near(list.x(), c.touched[0], 0.01);
+            near(list.y(), c.touched[1], 0.01);
+            near(list.x() + list.w(), c.touched[2], 0.01);
+            for (Feature f : Features.all()) f.reset();
+        });
+        test("Was niemand verschoben hat, liegt nie übereinander", () -> {
+            FakeGame g = start();
+            g.armor = g.sampleArmor();
+            g.effects = g.sampleEffects();
+            for (HudElement e : Elements.all()) e.set(true);
+            for (int[] s : new int[][] {{640, 360}, {480, 270}, {427, 240}, {960, 540}}) {
+                Elements.paint(new PaintCanvas(s[0], s[1], 1), true);
+                for (HudElement a : Elements.all()) {
+                    for (HudElement b : Elements.all()) {
+                        Box one = a.box(s[0], s[1]);
+                        Box two = b.box(s[0], s[1]);
+                        if (a == b || one == null || two == null) continue;
+                        boolean apart = one.x() + one.w() <= two.x() || two.x() + two.w() <= one.x() || one.y() + one.h() <= two.y() || two.y() + two.h() <= one.y();
+                        yes(apart, a.id + " liegt auf " + b.id + " bei " + s[0] + "x" + s[1] + ": " + one + " " + two);
+                    }
+                }
+            }
+            // Dragged away: the next one moves up, and nobody comes to lie on it.
+            Elements.PING.moveTo(0, 15, 640, 360);
+            Elements.paint(new PaintCanvas(640, 360, 1), true);
+            yes(Elements.PING.moved() && Elements.CPS.box(640, 360).y() >= Elements.PING.box(640, 360).y() + Elements.PING.box(640, 360).h(), "die nächste weicht aus");
+            for (Feature f : Features.all()) f.reset();
+            yes(!Elements.PING.moved(), "wieder an ihrem Platz");
+        });
+        test("Geht eine Funktion schief, ruht nur sie", () -> {
+            FakeGame g = start();
+            Elements.TPS.set(true);
+            g.broken = true;
+            PaintCanvas c = new PaintCanvas(480, 270, 1);
+            Core.frame(c);
+            yes(c.clean(), "nichts bleibt offen");
+            yes(Elements.FPS.faulty() && !Elements.FPS.on() && Elements.FPS.chosen(), "ruht, bleibt aber gewählt");
+            yes(!Elements.TPS.faulty() && c.texts > 0, "der Rest geht weiter");
+            g.broken = false;
+            Core.frame(new PaintCanvas(480, 270, 1));
+            yes(Elements.FPS.faulty(), "sie versucht es nicht von selbst wieder");
+            Elements.FPS.set(true);
+            yes(Elements.FPS.on(), "wieder eingeschaltet geht sie neu");
+            yes(Core.guard(Features.ZOOM, () -> { throw new IllegalStateException("Probe"); }, 7) == 7 && Features.ZOOM.faulty(), "auch bei Fragen");
+            for (Feature f : Features.all()) f.reset();
+            yes(!Features.ZOOM.faulty(), "auf Standard gestellt");
+        });
+        test("Tasten heißen, wie es darauf steht", () -> {
+            start();
+            Texts.german(true);
+            same("Shift rechts", Keys.name(Keys.RIGHT_SHIFT, null));
+            same("Maus 4", Keys.name(Keys.MOUSE + 3, null));
+            Texts.german(false);
+            same("Right Shift", Keys.name(Keys.RIGHT_SHIFT, null));
+            same("Mouse 4", Keys.name(Keys.MOUSE + 3, null));
+            same("Esc", Keys.name(Keys.ESCAPE, null));
+            Texts.german(true);
+        });
         test("Alles aus heißt alles aus", () -> {
             FakeGame g = start();
             for (HudElement e : Elements.all()) e.set(true);
+            PaintCanvas all = new PaintCanvas(480, 270, 1);
+            Core.frame(all);
+            yes(all.texts > 10, "vorher ist viel zu sehen: " + all.texts);
             Core.config().on(false);
             PaintCanvas c = new PaintCanvas(480, 270, 1);
             Core.frame(c);
@@ -520,6 +613,10 @@ public final class AllTests {
         });
     }
 
+    private static String cape(String id) {
+        return "{\"id\":\"" + id + "\",\"name\":\"Cape " + id + "\",\"file\":\"" + id + ".png\"}";
+    }
+
     /** Plays the launcher: answers every line it gets. */
     private static ServerSocket fakeLauncher(String key, List<String> got) throws IOException {
         ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
@@ -534,6 +631,12 @@ public final class AllTests {
                     String answer = switch (o.get("ask").getAsString()) {
                         case "hello" -> o.get("key").getAsString().equals(key) ? "\"ok\":{" + accounts + "}" : "\"error\":{\"code\":\"KEY\",\"text\":\"nein\"}";
                         case "accounts" -> "\"ok\":{" + accounts + "}";
+                        case "capes" -> "\"ok\":{\"capes\":[" + cape("a") + "," + cape("b") + "]}";
+                        case "cape" -> {
+                            String wanted = o.get("cape").getAsString();
+                            s.getOutputStream().write(("{\"tell\":\"cape\",\"cape\":" + (wanted.isEmpty() ? "null" : cape(wanted)) + "}\n").getBytes(StandardCharsets.UTF_8));
+                            yield "\"ok\":{}";
+                        }
                         case "session" -> o.get("account").getAsString().equals("2")
                             ? "\"ok\":{\"name\":\"Zwei\",\"uuid\":\"0b\",\"token\":\"geheim\"}"
                             : "\"error\":{\"code\":\"LOGIN_NEEDED\",\"text\":\"Neu anmelden\"}";
@@ -571,6 +674,20 @@ public final class AllTests {
                     same("LOGIN_NEEDED", ((Launcher.Refused) e.getCause()).code);
                 }
                 yes(log.stream().noneMatch(line -> line.contains("geheim") || line.contains("abcdefghijklmnop1234")), "nichts davon im Protokoll");
+            }
+        });
+        test("Eigene Capes: Liste, anlegen, ablegen; der Launcher sagt Bescheid", () -> {
+            try (ServerSocket server = fakeLauncher("abcdefghijklmnop1234", new ArrayList<>())) {
+                Launcher l = Launcher.connect(Map.of(Launcher.VARIABLE, server.getLocalPort() + ":abcdefghijklmnop1234"), "26.4.1", line -> {});
+                for (int i = 0; i < 200 && l.accounts().isEmpty(); i++) Thread.sleep(10);
+                yes(l.cape() == null, "am Anfang keins");
+                same("Cape b", l.capes().get(5, TimeUnit.SECONDS).get(1).name());
+                l.wear("b").get(5, TimeUnit.SECONDS);
+                same("b.png", l.cape().file());
+                l.refresh().get(5, TimeUnit.SECONDS);
+                same("b", l.cape().id());
+                l.wear(null).get(5, TimeUnit.SECONDS);
+                yes(l.cape() == null, "wieder keins");
             }
         });
         test("Ohne Launcher gibt es keine Konten, und nichts wartet ewig", () -> {
@@ -639,6 +756,24 @@ public final class AllTests {
             float[] at = find(ui, m, g, 640, 360, () -> first.chosen() != before);
             yes(at != null, "keine Karte gefunden");
             first.set(before);
+        });
+        test("Die Suche im Menü findet, was man schreibt", () -> {
+            FakeGame g = start();
+            Menu m = new Menu(Menu.Tab.MODS);
+            Ui ui = new Ui(g);
+            draw(m, ui, 640, 360, 360, 72);
+            ui.moved(360, 72);
+            yes(ui.pressed(0), "in das Feld geklickt");
+            ui.released();
+            draw(m, ui, 640, 360, 360, 72);
+            yes(ui.writing(), "schreibt");
+            for (String letter : "zoom".split("")) ui.typed(letter);
+            draw(m, ui, 640, 360, 360, 72);
+            boolean before = Features.ZOOM.chosen();
+            draw(m, ui, 640, 360, 200, 100);
+            ui.pressed(0);
+            yes(Features.ZOOM.chosen() != before, "die erste Karte ist der Zoom");
+            Features.ZOOM.set(before);
         });
         test("Schreiben, Einfügen, Löschen in einem Feld", () -> {
             FakeGame g = start();

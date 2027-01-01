@@ -28,6 +28,12 @@ public interface Canvas {
 
     void unclip();
 
+    /** How much is open at the moment. */
+    int mark();
+
+    /** Closes everything that was opened since {@link #mark}. */
+    void back(int mark);
+
     /** An item with its bar of wear and its number, 16 × 16. */
     void item(Object stack, float x, float y);
 

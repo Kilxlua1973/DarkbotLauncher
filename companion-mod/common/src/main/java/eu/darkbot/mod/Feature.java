@@ -14,6 +14,7 @@ public class Feature {
     private final List<Setting<?>> settings = new ArrayList<>();
     private boolean on;
     private boolean careful;
+    private boolean faulty;
     private boolean ready = true;
 
     public Feature(Group group, String id, boolean standard) {
@@ -25,7 +26,7 @@ public class Feature {
 
     /** On, and the whole mod is on too. What the game asks. */
     public final boolean on() {
-        return on && ready && Core.on();
+        return on && ready && !faulty && Core.on();
     }
 
     /** What the switch in the menu shows. */
@@ -35,6 +36,7 @@ public class Feature {
 
     public final void set(boolean on) {
         this.on = on;
+        faulty = false;
         Core.changed();
     }
 
@@ -59,6 +61,15 @@ public class Feature {
 
     final void ready(boolean ready) {
         this.ready = ready;
+    }
+
+    /** It went wrong and rests, until it is switched on again or the game starts anew. */
+    public final boolean faulty() {
+        return faulty;
+    }
+
+    final void fault() {
+        faulty = true;
     }
 
     public Feature markCareful() {
@@ -97,6 +108,7 @@ public class Feature {
 
     public void reset() {
         on = standard;
+        faulty = false;
         settings.forEach(Setting::reset);
         Core.changed();
     }

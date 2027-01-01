@@ -21,6 +21,7 @@ public final class Menu implements View {
         MODS,
         SETS,
         POINTS,
+        CAPES,
         GAMES
     }
 
@@ -43,15 +44,28 @@ public final class Menu implements View {
     private float w;
     private float h;
 
-    public Menu() {}
+    public Menu() {
+        go(tab);
+    }
 
     public Menu(Tab at) {
-        tab = at;
+        go(at);
     }
 
     public Menu(Feature feature) {
         tab = Tab.MODS;
         open = feature;
+    }
+
+    private static String name(Tab one) {
+        return Texts.of("tab." + one.name().toLowerCase(Locale.ROOT));
+    }
+
+    private void go(Tab to) {
+        tab = to;
+        open = null;
+        sure = null;
+        if (to == Tab.CAPES) Capes.refresh();
     }
 
     static float logoWidth(Ui ui) {
@@ -81,17 +95,19 @@ public final class Menu implements View {
         ui.fill(x + 1, y + 23, w - 2, 1, t.line());
         logo(ui, x + 8, y + 8);
         float at = x + 8 + logoWidth(ui) + 14;
+        float names = 0;
+        for (Tab one : Tab.values()) names += ui.textWidth(name(one)) + 2;
+        // In a small window they move together.
+        float more = Math.max(2, Math.min(12, (x + w - 58 - at - names) / Tab.values().length));
         for (Tab one : Tab.values()) {
-            String name = Texts.of("tab." + one.name().toLowerCase(Locale.ROOT));
-            float wide = ui.textWidth(name) + 12;
+            String name = name(one);
+            float wide = ui.textWidth(name) + more;
             boolean now = one == tab;
             boolean over = ui.over(at, y + 1, wide, 22);
-            ui.text(name, at + 6, y + 8, now || over ? t.text() : t.soft());
+            ui.text(name, at + more / 2, y + 8, now || over ? t.text() : t.soft());
             if (now) ui.fill(at, y + 22, wide, 2, t.accent());
             ui.area(at, y + 1, wide, 22, b -> {
-                tab = one;
-                open = null;
-                sure = null;
+                go(one);
                 ui.game().clickSound();
             });
             at += wide + 2;
@@ -104,6 +120,7 @@ public final class Menu implements View {
             case MODS -> mods(ui, t);
             case SETS -> sets(ui, t);
             case POINTS -> points(ui, t);
+            case CAPES -> Capes.draw(ui, x + 8, y + 30, w - 16, h - 36);
             case GAMES -> Arcade.draw(ui, x + 8, y + 30, w - 16, h - 36);
         }
     }
@@ -189,7 +206,7 @@ public final class Menu implements View {
         ui.text(ui.fit(Texts.name(f), pw - 48, false), px + 22, py + 8, on ? t.text() : Theme.mix(t.text(), t.soft(), 0.5f));
         List<String> lines = ui.wrap(Texts.about(f), pw - 12, true);
         String first = lines.size() > 1 ? ui.fit(lines.get(0) + " …", pw - 12, true) : lines.get(0);
-        ui.small(first, px + 6, py + 24, t.soft());
+        ui.small(f.faulty() ? ui.fit(Texts.of("menu.faulty"), pw - 12, true) : first, px + 6, py + 24, f.faulty() ? t.warn() : t.soft());
         ui.tool("dots", Texts.of("menu.set"), px + pw - 18, py + 5, 13, false, () -> open(ui, f));
         if (over && lines.size() > 1 && !ui.over(px + pw - 18, py + 5, 13, 13)) ui.hint(Texts.about(f));
     }
@@ -242,9 +259,10 @@ public final class Menu implements View {
             ui.small(line, cx, at, t.soft());
             at += ui.smallLine();
         }
-        if (f.careful()) {
+        for (String warning : new String[] {f.careful() ? "menu.careful" : null, f.faulty() ? "menu.faulty.text" : null}) {
+            if (warning == null) continue;
             at += 2;
-            for (String line : ui.wrap(Texts.of("menu.careful"), cw - 4, true)) {
+            for (String line : ui.wrap(Texts.of(warning), cw - 4, true)) {
                 ui.small(line, cx, at, t.warn());
                 at += ui.smallLine();
             }
