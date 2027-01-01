@@ -1,13 +1,14 @@
 package eu.darkbot.mod.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.Sky;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 /** The weather as it looks. Whether it really rains (the trident asks) is still what the server says. */
 @Mixin(Level.class)
@@ -28,13 +29,13 @@ abstract class LevelMixin {
         return (Object) this instanceof ClientLevel ? Sky.thunder(real) : real;
     }
 
-    @Redirect(method = "isRaining", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getRainLevel(F)F"))
-    private float darkbot$realRain(Level self, float partial) {
-        return rainLevel;
+    @ModifyExpressionValue(method = "isRaining", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getRainLevel(F)F"))
+    private float darkbot$realRain(float shown) {
+        return (Object) this instanceof ClientLevel && Hooks.active() ? rainLevel : shown;
     }
 
-    @Redirect(method = "isThundering", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getThunderLevel(F)F"))
-    private float darkbot$realThunder(Level self, float partial) {
-        return thunderLevel * rainLevel;
+    @ModifyExpressionValue(method = "isThundering", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getThunderLevel(F)F"))
+    private float darkbot$realThunder(float shown) {
+        return (Object) this instanceof ClientLevel && Hooks.active() ? thunderLevel * rainLevel : shown;
     }
 }

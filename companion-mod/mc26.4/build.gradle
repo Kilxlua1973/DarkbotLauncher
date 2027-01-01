@@ -61,7 +61,7 @@ def gametestJar = tasks.register('gametestJar', Jar) {
 tasks.register('spieltest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
     group = 'verification'
     mods.from gametestJar
-    jvmArgs.addAll '-Dfabric.client.gametest', '-Xmx3G'
+    jvmArgs.addAll '-Dfabric.client.gametest', '-Dmixin.debug.countInjections=true', '-Xmx3G'
     programArgs.addAll '--username', 'DB_Tester'
     runDir = layout.buildDirectory.dir('spieltest')
     // In German: the longer words must fit everywhere.
@@ -69,5 +69,12 @@ tasks.register('spieltest', net.fabricmc.loom.task.prod.ClientProductionRunTask)
         def options = layout.buildDirectory.file('spieltest/options.txt').get().asFile
         options.parentFile.mkdirs()
         options.text = 'lang:de_de\ntutorialStep:none\nonboardAccessibility:false\n'
+    }
+    // For players a hook that does not fit is only left out. Here it is an error.
+    doLast {
+        def bad = layout.buildDirectory.file('spieltest/logs/latest.log').get().asFile.readLines().findAll {
+            it.contains('darkbot.mixins.json') && (it.contains('WARN') || it.contains('ERROR'))
+        }
+        if (bad) throw new GradleException('Hooks that do not fit:\n' + bad.join('\n'))
     }
 }

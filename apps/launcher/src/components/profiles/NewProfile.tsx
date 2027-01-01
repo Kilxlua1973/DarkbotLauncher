@@ -132,7 +132,7 @@ export function NewProfileDialog({ profiles, wished, onClose }: { profiles: Inst
                   {loaderList.length === 0 && <option value="">{loaderVersions.isLoading ? t('ui.loading') : '–'}</option>}
                   {loaderList.map((v) => (
                     <option key={v.version} value={v.version}>
-                      {v.version === best ? `${v.version} (${t('profiles.recommended')})` : v.stable ? v.version : `${v.version} (${t('instances.loaderBeta')})`}
+                      {v.stable && v.version === best ? `${v.version} (${t('profiles.recommended')})` : v.stable ? v.version : `${v.version} (${t('instances.loaderBeta')})`}
                     </option>
                   ))}
                 </Select>

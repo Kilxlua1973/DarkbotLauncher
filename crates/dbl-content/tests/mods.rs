@@ -142,7 +142,13 @@ fn on_off_remove_and_back() {
     assert!(names(&dir).is_empty());
     assert_eq!(put_back(&dir, &trash, &key).unwrap(), "eins.jar");
     assert_eq!(names(&dir), [("eins.jar".to_string(), true)]);
-    for bad in ["../eins.jar", "7~../eins.jar", "eins.jar", ""] {
+    // As long as a name may be: with the time in front it is longer than that in the trash.
+    let long = format!("{}.jar", "x".repeat(196));
+    std::fs::rename(dir.join("eins.jar"), dir.join(&long)).unwrap();
+    let key = remove(&dir, Kind::Mod, &long, &trash, 1_800_000_000).unwrap();
+    assert_eq!(put_back(&dir, &trash, &key).unwrap(), long);
+    std::fs::rename(dir.join(&long), dir.join("eins.jar")).unwrap();
+    for bad in ["../eins.jar", "7~../eins.jar", "eins.jar", "", "~eins.jar", "../7~eins.jar"] {
         assert!(put_back(&dir, &trash, bad).is_err(), "{bad}");
     }
     std::fs::write(dir.join("options.txt"), "x").unwrap();

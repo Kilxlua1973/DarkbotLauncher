@@ -265,6 +265,7 @@
   }
   .dbl-label {
     display: grid;
+    align-content: start;
     gap: calc(7 * var(--u));
     min-width: 0;
     color: var(--dbl-text);

@@ -5,13 +5,13 @@ täte, macht der Launcher selbst (siehe „Forge und NeoForge“).
 
 ## Für Spieler
 
-- **Instanz anlegen** → „Modloader“: *Keiner (Vanilla)*, *Fabric*, *Quilt*, *Forge* oder *NeoForge*.
+- **Neues Profil** → „Modloader“: *Keiner (Vanilla)*, *Fabric*, *Quilt*, *Forge* oder *NeoForge*.
 - Danach erscheint „Loader-Version“. Vorgewählt ist die **neueste stabile** Version, Betas sind markiert.
 - Gibt es den Loader für die gewählte Minecraft-Version nicht, steht das unter dem Formular und
-  „Instanz anlegen“ bleibt aus.
-- Beim Anlegen wird alles geladen: Minecraft, Loader, Java. „Installieren / Reparieren“ bei einer
-  Instanz lädt ebenfalls alles, was fehlt oder kaputt ist.
-- **Instanz-Einstellungen**: Modloader und Loader-Version lassen sich ändern.
+  „Profil anlegen“ bleibt aus.
+- Beim Anlegen wird alles geladen: Minecraft, Loader, Java. „Installieren / Reparieren“ bei einem
+  Profil lädt ebenfalls alles, was fehlt oder kaputt ist.
+- **Einstellungen des Profils**: Modloader und Loader-Version lassen sich ändern.
   - Anderer Loader: vorgewählt ist dessen neueste stabile Version (Fabric und Quilt haben teils gleiche
     Versionsnummern, die alte Nummer wird darum nicht übernommen).
   - Neue Minecraft-Version: die bisherige Loader-Version bleibt, wenn es sie dafür gibt, sonst die neueste stabile.
@@ -19,9 +19,9 @@ täte, macht der Launcher selbst (siehe „Forge und NeoForge“).
     Ein unveränderter Loader blockiert nie das Speichern anderer Felder.
   - Danach einmal „Installieren / Reparieren“ (kommt beim Start von selbst als Hinweis, auch bei einer
     kaputten Versionsdatei).
-- Aus anderen Launchern übernommene Instanzen mit Fabric, Quilt, Forge und NeoForge starten auch
+- Aus anderen Launchern übernommene Profile mit Fabric, Quilt, Forge und NeoForge starten auch
   (OptiFine, LiteLoader und Legacy Fabric noch nicht; das steht beim Import dabei).
-- Mods selbst kommen in den Ordner `mods/` der Instanz („Ordner öffnen“). Eine Mod-Suche kommt später.
+- Mods findet und lädt der Launcher im Profil unter „Mods“ (`docs/PROFILE.md`).
 
 ## Ablauf bei Fabric und Quilt (technisch)
 

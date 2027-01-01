@@ -115,8 +115,24 @@ impl GameState {
         self.running.lock().map(|r| !r.is_empty()).unwrap_or(false)
     }
 
+    /// Is this instance running, or another one that uses the same folder?
     pub fn is_running(&self, id: &Uuid) -> bool {
-        self.running.lock().map(|r| r.contains_key(id)).unwrap_or(false)
+        self.running.lock().is_ok_and(|r| self.uses_folder_of(id, r.keys()))
+    }
+
+    /// Is one of `others` this instance, or linked to the same game folder?
+    fn uses_folder_of<'a>(&self, id: &Uuid, mut others: impl Iterator<Item = &'a Uuid>) -> bool {
+        let folder = |id: &Uuid| {
+            let dir = self.store.game_dir(&self.store.load(id).ok()?);
+            Some(std::fs::canonicalize(&dir).unwrap_or(dir))
+        };
+        let mut own = None;
+        others.any(|other| {
+            other == id || {
+                let own = own.get_or_insert_with(|| folder(id));
+                own.is_some() && *own == folder(other)
+            }
+        })
     }
 
     pub fn any_copying(&self) -> bool {
@@ -129,7 +145,7 @@ impl GameState {
         if running.contains_key(&id) {
             return Err(err("GAME_RUNNING", "Diese Instanz läuft schon."));
         }
-        if self.copying.lock().is_ok_and(|c| c.contains(&id)) {
+        if self.copying.lock().is_ok_and(|c| self.uses_folder_of(&id, c.iter())) {
             return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
         }
         running.insert(id, Run { stop: cancel, since: None });
@@ -146,15 +162,15 @@ impl GameState {
     /// Marks the instance as being copied until the result is dropped.
     pub fn begin_copy(&self, id: Uuid) -> Result<Copying<'_>, CommandError> {
         let running = self.running.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
-        if running.contains_key(&id) {
+        if self.uses_folder_of(&id, running.keys()) {
             return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
         }
-        let new = self.copying.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?.insert(id);
-        if new {
-            Ok(Copying { state: self, id })
-        } else {
-            Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."))
+        let mut copying = self.copying.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
+        if self.uses_folder_of(&id, copying.iter()) {
+            return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
         }
+        copying.insert(id);
+        Ok(Copying { state: self, id })
     }
 
     fn finish(&self, id: &Uuid) {
@@ -823,9 +839,8 @@ pub async fn instance_update(
 ) -> Result<Instance, CommandError> {
     let id = parse_id(&id)?;
     let harmless = patch.as_object().is_some_and(|p| p.keys().all(|k| ALWAYS.contains(&k.as_str())));
-    if !harmless && state.is_running(&id) {
-        return Err(err("GAME_RUNNING", "Die Instanz läuft gerade."));
-    }
+    // Another version makes a backup first, which can take minutes: no start and no new mods until then.
+    let _busy = if harmless { None } else { Some(state.begin_copy(id)?) };
     let store = state.store.clone();
     let inst = tokio::task::spawn_blocking(move || store.update(&id, &patch, now())).await.map_err(blocking_err)??;
     let _ = app.emit(INSTANCES_EVENT, ());
@@ -987,6 +1002,36 @@ mod tests {
         assert_eq!(code(state.begin(a, Cancel::default())), None);
         state.finish(&a);
         assert_eq!(code(state.begin_copy(a).map(|_| ())), None);
+    }
+
+    #[test]
+    fn two_profiles_with_one_folder_wait_for_each_other() {
+        let home = std::env::temp_dir().join(format!("dbl-app-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let other = home.join("anderer/.minecraft");
+        std::fs::create_dir_all(&other).unwrap();
+        let state = GameState::new(DataDirs::in_home(&home));
+        let linked = |name: &str| {
+            let mut inst = Instance::new(name, "1.21.10", 5);
+            inst.linked_game_dir = Some(other.clone());
+            state.store.create_from(&inst).unwrap();
+            inst.id
+        };
+        let (a, b) = (linked("A"), linked("B"));
+        let own = state.store.create("C", "1.21.10", 5).unwrap().id;
+        let code = |r: Result<(), CommandError>| r.err().map(|e| e.code);
+
+        state.begin(a, Cancel::default()).unwrap();
+        assert!(state.is_running(&b) && !state.is_running(&own));
+        assert_eq!(code(state.begin_copy(b).map(|_| ())), Some("GAME_RUNNING"));
+        assert_eq!(code(state.begin_copy(own).map(|_| ())), None);
+        state.finish(&a);
+        let copy = state.begin_copy(b).unwrap();
+        assert_eq!(code(state.begin(a, Cancel::default())), Some("INSTANCE_BUSY"));
+        assert_eq!(code(state.begin_copy(a).map(|_| ())), Some("INSTANCE_BUSY"));
+        drop(copy);
+        assert_eq!(code(state.begin(a, Cancel::default())), None);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

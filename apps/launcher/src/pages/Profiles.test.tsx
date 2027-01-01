@@ -290,6 +290,14 @@ describe('Neues Profil', () => {
     expect(rust.sent('instance_create')).toEqual([expect.objectContaining({ name: 'Quilt 26.4.1', loader: { kind: 'quilt', version: '0.30.2' } })]);
   });
 
+  it('nennt eine Beta auch dann nicht „empfohlen“, wenn es nur Betas gibt', async () => {
+    const { box } = await start({ loader_versions: [{ version: '26.4.1.9-beta', stable: false }] });
+    await within(box).findByRole('option', { name: '26.4.1' });
+    await userEvent.click(within(box).getByRole('radio', { name: 'NeoForge' }));
+    expect(await within(box).findByRole('option', { name: '26.4.1.9-beta (Beta)' })).toBeInTheDocument();
+    expect(create(box)).toBeEnabled();
+  });
+
   it('sagt, wenn es den Loader für die Version nicht gibt', async () => {
     const { box } = await start({ loader_versions: [] });
     await within(box).findByRole('option', { name: '26.4.1' });

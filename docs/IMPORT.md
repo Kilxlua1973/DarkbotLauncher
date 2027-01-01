@@ -1,6 +1,6 @@
 # Import aus anderen Launchern
 
-Unter „Instanzen“ → „Aus anderem Launcher“. Der Launcher sucht in den üblichen Ordnern, zeigt, was er findet, und kopiert
+Unter „Profile“ → „Aus anderem Launcher“. Der Launcher sucht in den üblichen Ordnern, zeigt, was er findet, und kopiert
 oder verknüpft das Ausgewählte. Beim Suchen und Kopieren wird der andere Launcher **nie verändert**: Alles dort wird nur
 gelesen.
 

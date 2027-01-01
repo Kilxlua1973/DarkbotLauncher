@@ -8,10 +8,10 @@ Tauri 2 (Rust) + React + TypeScript + Tailwind.
 
 ## Stand
 
-Phase 1: Login mit Microsoft, Versionen und Downloads, Java automatisch, Instanzen mit Einstellungen,
-Spielstart mit Live-Log und Crash-Analyse, Import aus anderen Launchern, Tray und Schnellstart, Auto-Updater, Installer
-über GitHub Actions. Phase 2 hat begonnen: Die Modloader Fabric, Quilt, Forge und NeoForge gehen. Mit dem DarkBot-Konto
-anmelden geht auch: Status, Bots, Meldungen und Geräte auf einer eigenen Seite.
+Login mit Microsoft, Versionen und Downloads, Java automatisch, Spielstart mit Live-Log und Crash-Analyse, Import aus
+anderen Launchern, Tray und Schnellstart, Auto-Updater, Installer über GitHub Actions. Profile mit Gruppen, Mods und
+Modpaketen von Modrinth und den Modloadern Fabric, Quilt, Forge und NeoForge. Skins, Capes und ein eigenes Menü im Spiel.
+Mit dem DarkBot-Konto: Status, Bots, Meldungen und Geräte auf einer eigenen Seite.
 Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 
 | Doku | Inhalt |
@@ -25,6 +25,7 @@ Was neu ist: [CHANGELOG.md](CHANGELOG.md).
 | [docs/PROFILE.md](docs/PROFILE.md) | Profile, Gruppen, Mods von Modrinth, Modpacks, Skins |
 | [docs/IMPORT.md](docs/IMPORT.md) | Instanzen aus anderen Launchern übernehmen |
 | [docs/LOADER.md](docs/LOADER.md) | Modloader: Fabric, Quilt, Forge und NeoForge |
+| [companion-mod/README.md](companion-mod/README.md) | Das Menü im Spiel |
 | [docs/RELEASE.md](docs/RELEASE.md) | **Veröffentlichen:** GitHub, Schlüssel, Signatur, neue Version, Download-Knopf |
 
 ## Einrichtung
@@ -60,6 +61,7 @@ Wer eine eigene Version baut und verteilt, muss eine eigene Azure-App-Kennung ei
 | `crates/dbl-import` | Instanzen anderer Launcher finden und lesen |
 | `crates/dbl-launch` | Startbefehl, Spielprozess, Log, Crash-Analyse |
 | `crates/dbl-loaders` | Modloader: Fabric und Quilt (geprüfte Profile), Forge und NeoForge (ihre Installer) |
+| `companion-mod` | das Menü im Spiel, eine Fabric-Mod je Minecraft-Version |
 | `.github/workflows` | CI (Tests bei jedem Push) und Release (Installer bei Tag `v…`) |
 | `scripts` | `bump-version.mjs` für neue Versionen, Hilfen für den Release, `dev/` für Prüfungen auf dem eigenen Rechner |
 | `resources/themes` | eingebaute Themes als JSON |

@@ -534,7 +534,9 @@ fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Brings a removed file back into its folder.
 pub fn put_back(dir: &Path, trash: &Path, key: &str) -> ContentResult<String> {
-    let name = key.split_once('~').map(|(_, n)| n).filter(|_| names::is_plain(key)).ok_or(ContentError::NotFound)?;
+    let time = |t: &str| !t.is_empty() && t.len() <= 20 && t.bytes().all(|b| b.is_ascii_digit());
+    // Only the name has to be a short one: with the time in front it is longer than it was.
+    let name = key.split_once('~').filter(|(t, n)| time(t) && names::is_plain(n)).ok_or(ContentError::NotFound)?.1;
     if !trash.join(key).exists() {
         return Err(ContentError::NotFound);
     }

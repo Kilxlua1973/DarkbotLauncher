@@ -240,6 +240,11 @@ pub struct InstanceStore {
     change: Arc<Mutex<()>>,
 }
 
+/// Free space on the drive of this folder, which does not have to exist yet.
+pub fn free_space_at(dir: &Path) -> Option<u64> {
+    dir.ancestors().find_map(|d| fs4::available_space(d).ok())
+}
+
 impl InstanceStore {
     pub fn new(dirs: DataDirs) -> Self {
         Self { dirs, change: Arc::default() }
@@ -554,16 +559,31 @@ impl InstanceStore {
         if picture.is_some() {
             inst.icon = icon;
         }
-        self.pack(&inst, &game, picture.as_deref(), dest, &private)
+        self.pack(&inst, &game, picture.as_deref(), dest, &private, &[])
     }
 
     /// Everything of the instance as a zip in `backups/profiles/`, before a change that could damage
-    /// it. "Import" makes a new instance of it. Only logs and caches are left out. `None`: there is
-    /// nothing in it yet that could be lost.
+    /// it. "Import" makes a new instance of it. Only logs and caches are left out. What is behind a
+    /// link (worlds on another drive) comes along: the game changes it just the same. `None`: there
+    /// is nothing in it yet that could be lost.
     pub fn backup(&self, id: &Uuid, now: i64) -> InstanceResult<Option<PathBuf>> {
         let inst = self.load(id)?;
         let game = self.open_game_dir(&inst)?;
-        let size = copy::measure(&game, &rebuilt, &mut |_| true)?;
+        let mut size = copy::measure(&game, &rebuilt, &mut |_| true)?;
+        let mut linked = Vec::new();
+        for link in std::mem::take(&mut size.links) {
+            // A link that leads nowhere has nothing to lose.
+            let Ok(real) = std::fs::canonicalize(game.join(&link)) else { continue };
+            if real.is_dir() {
+                let more = copy::measure(&real, &|_| false, &mut |_| true)?;
+                size.files += more.files;
+                size.bytes += more.bytes;
+            } else if let Ok(meta) = std::fs::metadata(&real) {
+                size.files += 1;
+                size.bytes += meta.len();
+            }
+            linked.push((link, real));
+        }
         if size.files == 0 {
             return Ok(None);
         }
@@ -572,7 +592,7 @@ impl InstanceStore {
         std::fs::create_dir_all(&dir).map_err(|e| io(&e))?;
         let dest = dir.join(format!("{id}-{now}.zip"));
         let picture = self.picture(&inst).and_then(|p| std::fs::read(p).ok());
-        self.pack(&inst, &game, picture.as_deref(), &dest, &rebuilt)?;
+        self.pack(&inst, &game, picture.as_deref(), &dest, &rebuilt, &linked)?;
         Ok(Some(dest))
     }
 
@@ -583,6 +603,7 @@ impl InstanceStore {
         picture: Option<&[u8]>,
         dest: &Path,
         leave: &dyn Fn(&Path) -> bool,
+        linked: &[(PathBuf, PathBuf)],
     ) -> InstanceResult<Vec<PathBuf>> {
         use std::io::Write as _;
         let id = &inst.id;
@@ -613,19 +634,32 @@ impl InstanceStore {
                 zip.start_file(name, opts).map_err(z)?;
                 zip.write_all(bytes).map_err(|e| io(&e))?;
             }
-            copy::walk(game, leave, &mut |rel, item| {
-                let name = format!(".minecraft/{}", rel.to_string_lossy().replace('\\', "/"));
+            let named = |rel: &Path| format!(".minecraft/{}", rel.to_string_lossy().replace('\\', "/"));
+            let mut add = |rel: &Path, from: &Path, item: Item| -> InstanceResult<()> {
                 match item {
-                    Item::Folder => zip.add_directory(format!("{name}/"), opts).map_err(z)?,
+                    Item::Folder => zip.add_directory(format!("{}/", named(rel)), opts).map_err(z)?,
                     Item::File(_) => {
-                        zip.start_file(name, opts).map_err(z)?;
-                        let mut f = std::fs::File::open(game.join(rel)).map_err(|e| copy::at(rel, &e))?;
+                        zip.start_file(named(rel), opts).map_err(z)?;
+                        let mut f = std::fs::File::open(from).map_err(|e| copy::at(rel, &e))?;
                         std::io::copy(&mut f, &mut zip).map_err(|e| copy::at(rel, &e))?;
                     }
                     Item::Link => links.push(rel.to_path_buf()),
                 }
                 Ok(())
+            };
+            copy::walk(game, leave, &mut |rel, item| match item {
+                Item::Link if linked.iter().any(|(link, _)| link == rel) => Ok(()),
+                item => add(rel, &game.join(rel), item),
             })?;
+            for (link, real) in linked {
+                let meta = std::fs::metadata(real).map_err(|e| copy::at(link, &e))?;
+                if meta.is_dir() {
+                    add(link, real, Item::Folder)?;
+                    copy::walk(real, &|_| false, &mut |rel, item| add(&link.join(rel), &real.join(rel), item))?;
+                } else {
+                    add(link, real, Item::File(meta))?;
+                }
+            }
             zip.finish().map_err(z)?.flush().map_err(|e| io(&e))
         })();
         let saved = run.and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| copy::at(dest, &e)));
@@ -643,18 +677,24 @@ impl InstanceStore {
         let z = |e: zip::result::ZipError| bad(&e.to_string());
         let file = std::fs::File::open(src).map_err(|e| bad(&e.to_string()))?;
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(z)?;
-        if zip.len() > MAX_IMPORT_ENTRIES {
+        // Our own backup of a large profile has to come back whatever its size is, as long as there is
+        // room for it.
+        let real = |p: &Path| std::fs::canonicalize(p).ok();
+        let backups = real(&self.dirs.backups().join("profiles"));
+        let own = backups.zip(real(src)).is_some_and(|(dir, src)| src.starts_with(dir));
+        let max_bytes = if own { u64::MAX } else { MAX_IMPORT_BYTES };
+        if zip.len() > MAX_IMPORT_ENTRIES && !own {
             return Err(bad("zu viele Dateien"));
         }
         let mut declared: u64 = 0;
         for i in 0..zip.len() {
             let e = zip.by_index_raw(i).map_err(z)?;
-            if e.size() > e.compressed_size().saturating_mul(MAX_RATIO).saturating_add(1024 * 1024) {
+            if !own && e.size() > e.compressed_size().saturating_mul(MAX_RATIO).saturating_add(1024 * 1024) {
                 return Err(bad("verdächtig stark gepackt"));
             }
             declared = declared.saturating_add(e.size());
         }
-        if declared > MAX_IMPORT_BYTES {
+        if declared > max_bytes {
             return Err(bad("zu groß"));
         }
         let mut text = String::new();
@@ -705,11 +745,12 @@ impl InstanceStore {
                     std::fs::create_dir_all(parent).map_err(|e| copy::at(rel, &e))?;
                 }
                 let mut w = create_free(&out).map_err(|e| copy::at(rel, &e))?;
-                let left = MAX_IMPORT_BYTES - written;
-                let n = std::io::copy(&mut std::io::Read::take(&mut entry, left + 1), &mut w)
+                // More than was declared would go past the check for free space.
+                let left = declared - written;
+                let n = std::io::copy(&mut std::io::Read::take(&mut entry, left.saturating_add(1)), &mut w)
                     .map_err(|e| unpack_error(rel, &e))?;
                 written += n;
-                if written > MAX_IMPORT_BYTES {
+                if written > declared {
                     return Err(bad("zu groß"));
                 }
             }
@@ -1000,6 +1041,16 @@ mod tests {
         assert!(!profiles.exists());
         assert!(s.update(&a.id, &game("../x"), 20).is_err());
 
+        // Very well packed, as an empty part of a world is: a foreign file like that is refused.
+        std::fs::write(dir.join("saves/Welt/leer.mca"), vec![0u8; 8 * 1024 * 1024]).unwrap();
+        #[cfg(unix)]
+        {
+            let far = home.join("anderes laufwerk/Weit weg");
+            std::fs::create_dir_all(far.join("region")).unwrap();
+            std::fs::write(far.join("region/r.mca"), "weit").unwrap();
+            std::os::unix::fs::symlink(&far, dir.join("saves/Weit weg")).unwrap();
+            std::os::unix::fs::symlink(home.join("nichts"), dir.join("saves/Leer")).unwrap();
+        }
         s.update(&a.id, &game("1.21.4"), 30).unwrap();
         let zip = profiles.join(format!("{}-30.zip", a.id));
         // It can be brought back as an instance of its own, as it was before.
@@ -1008,6 +1059,15 @@ mod tests {
         assert_eq!(std::fs::read_to_string(s.game_dir(&back).join("saves/Welt/level.dat")).unwrap(), "welt");
         assert_eq!(std::fs::read_to_string(s.game_dir(&back).join("mods/a.jar")).unwrap(), "mod");
         assert!(!s.game_dir(&back).join("logs").exists());
+        assert_eq!(std::fs::metadata(s.game_dir(&back).join("saves/Welt/leer.mca")).unwrap().len(), 8 * 1024 * 1024);
+        if cfg!(unix) {
+            let far = s.game_dir(&back).join("saves/Weit weg");
+            assert!(!far.is_symlink());
+            assert_eq!(std::fs::read_to_string(far.join("region/r.mca")).unwrap(), "weit");
+        }
+        let foreign = home.join("fremd.zip");
+        std::fs::copy(&zip, &foreign).unwrap();
+        assert_eq!(s.import(&foreign, 40).unwrap_err().code(), InstanceError::BadZip(String::new()).code());
 
         // Without a backup the version stays.
         std::fs::remove_dir_all(&profiles).unwrap();

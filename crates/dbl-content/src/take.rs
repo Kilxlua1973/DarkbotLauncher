@@ -74,7 +74,7 @@ pub fn take(from: &Path, to: &Path, parts: &[Part]) -> ContentResult<Taken> {
                 if to.exists() {
                     done.kept += 1;
                 } else {
-                    copy(&world.path(), &to, &mut done)?;
+                    world_in_one(&world.path(), &to, &mut done)?;
                 }
             }
         } else {
@@ -82,6 +82,36 @@ pub fn take(from: &Path, to: &Path, parts: &[Part]) -> ContentResult<Taken> {
         }
     }
     Ok(done)
+}
+
+/// The ending of what is not complete yet.
+const PART: &str = ".dbl-teil";
+
+fn unfinished(to: &Path) -> std::path::PathBuf {
+    let mut name = to.as_os_str().to_os_string();
+    name.push(PART);
+    name.into()
+}
+
+/// A whole world or none: half of one would look finished, and would count as there the next time.
+fn world_in_one(from: &Path, to: &Path, done: &mut Taken) -> ContentResult<()> {
+    if !std::fs::symlink_metadata(from).is_ok_and(|m| m.is_dir()) || from.to_string_lossy().ends_with(PART) {
+        return Ok(());
+    }
+    let tmp = unfinished(to);
+    // Left over when the launcher was closed in the middle.
+    if tmp.exists() {
+        std::fs::remove_dir_all(&tmp)?;
+    }
+    let mut sum = Taken::default();
+    let copied = copy(from, &tmp, &mut sum).and_then(|()| Ok(std::fs::rename(&tmp, to)?));
+    if copied.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return copied;
+    }
+    done.files += sum.files;
+    done.bytes += sum.bytes;
+    Ok(())
 }
 
 fn copy(from: &Path, to: &Path, done: &mut Taken) -> ContentResult<()> {
@@ -103,7 +133,12 @@ fn copy(from: &Path, to: &Path, done: &mut Taken) -> ContentResult<()> {
             done.kept += 1;
             return Ok(());
         }
-        done.bytes += std::fs::copy(from, to)?;
+        let tmp = unfinished(to);
+        let copied = std::fs::copy(from, &tmp).and_then(|n| std::fs::rename(&tmp, to).map(|()| n));
+        if copied.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        done.bytes += copied?;
         done.files += 1;
     }
     Ok(())
@@ -112,6 +147,32 @@ fn copy(from: &Path, to: &Path, done: &mut Taken) -> ContentResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_world_comes_whole_or_not_at_all() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("dbl-take-half-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (a, b) = (home.join("a"), home.join("b"));
+        std::fs::create_dir_all(a.join("saves/Welt/region")).unwrap();
+        std::fs::write(a.join("saves/Welt/level.dat"), "a").unwrap();
+        let locked = a.join("saves/Welt/region/r.mca");
+        std::fs::write(&locked, "a").unwrap();
+        let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o000);
+        if std::fs::read(&locked).is_err() {
+            assert!(take(&a, &b, &[Part::Worlds]).is_err());
+            assert_eq!(std::fs::read_dir(b.join("saves")).unwrap().count(), 0, "nothing half is left");
+        }
+        mode(0o644);
+        // Left over from a launcher that was closed in the middle.
+        std::fs::create_dir_all(b.join("saves/Welt.dbl-teil/alt")).unwrap();
+        assert_eq!(take(&a, &b, &[Part::Worlds]).unwrap(), Taken { files: 2, kept: 0, bytes: 2 });
+        assert!(b.join("saves/Welt/region/r.mca").is_file() && !b.join("saves/Welt/alt").exists());
+        assert_eq!(std::fs::read_dir(b.join("saves")).unwrap().count(), 1);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn what_is_there_stays() {

@@ -1,5 +1,5 @@
 {
-  "required": true,
+  "required": false,
   "minVersion": "0.8.7",
   "package": "eu.darkbot.mod.mixin",
   "compatibilityLevel": "JAVA_25",
@@ -53,7 +53,7 @@
     "TooltipMixin"
   ],
   "injectors": {
-    "defaultRequire": 1
+    "defaultRequire": 0
   },
   "overwrites": {
     "requireAnnotations": true

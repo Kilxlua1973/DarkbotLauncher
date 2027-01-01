@@ -100,7 +100,7 @@ Antwort muss eine `https://mclo.gs/…`-Adresse sein; geöffnet werden nur solch
   `game_failed_start`, `game_log_upload`, `game_log_open`.
 - Ereignisse: `game-status` (`preparing`, `java`, `running`, mit `offline`), `game-log` (Zeilen-Bündel),
   `game-exited` (Code, Dauer, beendet vom Nutzer, Befunde, Fehler), `game-start-failed`, `instances-changed`.
-- Klappt ein Start nicht oder stürzt das Spiel ab, öffnet sich „Instanzen“ bei dieser Instanz mit dem Grund, auch wenn
+- Klappt ein Start nicht oder stürzt das Spiel ab, öffnet sich „Profile“ bei diesem Profil mit dem Grund, auch wenn
   das Spiel aus dem Tray oder über eine Verknüpfung kam. Bei einer Verknüpfung kann das passieren, bevor die Oberfläche
   geladen ist. Deshalb hebt Rust den Fehler auf, bis sie danach fragt (`game_failed_start`). Gibt es die Instanz einer
   Verknüpfung nicht mehr, steht das über der Liste.

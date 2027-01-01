@@ -130,6 +130,11 @@ impl Place {
         }
     }
 
+    /// Mods need a mod loader. Without one Modrinth would offer those for any.
+    fn has_no_loader(&self) -> bool {
+        self.kind == Kind::Mod && self.loaders().is_empty()
+    }
+
     fn fit(&self) -> Fit<'_> {
         Fit { loaders: self.loaders(), minecraft: &self.inst.game.minecraft }
     }
@@ -515,6 +520,10 @@ async fn install(
     wanted: Vec<Wanted>,
     cancel: Cancel,
 ) -> Result<Installed, CommandError> {
+    if place.has_no_loader() {
+        let what = wanted.into_iter().next().map_or_else(String::new, |w| w.project);
+        return Err(ContentError::NoVersion(what).into());
+    }
     let api = content.modrinth()?;
     let kind = place.kind;
     let p = place.clone();
@@ -663,6 +672,9 @@ pub struct Update {
 }
 
 async fn updates(content: &ContentState, place: &Place) -> Result<Vec<Update>, CommandError> {
+    if place.has_no_loader() {
+        return Ok(Vec::new());
+    }
     let p = place.clone();
     let files: Vec<(String, String, Origin)> = blocking(move || {
         let known = Known::load(&p.known);
@@ -845,10 +857,10 @@ pub async fn content_take(
     // Neither of the two may run: the game changes its worlds all the time.
     let _to = state.begin_copy(to.id)?;
     let _from = state.begin_copy(from.id)?;
-    let store = state.store().clone();
     let taken = blocking(move || {
         let needed = take::measure(&from_dir, &parts).bytes.saturating_add(KEEP_FREE);
-        if store.free_space().is_some_and(|free| free < needed) {
+        // A linked folder can be on another drive than the profiles.
+        if dbl_instances::free_space_at(&to_dir).is_some_and(|free| free < needed) {
             return Err(dbl_instances::InstanceError::NoSpace.into());
         }
         Ok(take::take(&from_dir, &to_dir, &parts)?)
@@ -878,6 +890,7 @@ pub async fn mods_projects(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dbl_core::instance::Loader;
 
     fn item(file: &str, enabled: bool) -> Item {
         Item {
@@ -905,6 +918,35 @@ mod tests {
     fn origin(project: &str) -> Origin {
         let v = serde_json::json!({ "id": "v1", "project_id": project, "version_number": "1", "game_versions": ["1.21.10"] });
         Origin::new(&serde_json::from_value(v).unwrap(), None)
+    }
+
+    #[test]
+    fn without_a_mod_loader_there_are_no_mods_to_load() {
+        let none = |loader: Loader, kind: Kind| {
+            let mut inst = Instance::new("A", "1.12.2", 0);
+            inst.game.loader = loader;
+            let dir = PathBuf::new();
+            Place {
+                inst,
+                game_dir: dir.clone(),
+                dir: dir.clone(),
+                kind,
+                trash: dir.clone(),
+                cache: dir.clone(),
+                known: dir,
+            }
+            .has_no_loader()
+        };
+        let version = || "1".to_string();
+        // Mods can lie in there all the same. Modrinth would take "no loader" for "any loader".
+        for loader in
+            [Loader::Vanilla, Loader::OptiFine { version: version() }, Loader::LiteLoader { version: version() }]
+        {
+            assert!(none(loader.clone(), Kind::Mod) && !none(loader, Kind::ResourcePack));
+        }
+        for loader in [Loader::Fabric { version: version() }, Loader::NeoForge { version: version() }] {
+            assert!(!none(loader, Kind::Mod));
+        }
     }
 
     #[test]
