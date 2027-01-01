@@ -497,6 +497,18 @@ public final class AllTests {
             for (int i = 0; i < 100; i++) Features.ZOOM.step(0.016);
             same(1.0, Features.ZOOM.now());
         });
+        test("Zeichen am Namen: Bild und Schalter", () -> {
+            start();
+            yes(Features.BADGE.on() && Features.BADGE.tag.get() && Features.BADGE.list.get(), "von Anfang an dabei");
+            int[] dots = eu.darkbot.mod.ui.Badge.PICTURE.argb();
+            same(13 * 9, dots.length);
+            same(0, dots[0]);
+            same(0xFF0B0305, dots[9]);
+            same(0xFFFFC8CE, dots[13 + 10]);
+            int seen = 0;
+            for (int d : dots) if (d != 0) seen++;
+            same(64, seen);
+        });
         test("Weiche Bewegungen: Fenster und Spielerliste", () -> {
             start();
             Features.Smooth s = Features.SMOOTH;

@@ -373,6 +373,18 @@ public final class Features {
     }
 
     public static final NameTags NAME_TAGS = new NameTags();
+
+    /** Our sign beside the own name. Nobody else sees it: nothing of it goes to the server. */
+    public static final class NameBadge extends Feature {
+        public final Setting.Toggle tag = toggle("tag", true);
+        public final Setting.Toggle list = toggle("list", true);
+
+        NameBadge() {
+            super(Group.VIEW, "badge", true);
+        }
+    }
+
+    public static final NameBadge BADGE = new NameBadge();
     public static final Tint ARROW_TRAIL = new Tint("arrowtrail", 0xFFFF2D46);
     public static final Feature TNT_TIME = new Feature(Group.VIEW, "tnttime", false);
     public static final Feature HEALTH = new Feature(Group.VIEW, "health", false).markCareful();
@@ -594,7 +606,7 @@ public final class Features {
         ALL.addAll(List.of(
             CROSSHAIR, BOSS_BAR, SCOREBOARD, TITLE, ACTION_BAR, TAB_LIST, CHAT, HOTBAR, EFFECT_ICONS, MENU_SIZE, CLEAR_WINDOWS, SMOOTH,
             FULLBRIGHT, ZOOM, FREELOOK, FOV, NO_FOG, SKY, TIME, WEATHER, OUTLINE, HITBOXES, HIT_COLOUR, ITEM_PHYSICS, GLINT, SHINY_POTIONS,
-            HAND_ITEM, LOW_FIRE, LOW_SHIELD, HIDE_ARMOR, OLD_ANIMATIONS, NO_HURT_CAM, PARTICLES, NAME_TAGS, ARROW_TRAIL, TNT_TIME,
+            HAND_ITEM, LOW_FIRE, LOW_SHIELD, HIDE_ARMOR, OLD_ANIMATIONS, NO_HURT_CAM, PARTICLES, NAME_TAGS, BADGE, ARROW_TRAIL, TNT_TIME,
             HEALTH, ITEM_NAMES, BORDERLESS, SPRINT, DROP_STACK, INVENTORY_SEARCH, SLOT_LOCK, AUTO_TEXT, WAYPOINTS, STREAMER, NO_POPUPS,
             RECONNECT, SHULKER, CONFIRM_LEAVE, PLAYER_MENU, CLEAN_SHOT, TIPS, DARKCRAFT));
     }

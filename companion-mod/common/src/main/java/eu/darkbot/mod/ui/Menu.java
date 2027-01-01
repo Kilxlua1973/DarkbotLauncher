@@ -231,7 +231,7 @@ public final class Menu implements View {
         Map.entry("time", "moon"), Map.entry("weather", "cloud"), Map.entry("outline", "cube"), Map.entry("hitboxes", "box"),
         Map.entry("hitcolour", "palette"), Map.entry("itemphysics", "drop"), Map.entry("glint", "sparkle"), Map.entry("shinypotions", "potion"),
         Map.entry("handitem", "hand"), Map.entry("lowfire", "flame"), Map.entry("lowshield", "shield"), Map.entry("hidearmor", "shirt"),
-        Map.entry("oldanimations", "hand"), Map.entry("nohurtcam", "heart"), Map.entry("particles", "sparkle"), Map.entry("nametags", "person"),
+        Map.entry("oldanimations", "hand"), Map.entry("nohurtcam", "heart"), Map.entry("particles", "sparkle"), Map.entry("nametags", "person"), Map.entry("badge", "star"),
         Map.entry("arrowtrail", "arrow"), Map.entry("tnttime", "bomb"), Map.entry("health", "heart"), Map.entry("itemnames", "text"),
         Map.entry("borderless", "monitor"), Map.entry("sprint", "boot"), Map.entry("dropstack", "drop"), Map.entry("invsearch", "search"),
         Map.entry("slotlock", "lock"), Map.entry("autotext", "chat"), Map.entry("waypoints", "flag"), Map.entry("streamer", "camera"),
