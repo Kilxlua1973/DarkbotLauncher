@@ -102,7 +102,7 @@ function Collection({ account }: { account: AccountSummary | null }) {
     <>
       <div className="dbl-stage @[50rem]/main:sticky @[50rem]/main:top-0">
         <h2 className="dbl-px w-full truncate">{title}</h2>
-        <Figure3D look={look} height={318} behind={behind} label={t('skins.figure', { name: title })} />
+        <Figure3D look={look} height={318} behind={behind} label={t('skins.figure', { name: title })} gestures />
         <p className="text-xs text-text-muted">{t('skins.turnHint')}</p>
         <div className="flex w-full flex-wrap justify-center gap-1">
           <button type="button" aria-pressed={behind} onClick={() => setBehind(!behind)} className="dbl-btn dbl-btn--second dbl-btn--small">

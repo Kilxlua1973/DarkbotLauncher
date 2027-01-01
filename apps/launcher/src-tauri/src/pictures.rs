@@ -127,6 +127,8 @@ fn answer(bytes: Option<Vec<u8>>) -> Response<Vec<u8>> {
         Some((kind, bytes)) => {
             headers.insert(header::CONTENT_TYPE, header::HeaderValue::from_static(kind));
             headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("private, max-age=300"));
+            // The window may read the dots too: the figure blinks where the skin has its eyes.
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, header::HeaderValue::from_static("*"));
             *response.body_mut() = bytes;
         }
         None => *response.status_mut() = StatusCode::NOT_FOUND,
@@ -160,6 +162,7 @@ mod tests {
         let png = [&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a][..], b"x"].concat();
         let ok = answer(Some(png.clone()));
         assert_eq!((ok.status(), ok.headers()["content-type"].to_str().unwrap()), (StatusCode::OK, "image/png"));
+        assert_eq!(ok.headers()["access-control-allow-origin"], "*");
         assert_eq!(ok.body(), &png);
         for bad in [Some(b"<svg onload=x>".to_vec()), Some(Vec::new()), None] {
             let r = answer(bad);

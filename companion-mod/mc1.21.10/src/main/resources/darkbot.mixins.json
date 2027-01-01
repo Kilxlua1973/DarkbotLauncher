@@ -33,6 +33,7 @@
     "LocalPlayerMixin",
     "MinecraftAccess",
     "MinecraftMixin",
+    "ModelsMixin",
     "MouseMixin",
     "NameTagMixin",
     "OverlayMixin",

@@ -71,6 +71,66 @@ public final class Features {
 
     public static final Feature CLEAR_WINDOWS = new Feature(Group.PARTS, "clearwindows", false);
 
+    /** Windows, hotbar, chat and the player list move softly instead of jumping. Only to look at: clicks count at once. */
+    public static final class Smooth extends Feature {
+        public final Setting.Toggle windows = toggle("windows", true);
+        public final Setting.Toggle hotbar = toggle("hotbar", true);
+        public final Setting.Toggle chat = toggle("chat", true);
+        public final Setting.Toggle list = toggle("list", true);
+        public final Setting.Number speed = number("speed", 1, 0.5, 2, 0.25, "×");
+        /** Slower still, for the pictures of the tests. */
+        public double pace = 1;
+        /** Counts the pictures. */
+        private long frame;
+        private final Motion.Opening window = new Motion.Opening();
+        private final Motion.Opening players = new Motion.Opening();
+        private final Motion.Glide place = new Motion.Glide();
+        private final Motion.Push lines = new Motion.Push();
+
+        Smooth() {
+            super(Group.PARTS, "smooth", true);
+        }
+
+        private double speed() {
+            return speed.get() * pace;
+        }
+
+        /** A picture is done. */
+        public void drawn() {
+            frame++;
+        }
+
+        /** How far the window is open, 0 to 1. To be asked for every window, so that going back to one does not open it again. */
+        public float window(long now) {
+            float open = window.at(frame, now, 0.18 / speed());
+            return on() && windows.get() ? open : 1;
+        }
+
+        /** How far the player list is unfolded, 0 to 1. */
+        public float list(long now) {
+            float open = players.at(frame, now, 0.16 / speed());
+            return on() && list.get() ? open : 1;
+        }
+
+        /** Where the frame around the chosen place of the hotbar is, on its way to `x`. */
+        public int place(int x, long now) {
+            double at = place.to(x, now, 24 * speed());
+            return on() && hotbar.get() ? (int) Math.round(at) : x;
+        }
+
+        /** New lines in the chat, so high together. Many at once do not push it further than three. */
+        public void said(double height, long now) {
+            lines.add(height, 27, now, 14 * speed());
+        }
+
+        /** How much lower than usual the chat is right now. */
+        public float chat(long now) {
+            return on() && chat.get() ? (float) lines.left(now, 14 * speed()) : 0;
+        }
+    }
+
+    public static final Smooth SMOOTH = new Smooth();
+
     // ---- the view
 
     public static final Feature FULLBRIGHT = new Feature(Group.VIEW, "fullbright", false);
@@ -532,7 +592,7 @@ public final class Features {
 
     static {
         ALL.addAll(List.of(
-            CROSSHAIR, BOSS_BAR, SCOREBOARD, TITLE, ACTION_BAR, TAB_LIST, CHAT, HOTBAR, EFFECT_ICONS, MENU_SIZE, CLEAR_WINDOWS,
+            CROSSHAIR, BOSS_BAR, SCOREBOARD, TITLE, ACTION_BAR, TAB_LIST, CHAT, HOTBAR, EFFECT_ICONS, MENU_SIZE, CLEAR_WINDOWS, SMOOTH,
             FULLBRIGHT, ZOOM, FREELOOK, FOV, NO_FOG, SKY, TIME, WEATHER, OUTLINE, HITBOXES, HIT_COLOUR, ITEM_PHYSICS, GLINT, SHINY_POTIONS,
             HAND_ITEM, LOW_FIRE, LOW_SHIELD, HIDE_ARMOR, OLD_ANIMATIONS, NO_HURT_CAM, PARTICLES, NAME_TAGS, ARROW_TRAIL, TNT_TIME,
             HEALTH, ITEM_NAMES, BORDERLESS, SPRINT, DROP_STACK, INVENTORY_SEARCH, SLOT_LOCK, AUTO_TEXT, WAYPOINTS, STREAMER, NO_POPUPS,

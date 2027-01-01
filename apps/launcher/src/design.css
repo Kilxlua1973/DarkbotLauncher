@@ -666,7 +666,6 @@
     width: 20em;
     font-size: var(--figure);
     height: 34em;
-    perspective: 90em;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -674,31 +673,15 @@
   .dbl-figure:active {
     cursor: grabbing;
   }
-  .dbl-figure__space,
-  .dbl-figure__part {
+  /* Größer als die Figur selbst, für den winkenden Arm und die Herzen; anfassen kann man nur die Figur. */
+  .dbl-figure canvas {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 0;
-    height: 0;
-    transform-style: preserve-3d;
+    top: -4em;
+    left: -11em;
+    width: 42em;
+    height: 42em;
+    pointer-events: none;
   }
-  .dbl-figure__part {
-    top: 0;
-    left: 0;
-    transform: translate3d(var(--x), var(--y), 0);
-  }
-  .dbl-figure__part--cape {
-    transform: translate3d(0, -8em, -2.3em) rotateX(7deg) translate3d(0, 8em, -0.5em) rotateY(180deg);
-  }
-  /* Flügel hängen an den Schultern und stehen unten ab. */
-  .dbl-figure__part--wingL {
-    transform: translate3d(5em, -8em, -2.5em) rotateZ(-15deg) rotateX(-15deg) translate3d(-5em, 10em, -1em);
-  }
-  .dbl-figure__part--wingR {
-    transform: translate3d(-5em, -8em, -2.5em) rotateZ(15deg) rotateX(-15deg) translate3d(5em, 10em, -1em);
-  }
-  .dbl-figure__face,
   .dbl-figure__flat {
     position: absolute;
     top: 0;
@@ -706,23 +689,11 @@
     background-repeat: no-repeat;
     image-rendering: pixelated;
   }
-  /* Arme und Beine schwingen um Schulter und Hüfte. */
-  .dbl-figure__part--armR,
-  .dbl-figure__part--armL,
-  .dbl-figure__part--legR,
-  .dbl-figure__part--legL {
-    animation: dbl-swing 3.6s ease-in-out infinite;
-  }
-  .dbl-figure__part--armL,
-  .dbl-figure__part--legR {
-    --weit: -1;
-  }
-  .dbl-figure__part--legR,
-  .dbl-figure__part--legL {
-    --um: 0.5;
-  }
-  .dbl-figure--still .dbl-figure__part {
-    animation: none;
+  .dbl-gestures {
+    display: flex;
+    gap: calc(6 * var(--u));
+    justify-content: center;
+    margin-top: calc(6 * var(--u));
   }
   .dbl-figure-flat {
     position: relative;
@@ -833,11 +804,11 @@
   }
   /* In einem niedrigen Fenster wird die Figur kleiner, damit „Spielen“ ohne Scrollen zu sehen ist. */
   .dbl-home .dbl-figure {
-    font-size: clamp(4 * var(--u), (100vh - 340 * var(--u)) / 34, var(--figure));
+    font-size: clamp(4 * var(--u), (100vh - 374 * var(--u)) / 34, var(--figure));
   }
   /* Die Zeile mit den Mods braucht auch Platz. */
   .dbl-home:has(.dbl-modbar) .dbl-figure {
-    font-size: clamp(4 * var(--u), (100vh - 396 * var(--u)) / 34, var(--figure));
+    font-size: clamp(4 * var(--u), (100vh - 430 * var(--u)) / 34, var(--figure));
   }
   .dbl-home__body {
     position: relative;
@@ -1090,16 +1061,6 @@
   height: calc(22 * var(--u));
   border: 2px solid var(--dbl-background);
   background: var(--dbl-text);
-}
-
-@keyframes dbl-swing {
-  0%,
-  100% {
-    transform: translate3d(var(--x), calc(var(--y) - 6em), 0) rotateX(calc(9deg * var(--weit, 1) * var(--um, 1))) translate3d(0, 6em, 0);
-  }
-  50% {
-    transform: translate3d(var(--x), calc(var(--y) - 6em), 0) rotateX(calc(-9deg * var(--weit, 1) * var(--um, 1))) translate3d(0, 6em, 0);
-  }
 }
 
 @keyframes dbl-flake {

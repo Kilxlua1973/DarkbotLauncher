@@ -226,7 +226,7 @@ public final class Menu implements View {
         Map.entry("saturation", "food"), Map.entry("shieldstate", "shield"), Map.entry("light", "sun"), Map.entry("packs", "layers"),
         Map.entry("crosshair", "crosshair"), Map.entry("bossbar", "heart"), Map.entry("scoreboard", "list"), Map.entry("title", "text"),
         Map.entry("actionbar", "text"), Map.entry("tablist", "list"), Map.entry("chat", "chat"), Map.entry("hotbar", "grid"),
-        Map.entry("effecticons", "potion"), Map.entry("menusize", "monitor"), Map.entry("clearwindows", "eye"), Map.entry("fullbright", "sun"),
+        Map.entry("effecticons", "potion"), Map.entry("menusize", "monitor"), Map.entry("clearwindows", "eye"), Map.entry("smooth", "sparkle"), Map.entry("fullbright", "sun"),
         Map.entry("zoom", "search"), Map.entry("freelook", "eye"), Map.entry("fov", "eye"), Map.entry("nofog", "cloud"), Map.entry("sky", "palette"),
         Map.entry("time", "moon"), Map.entry("weather", "cloud"), Map.entry("outline", "cube"), Map.entry("hitboxes", "box"),
         Map.entry("hitcolour", "palette"), Map.entry("itemphysics", "drop"), Map.entry("glint", "sparkle"), Map.entry("shinypotions", "potion"),

@@ -497,6 +497,71 @@ public final class AllTests {
             for (int i = 0; i < 100; i++) Features.ZOOM.step(0.016);
             same(1.0, Features.ZOOM.now());
         });
+        test("Weiche Bewegungen: Fenster und Spielerliste", () -> {
+            start();
+            Features.Smooth s = Features.SMOOTH;
+            long[] now = {5_000_000_000L};
+            yes(s.ready() && s.on(), "von Anfang an dabei");
+            float before = s.window(now[0]);
+            yes(before < 0.01f, "fängt zu an");
+            for (int i = 0; i < 20; i++) {
+                s.drawn();
+                now[0] += 10_000_000;
+                float open = s.window(now[0]);
+                yes(open >= before && open <= 1, "geht nur auf");
+                before = open;
+            }
+            same(1f, before);
+            // Ein Ruckler, oder gleich das nächste Fenster: kein neues Öffnen.
+            s.drawn();
+            now[0] += 2_000_000_000L;
+            same(1f, s.window(now[0]));
+            for (int i = 0; i < 5; i++) s.drawn();
+            now[0] += 100_000_000;
+            same(1f, s.window(now[0]));
+            for (int i = 0; i < 50; i++) s.drawn();
+            now[0] += 800_000_000;
+            yes(s.window(now[0]) < 0.01f, "das nächste öffnet sich wieder");
+            yes(s.list(now[0]) < 0.01f, "die Liste auch");
+            // Auch mit zwei Bildern in der Sekunde kommt sie an.
+            s.drawn();
+            now[0] += 500_000_000;
+            same(1f, s.list(now[0]));
+            for (int i = 0; i < 50; i++) s.drawn();
+            now[0] += 800_000_000;
+            s.windows.set(false);
+            s.list.set(false);
+            same(1f, s.window(now[0]));
+            same(1f, s.list(now[0]));
+            s.reset();
+        });
+        test("Weiche Bewegungen: Schnellleiste und Chat", () -> {
+            start();
+            Features.Smooth s = Features.SMOOTH;
+            long now = 5_000_000_000L;
+            same(100, s.place(100, now));
+            int before = 100;
+            for (int i = 0; i < 60; i++) {
+                now += 10_000_000;
+                int at = s.place(180, now);
+                yes(at >= before && at <= 180 && (i > 0 || at < 180), "gleitet hin: " + at);
+                before = at;
+            }
+            same(180, before);
+            now += 1_000_000_000;
+            same(20, s.place(20, now));
+            same(0f, s.chat(now));
+            s.said(9, now);
+            near(9, s.chat(now), 0.001);
+            yes(s.chat(now + 50_000_000) < 9 && s.chat(now + 50_000_000) > 0, "kommt hoch");
+            same(0f, s.chat(now + 1_000_000_000));
+            for (int i = 0; i < 100; i++) s.said(9, now);
+            near(27, s.chat(now), 0.001);
+            s.set(false);
+            same(0f, s.chat(now));
+            same(77, s.place(77, now));
+            s.reset();
+        });
         test("Freies Umsehen stellt die Kamera danach zurück", () -> {
             FakeGame g = start();
             Core.key(Keys.LEFT_ALT, true);

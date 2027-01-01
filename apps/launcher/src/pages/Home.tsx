@@ -62,7 +62,7 @@ export function Home() {
             {list.data && profiles.length === 0 && <p className="max-w-xl text-center">{t('home.newestHint')}</p>}
             <div className="my-auto flex flex-col items-center">
               <p className="dbl-name dbl-px">{account?.name ?? 'DarkBot'}</p>
-              <Figure3D look={{ skin: account?.skinUrl, model: account?.skinModel, cape }} height={300} label={t('skins.figure', { name: account?.name ?? 'DarkBot' })} />
+              <Figure3D look={{ skin: account?.skinUrl, model: account?.skinModel, cape }} height={300} label={t('skins.figure', { name: account?.name ?? 'DarkBot' })} gestures greets />
             </div>
             {account === null && isTauri() && (
               <div className="dbl-row flex flex-wrap items-center justify-center gap-3 px-4 py-3">

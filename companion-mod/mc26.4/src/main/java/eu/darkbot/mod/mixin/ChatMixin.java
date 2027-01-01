@@ -4,14 +4,18 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import eu.darkbot.mod.Features;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.Names;
+import eu.darkbot.mod.mc.Soft;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ChatComponent.class)
 abstract class ChatMixin {
@@ -36,5 +40,29 @@ abstract class ChatMixin {
         at = @At(value = "INVOKE", target = "Ljava/lang/Double;floatValue()F", ordinal = 1))
     private float darkbot$clear(float dark) {
         return Hooks.active() && Features.CHAT.on() && Features.CHAT.clear.get() ? 0 : dark;
+    }
+
+    /** How many lines the newest message has. All of them are counted anew too when the width changes: that is no new message. */
+    private int darkbot$lines;
+
+    @Shadow
+    protected abstract int getLineHeight();
+
+    @Shadow
+    protected abstract double getScale();
+
+    @Inject(method = "addMessage", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/multiplayer/chat/GuiMessage;)V"))
+    private void darkbot$new(CallbackInfo ci) {
+        darkbot$lines = 0;
+    }
+
+    @Inject(method = "addMessageToDisplayQueue", at = @At(value = "INVOKE", target = "Ljava/util/List;addFirst(Ljava/lang/Object;)V"))
+    private void darkbot$count(CallbackInfo ci) {
+        darkbot$lines++;
+    }
+
+    @Inject(method = "addMessage", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;addMessageToDisplayQueue(Lnet/minecraft/client/multiplayer/chat/GuiMessage;)V", shift = At.Shift.AFTER))
+    private void darkbot$rise(CallbackInfo ci) {
+        Soft.said(darkbot$lines * getLineHeight() * getScale());
     }
 }

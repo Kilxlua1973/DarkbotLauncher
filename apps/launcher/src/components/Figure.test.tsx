@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useGame } from '../stores/game';
 import { APPEARANCE, useSettings } from '../stores/settings';
 import { Backdrop } from './Backdrop';
-import { Figure3D, FigureFlat } from './Figure';
+import { facing, Figure3D, FigureFlat, turned } from './Figure';
 
 /** Merkt sich, welche Bilder geladen werden, und tut so, als wären sie so groß. */
 let size = [64, 64];
@@ -27,56 +27,92 @@ beforeEach(() => {
   useSettings.setState({ reducedMotion: false, appearance: APPEARANCE });
   useGame.setState({ slots: {} });
 });
-afterEach(() => vi.unstubAllGlobals());
-
-const part = (key: string) => document.querySelector(`.dbl-figure__part--${key}`)!;
-const position = (key: string) => (part(key).lastElementChild as HTMLElement).style.backgroundPosition;
-
-it('jeder Körperteil zeigt seine Stelle im Skin, schmale Arme sind drei Punkte breit', async () => {
-  const { rerender } = render(<Figure3D look={{ skin: 'a.png', model: 'classic' }} height={320} label="Figur" />);
-  await act(async () => undefined);
-  const front = (key: string) => part(key).querySelectorAll<HTMLElement>('.dbl-figure__face')[5]!;
-  expect(front('head').style).toMatchObject({ width: '8em', height: '8em', backgroundPosition: '-8em -8em' });
-  expect(front('armR').style).toMatchObject({ width: '4em', height: '12em', backgroundPosition: '-44em -20em' });
-  expect(front('armL').style.backgroundPosition).toBe('-36em -52em');
-  rerender(<Figure3D look={{ skin: 'a.png', model: 'slim' }} height={320} label="Figur" />);
-  expect(front('armR').style.width).toBe('3em');
-  expect(position('head')).not.toBe('');
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-it('alte Skins (64 × 32) haben links keine eigenen Teile: gespiegelt von rechts, ohne zweite Schicht', async () => {
-  size = [64, 32];
-  render(<Figure3D look={{ skin: 'alt.png' }} height={320} label="Figur" />);
-  await act(async () => undefined);
-  const faces = part('armL').querySelectorAll<HTMLElement>('.dbl-figure__face');
-  expect(faces).toHaveLength(6);
-  expect(faces[5]!.style.backgroundPosition).toBe('-44em -20em');
-  expect(faces[5]!.style.transform).toContain('scaleX(-1)');
-  // Die zweite Schicht hat dort nur der Kopf.
-  expect(part('head').querySelectorAll('.dbl-figure__face')).toHaveLength(12);
+it('lässt sich drehen, aber nicht auf den Kopf', () => {
+  expect(turned({ yaw: 28, pitch: -8 }, 15, 0)).toEqual({ yaw: 43, pitch: -8 });
+  expect(turned({ yaw: 28, pitch: 30 }, 0, 8).pitch).toBe(35);
+  expect(turned({ yaw: 28, pitch: -30 }, 0, -8).pitch).toBe(-35);
+  // Nach vorn geht es auf dem kürzesten Weg.
+  expect([facing({ yaw: 208, pitch: 0 }).yaw, facing({ yaw: -100, pitch: 0 }).yaw]).toEqual([376, 16]);
 });
 
-it('lässt sich drehen, mit Maus und Pfeiltasten, aber nicht auf den Kopf', () => {
+it('bewegt sich laufend, steht aber still, wenn man das will oder ein Spiel läuft', async () => {
+  const painted = vi.fn();
+  const pixels = new Uint8ClampedArray(64 * 64 * 4).fill(200);
+  const ctx = new Proxy({} as Record<string, unknown>, { get: (o, k) => o[k as string] ?? (k === 'getImageData' ? () => ({ data: pixels }) : k === 'clearRect' ? painted : () => undefined), set: (o, k, v) => ((o[k as string] = v), true) });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+  vi.stubGlobal('cancelAnimationFrame', () => frames.splice(0));
+  const run = (time: number) => frames.splice(0).forEach((f) => f(time));
   render(<Figure3D look={{}} height={320} label="Figur" />);
+  await act(async () => undefined);
   const figure = screen.getByRole('img', { name: 'Figur' });
-  figure.setPointerCapture = () => undefined;
-  const space = figure.firstElementChild as HTMLElement;
-  expect(space.style.transform).toBe('rotateX(-8deg) rotateY(28deg)');
-  fireEvent.keyDown(figure, { key: 'ArrowRight' });
-  expect(space.style.transform).toBe('rotateX(-8deg) rotateY(43deg)');
-  for (let n = 0; n < 10; n++) fireEvent.keyDown(figure, { key: 'ArrowDown' });
-  expect(space.style.transform).toBe('rotateX(35deg) rotateY(43deg)');
-});
-
-it('steht still, wenn man das will oder ein Spiel läuft', () => {
-  render(<Figure3D look={{}} height={320} label="Figur" />);
-  const figure = screen.getByRole('img', { name: 'Figur' });
-  expect(figure).not.toHaveClass('dbl-figure--still');
+  act(() => run(1000));
+  act(() => run(1010));
+  act(() => run(1040));
+  // Nicht öfter als nötig.
+  expect(painted).toHaveBeenCalledTimes(2);
   act(() => useGame.getState().onStatus('x', 'running', false));
-  expect(figure).toHaveClass('dbl-figure--still');
+  expect(painted).toHaveBeenCalledTimes(3);
+  expect(frames).toHaveLength(0);
+  // Drehen geht trotzdem.
+  fireEvent.keyDown(figure, { key: 'ArrowRight' });
+  expect(painted).toHaveBeenCalledTimes(4);
   act(() => useGame.setState({ slots: {} }));
+  expect(frames).toHaveLength(1);
   act(() => useSettings.getState().setAppearance({ figureMoves: false }));
-  expect(figure).toHaveClass('dbl-figure--still');
+  expect(frames).toHaveLength(0);
+});
+
+it('winkt, blinzelt, lächelt und schickt einen Kuss, und hört wieder auf', () => {
+  vi.useFakeTimers();
+  try {
+    render(<Figure3D look={{}} height={320} label="Figur" behind gestures />);
+    const figure = screen.getByRole('img', { name: 'Figur' });
+    for (const [name, kind] of [
+      ['Winken', 'wave'],
+      ['Blinzeln', 'blink'],
+      ['Anlächeln', 'smile'],
+      ['Kuss', 'kiss'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(figure.dataset.gesture).toBe(kind);
+    }
+    act(() => void vi.advanceTimersByTime(3300));
+    expect(figure.dataset.gesture).toBeUndefined();
+    // Anfassen geht vor.
+    fireEvent.click(screen.getByRole('button', { name: 'Kuss' }));
+    figure.setPointerCapture = () => undefined;
+    fireEvent.pointerDown(figure);
+    expect(figure.dataset.gesture).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('grüßt einmal, wenn der Launcher aufgeht, aber nicht, wenn die Figur stillstehen soll', () => {
+  vi.useFakeTimers();
+  try {
+    act(() => useSettings.getState().setAppearance({ figureMoves: false }));
+    const first = render(<Figure3D look={{}} height={320} label="Figur" greets />);
+    const waves = () => screen.getByRole('img', { name: 'Figur' }).dataset.gesture === 'wave';
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(waves()).toBe(false);
+    act(() => useSettings.getState().setAppearance({ figureMoves: true }));
+    act(() => void vi.advanceTimersByTime(1300));
+    expect(waves()).toBe(true);
+    first.unmount();
+    render(<Figure3D look={{}} height={320} label="Figur" greets />);
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(waves()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('flach zeigt jede Karte dieselben sechs Teile', async () => {

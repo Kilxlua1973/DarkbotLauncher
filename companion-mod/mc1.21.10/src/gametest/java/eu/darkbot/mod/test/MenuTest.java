@@ -75,6 +75,7 @@ public final class MenuTest implements FabricClientGameTest {
             game.runOnClient(mc -> {
                 if (mc.screen != null) mc.setScreen(null);
                 for (Feature f : Features.all()) f.reset();
+                Features.SMOOTH.pace = 1;
                 // The notes about new recipes would cover a quarter of every picture.
                 Features.NO_POPUPS.set(true);
                 mc.options.setCameraType(CameraType.FIRST_PERSON);
@@ -570,6 +571,26 @@ public final class MenuTest implements FabricClientGameTest {
             command("tellraw @a \"Mit Uhrzeit\"", "title @a actionbar \"Aktionsleiste\"");
             picture("51-spielteile-verschoben");
         });
+        step("soft hotbar, chat and list", () -> {
+            command("scoreboard objectives setdisplay list punkte");
+            slow(true);
+            game.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
+            slow(false);
+            game.waitTicks(40);
+            slow(true);
+            game.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(8));
+            command("tellraw @a \"Diese Zeile schiebt sich herein\"");
+            input.holdKey(InputConstants.KEY_TAB);
+            game.waitTicks(3);
+            game.takeScreenshot("54-weich-unterwegs");
+            yes(game.computeOnClient(mc -> Features.SMOOTH.chat(System.nanoTime())) > 0, "the chat does not move");
+            slow(false);
+            until(() -> game.computeOnClient(mc -> Features.SMOOTH.chat(System.nanoTime())) == 0, "the chat never arrives");
+            game.waitTicks(40);
+            picture("55-weich-fertig");
+            input.releaseKey(InputConstants.KEY_TAB);
+            game.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
+        });
         step("player list", () -> {
             command("scoreboard objectives setdisplay list punkte");
             input.holdKey(InputConstants.KEY_TAB);
@@ -645,6 +666,16 @@ public final class MenuTest implements FabricClientGameTest {
             yes(screen(InventoryScreen.class::isInstance), "still open");
             picture("61-inventar-suche");
         });
+        step("soft windows", () -> {
+            slow(true);
+            game.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
+            game.waitTicks(1);
+            game.takeScreenshot("67-weich-inventar");
+            yes(opens() < 1, "the window is there at once");
+            slow(false);
+            until(() -> opens() == 1, "the window never opens");
+            picture("68-weich-inventar-fertig");
+        });
         step("shulker", () -> {
             on(Features.SHINY_POTIONS);
             game.setScreen(() -> new InventoryScreen(Minecraft.getInstance().player));
@@ -686,6 +717,23 @@ public final class MenuTest implements FabricClientGameTest {
             game.setScreen(() -> null);
             picture("66-wieder-normal");
         });
+    }
+
+    /** The soft movements so slow that a picture catches them. */
+    private void slow(boolean slow) {
+        game.runOnClient(mc -> Features.SMOOTH.pace = slow ? 0.02 : 1);
+    }
+
+    private float opens() {
+        return game.computeOnClient(mc -> Features.SMOOTH.window(System.nanoTime()));
+    }
+
+    private void until(java.util.function.BooleanSupplier done, String what) {
+        for (int i = 0; i < 400; i++) {
+            if (done.getAsBoolean()) return;
+            game.waitTicks(1);
+        }
+        throw new AssertionError(what);
     }
 
     /** A card on the page with the capes. */

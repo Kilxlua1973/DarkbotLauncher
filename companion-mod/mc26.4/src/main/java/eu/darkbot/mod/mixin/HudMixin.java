@@ -8,6 +8,7 @@ import eu.darkbot.mod.hud.Part;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.McCanvas;
 import eu.darkbot.mod.mc.Names;
+import eu.darkbot.mod.mc.Soft;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
@@ -103,11 +104,20 @@ abstract class HudMixin {
 
     @WrapMethod(method = "extractChat")
     private void darkbot$chat(GuiGraphicsExtractor g, Operation<Void> draw) {
-        part(Features.CHAT, g, draw);
+        Soft.chat(g, () -> part(Features.CHAT, g, draw));
     }
 
     @WrapMethod(method = "extractCrosshair")
     private void darkbot$crosshair(GuiGraphicsExtractor g, Operation<Void> draw) {
         if (!Hooks.active() || !Features.CROSSHAIR.on()) draw.call(g);
+    }
+
+    /** The second picture is the frame around the chosen place. */
+    @ModifyArg(
+        method = "extractItemHotbar",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V", ordinal = 1),
+        index = 2)
+    private int darkbot$chosen(int x) {
+        return Soft.place(x);
     }
 }

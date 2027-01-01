@@ -59,14 +59,14 @@ it('lehnt Minecraft ab, steht der Grund da und die Auswahl bleibt', async () => 
 
 it('zeigt das Cape mit und führt zur Seite „Capes“', async () => {
   const { container } = open([]);
-  const shows = (part: string) => waitFor(() => expect(container.querySelector('.dbl-figure__part--cape')?.innerHTML).toContain(part));
+  const shows = (part: string) => waitFor(() => expect(container.querySelector<HTMLElement>('.dbl-figure')?.dataset.cape).toContain(part));
   await shows(`${TEXTURE}c1`);
   await userEvent.click(screen.getByRole('button', { name: 'Cape wechseln' }));
   expect(useNav.getState().page).toBe('capes');
   cleanup();
   // Das eigene geht vor, denn so sieht man sich selbst im Spiel.
   const own = open([], { capes_list: { capes: [{ id: 'mein', name: 'Glut', addedAt: 1, wings: true }], worn: 'mein', favourites: [] } });
-  await waitFor(() => expect(own.container.querySelector('.dbl-figure__part--cape')?.innerHTML).toContain('/cape/-/mein'));
+  await waitFor(() => expect(own.container.querySelector<HTMLElement>('.dbl-figure')?.dataset.cape).toContain('/cape/-/mein'));
 });
 
 it('umbenennen, schmale Arme, löschen und zurückholen', async () => {

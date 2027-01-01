@@ -7,6 +7,7 @@ import eu.darkbot.mod.Features;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.McCanvas;
 import eu.darkbot.mod.mc.Names;
+import eu.darkbot.mod.mc.Soft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.network.chat.Component;
@@ -28,7 +29,7 @@ abstract class TabListMixin {
         if (!Hooks.active()) {
             draw.call(g, width, scores, shown);
         } else if (Features.TAB_LIST.begin(c)) {
-            draw.call(g, width, scores, shown);
+            Soft.list(g, () -> draw.call(g, width, scores, shown));
             Features.TAB_LIST.end(c);
         }
     }
