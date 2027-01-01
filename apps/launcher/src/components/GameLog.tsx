@@ -150,7 +150,7 @@ export function GameLog({ id }: { id: string }) {
             <div key={i} className="text-sm">
               <p>{t(`crash.${f.code}.cause` as MessageKey, wordsOf(f, t))}</p>
               <p className="text-text-muted">{t(`crash.${f.code}.fix` as MessageKey, wordsOf(f, t))}</p>
-              {f.code === 'LOADER_TOO_OLD' && <UpdateLoader id={id} />}
+              {f.code === 'LOADER_TOO_OLD' && f.mismatch && <UpdateLoader id={id} needs={f.mismatch.wants} />}
             </div>
           ))}
         </div>

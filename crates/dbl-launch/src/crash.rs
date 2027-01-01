@@ -162,10 +162,14 @@ pub fn analyze(lines: &[String], exit_code: Option<i32>, stopped_by_user: bool) 
         }
     }
     let mut wrong: Vec<Finding> = Vec::new();
-    for (id, m) in lines.iter().filter_map(|l| mismatch(l)) {
+    for (id, mut m) in lines.iter().filter_map(|l| mismatch(l)) {
+        if id == "java" {
+            m.what = "Java".into();
+        }
         let code = match id.as_str() {
             "fabricloader" if m.or_later => "LOADER_TOO_OLD",
-            "java" if m.or_later => "WRONG_JAVA",
+            // "Automatic" takes the Java of this Minecraft. A mod that wants a newer one does not get it so.
+            "java" if m.or_later && m.by == "Minecraft" => "WRONG_JAVA",
             _ => "WRONG_MOD_VERSION",
         };
         // One loader and one Java for all: the first is enough. Mods can be wrong one by one.
@@ -255,8 +259,11 @@ mod tests {
         let f = analyze(&lines(&format!("{other}\n{real}")), Some(1), false);
         assert_eq!(f, vec![found("WRONG_MOD_VERSION", &sodium), found("LOADER_TOO_OLD", &loader)]);
 
-        let java = "\t - Mod 'Lampe' (lampe) 1.0 requires version 21 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 17!";
+        let java = "\t - Mod 'Minecraft' (minecraft) 1.21.10 requires version 21 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 17!";
         assert_eq!(analyze(&lines(java), Some(1), false), vec![Finding::new("WRONG_JAVA", Some("21".into()))]);
+
+        let f = analyze(&lines(&java.replace("'Minecraft' (minecraft)", "'Lampe' (lampe)")), Some(1), false);
+        assert_eq!((f[0].code, f[0].mismatch.as_ref().unwrap().what.as_str()), ("WRONG_MOD_VERSION", "Java"));
 
         let many: String =
             (0..9).map(|n| other.replace("bob", "x").replace("Bob's Mod", &format!("M{n}")) + "\n").collect();

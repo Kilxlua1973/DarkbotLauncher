@@ -114,6 +114,7 @@ fn the_oldest_loader_a_mod_works_with() {
     for other in [r#""*""#, r#"">=0.14 <0.16""#, r#"[">=0.14", ">=0.15"]"#, r#"">=x""#, "5", r#"">=""#] {
         assert_eq!(min(other), None, "{other}");
     }
+    assert_eq!(min(r#"">=0.19.5"}, "environment":"server", "x":{"y":1"#), None, "only for servers");
 }
 
 #[test]

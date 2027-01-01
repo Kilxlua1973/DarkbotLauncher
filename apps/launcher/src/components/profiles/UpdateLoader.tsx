@@ -9,8 +9,16 @@ import { useGame } from '../../stores/game';
 import { notify } from '../../stores/notices';
 import { useGameErrorText } from '../gameText';
 
-/** Die neue Version, oder null: Es gibt keine neuere (oder das Profil hat inzwischen einen anderen Loader). */
-async function updateFabric(id: string): Promise<string | null> {
+const numbers = (v: string) => (v.split(/[-+]/)[0] ?? '').split('.').map((n) => Number(n) || 0);
+function isOlder(a: string, b: string): boolean {
+  const [x, y] = [numbers(a), numbers(b)];
+  const i = y.findIndex((n, at) => n !== (x[at] ?? 0));
+  return i !== -1 && (x[i] ?? 0) < (y[i] ?? 0);
+}
+
+/** Die neue Version, oder null: Es gibt keine neuere, sie reicht den Mods nicht, oder das Profil hat
+ * inzwischen einen anderen Loader. Dann ändert sich nichts. */
+async function updateFabric(id: string, needs: string): Promise<string | null> {
   const { game } = await getInstance(id);
   if (game.loader.kind !== 'fabric') return null;
   const list = await listLoaderVersions('fabric', game.minecraft);
@@ -18,18 +26,19 @@ async function updateFabric(id: string): Promise<string | null> {
   // Die Liste beginnt mit der neuesten. Was nicht darin steht, ist älter als alles, was es noch gibt.
   const at = (v: string | null | undefined) => list.findIndex((l) => l.version === v);
   const now = at(game.loader.version);
-  if (version === '' || (now !== -1 && now <= at(version))) return null;
+  if (version === '' || isOlder(version, needs) || (now !== -1 && now <= at(version))) return null;
   await updateInstance(id, { game: { minecraft: game.minecraft, loader: { kind: 'fabric', version } } });
   return version;
 }
 
-export function UpdateLoader({ id }: { id: string }) {
+/** `needs`: Mindestens diese Version muss es sein. */
+export function UpdateLoader({ id, needs }: { id: string; needs: string }) {
   const t = useT();
   const qc = useQueryClient();
   const errText = useGameErrorText();
   const busy = useGame((s) => (s.slots[id]?.status ?? 'idle') !== 'idle');
   const update = useMutation({
-    mutationFn: () => updateFabric(id),
+    mutationFn: () => updateFabric(id, needs),
     onSuccess: async (version) => {
       if (version === null) return notify(t('loader.noNewer'), { bad: true });
       notify(t('loader.updated', { version }));

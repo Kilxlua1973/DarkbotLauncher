@@ -252,7 +252,7 @@ export const en: Record<MessageKey, string> = {
   'crash.WRONG_MOD_VERSION.fix': 'Open the “Mods” tab of the profile and choose another version of {by}. If {what} is a mod itself, updating it often helps too.',
   'loader.update': 'Update Fabric Loader',
   'loader.updated': 'Fabric Loader {version} is set. You can start the game again.',
-  'loader.noNewer': 'There is no newer finished Fabric Loader for this Minecraft version.',
+  'loader.noNewer': 'There is no newer finished Fabric Loader that fits for this Minecraft version yet.',
   'crash.GRAPHICS_DRIVER.cause': 'The graphics driver cannot do what this Minecraft version needs (OpenGL or Vulkan).',
   'crash.GRAPHICS_DRIVER.fix': 'Update the graphics driver from the maker’s site (NVIDIA, AMD, Intel). On a very old computer, use an older Minecraft version.',
   'crash.XRANDR_MISSING.cause': 'On Linux, old Minecraft versions need the program “xrandr”. It is missing.',

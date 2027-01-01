@@ -323,7 +323,12 @@ fn fabric_meta(v: &Value) -> Found {
         authors: v.get("authors").and_then(Value::as_array).into_iter().flatten().filter_map(person).take(6).collect(),
         icon,
         needs,
-        min_loader: v.get("depends").and_then(|d| d.get("fabricloader")).and_then(at_least),
+        // A mod only for servers is not loaded here, so it cannot stop the start.
+        min_loader: v
+            .get("depends")
+            .filter(|_| v.get("environment").and_then(Value::as_str) != Some("server"))
+            .and_then(|d| d.get("fabricloader"))
+            .and_then(at_least),
         provides: strings(v.get("provides")).chain(id.clone()).collect(),
         id,
         ..Meta::default()

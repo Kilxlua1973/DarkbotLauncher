@@ -197,7 +197,7 @@ export function ContentTab({ profile, kind, world = null }: { profile: InstanceV
           {view.loaderTooOld && (
             <Note>
               {t('content.loaderTooOld', { by: view.loaderTooOld.neededBy.join(', '), needs: view.loaderTooOld.needs, has: view.loaderTooOld.has })}
-              <UpdateLoader id={profile.id} />
+              <UpdateLoader id={profile.id} needs={view.loaderTooOld.needs} />
             </Note>
           )}
           {lacking.length > 0 && (

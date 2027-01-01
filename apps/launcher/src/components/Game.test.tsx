@@ -86,6 +86,16 @@ describe('GameLog', () => {
     }
   });
 
+  it('leaves the loader alone when the newest finished one is still too old', async () => {
+    instance.getInstance.mockResolvedValue({ game: { minecraft: '1.21.10', loader: { kind: 'fabric', version: '0.19.2' } } });
+    versions.listLoaderVersions.mockResolvedValue([{ version: '0.19.10-beta.1', stable: false }, { version: '0.19.9', stable: true }, { version: '0.19.2', stable: true }]);
+    crashed([{ ...LOADER, mismatch: { ...LOADER.mismatch, wants: '0.19.10' } }]);
+    renderIt(<GameLog id="i" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Fabric Loader aktualisieren' }));
+    expect(instance.updateInstance).not.toHaveBeenCalled();
+    expect(useNotices.getState().list[0]?.text).toContain('gibt es für diese Minecraft-Version noch nicht');
+  });
+
   it('names every mod with a wrong version', () => {
     const wrong = (by: string) => ({ code: 'WRONG_MOD_VERSION', detail: null, mismatch: { by, what: 'Sodium', wants: 'any 0.5.x version', orLater: false, has: '0.6.13' } });
     crashed([wrong('Lampe'), wrong('Berg')]);

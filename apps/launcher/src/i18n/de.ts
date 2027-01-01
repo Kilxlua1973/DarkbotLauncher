@@ -251,7 +251,7 @@ export const de = {
   'crash.WRONG_MOD_VERSION.fix': 'Öffne im Profil den Reiter „Mods“ und wähle für {by} eine andere Fassung. Ist {what} selbst ein Mod, hilft oft auch, ihn zu aktualisieren.',
   'loader.update': 'Fabric Loader aktualisieren',
   'loader.updated': 'Fabric Loader {version} ist eingestellt. Du kannst das Spiel wieder starten.',
-  'loader.noNewer': 'Es gibt keinen neueren fertigen Fabric Loader für diese Minecraft-Version.',
+  'loader.noNewer': 'Einen neueren fertigen Fabric Loader, der passt, gibt es für diese Minecraft-Version noch nicht.',
   'crash.GRAPHICS_DRIVER.cause': 'Der Grafiktreiber kann nicht, was diese Minecraft-Version braucht (OpenGL oder Vulkan).',
   'crash.GRAPHICS_DRIVER.fix': 'Aktualisiere den Grafiktreiber von der Seite des Herstellers (NVIDIA, AMD, Intel). Ist der Computer sehr alt, nimm eine ältere Minecraft-Version.',
   'crash.XRANDR_MISSING.cause': 'Alte Minecraft-Versionen brauchen unter Linux das Programm „xrandr“. Es fehlt.',
