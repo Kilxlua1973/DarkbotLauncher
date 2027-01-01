@@ -123,7 +123,7 @@ async fn change(
         "UNEXPECTED_RESPONSE" => err("SKIN_REJECTED", e.message),
         _ => e.into(),
     });
-    noted("Skin oder Umhang ändern", changed)
+    noted("Skin oder Cape ändern", changed)
 }
 
 /// Puts on a skin from the collection.

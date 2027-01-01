@@ -1,14 +1,21 @@
-//! Wires the line to the DarkBot menu in a running game ([`dbl_launch::link`]) to the accounts.
+//! Wires the line to the DarkBot menu in a running game ([`dbl_launch::link`]) to the accounts and
+//! to the player's own capes.
 
 use dbl_auth::launch::TokenMasker;
-use dbl_launch::link::{Answers, LinkAccount, LinkSession, Refusal};
+use dbl_launch::link::{Answers, LinkAccount, LinkCape, LinkSession, Refusal};
 use tauri::{AppHandle, Emitter, Manager};
+use uuid::Uuid;
 
 use crate::accounts::{AccountsState, CommandError};
+use crate::capes::{self, Capes};
+use crate::content::blocking;
+use crate::downloads;
 use crate::shell::show_main;
 
 /// The window opens the sign-in when it hears this.
 const LOGIN_EVENT: &str = "account-login-wanted";
+/// … and the page with the capes when it hears this.
+const CAPES_EVENT: &str = "capes-wanted";
 
 /// The launcher as the menu in one running game sees it.
 pub struct GameLine {
@@ -26,6 +33,12 @@ fn refusal(e: &CommandError) -> Refusal {
         other => other,
     };
     Refusal::new(code, e.message.clone())
+}
+
+/// Everything about capes happens on this computer: what goes wrong is told in our words.
+fn cape_refusal(e: downloads::CommandError) -> Refusal {
+    log::warn!("Capes im Spiel: {} {}", e.code, e.message);
+    Refusal::new(e.code, e.message)
 }
 
 impl Answers for GameLine {
@@ -54,6 +67,29 @@ impl Answers for GameLine {
     async fn login(&self) -> Result<(), Refusal> {
         show_main(&self.app);
         let _ = self.app.emit(LOGIN_EVENT, ());
+        Ok(())
+    }
+
+    async fn capes(&self) -> Result<Vec<LinkCape>, Refusal> {
+        let capes = self.app.state::<Capes>().inner().clone();
+        blocking(move || capes.for_games()).await.map_err(cape_refusal)
+    }
+
+    async fn wear(&self, cape: Option<String>) -> Result<(), Refusal> {
+        let id = match cape.as_deref().map(Uuid::parse_str) {
+            None => None,
+            Some(Ok(id)) => Some(id),
+            Some(Err(_)) => return Err(Refusal::new("CONTENT_NOT_FOUND", "unbekanntes Cape")),
+        };
+        let capes = self.app.state::<Capes>().inner().clone();
+        let all = blocking(move || capes.wear(id)).await.map_err(cape_refusal)?;
+        capes::tell(&self.app, &all);
+        Ok(())
+    }
+
+    async fn cape_page(&self) -> Result<(), Refusal> {
+        show_main(&self.app);
+        let _ = self.app.emit(CAPES_EVENT, ());
         Ok(())
     }
 }

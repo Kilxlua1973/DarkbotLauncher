@@ -13,6 +13,7 @@ use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, State, UriSchemeContext, UriSchemeResponder, Wry};
 use uuid::Uuid;
 
+use crate::capes::Capes;
 use crate::content::{blocking, game_dir, icon, icon_place};
 use crate::downloads::CommandError;
 use crate::game::{err, GameState};
@@ -49,6 +50,10 @@ async fn load(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
         return blocking(move || Ok(crate::skins::file(&dirs, &name).and_then(|p| std::fs::read(p).ok())))
             .await
             .ok()?;
+    }
+    if what == "cape" {
+        let capes = app.try_state::<Capes>()?.inner().clone();
+        return blocking(move || Ok(capes.file(&name).and_then(|p| std::fs::read(p).ok()))).await.ok()?;
     }
     if what == "hintergrund" {
         let file = background(state.dirs(), &name)?;

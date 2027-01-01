@@ -1,10 +1,12 @@
 //! The line between the launcher and the DarkBot menu in the game it started: which accounts
-//! there are and, when the player picks one, what the game needs to go on as that one.
+//! there are and, when the player picks one, what the game needs to go on as that one. And the
+//! player's own capes, which only they see.
 //!
 //! - Only on this computer (127.0.0.1) and only while this game runs.
 //! - The game gets the port and a key in an environment variable (not in the command, which every
 //!   program on the computer can read). The key opens one line, once.
-//! - One JSON object per line. Nothing of it is logged; a new token goes to the
+//! - One JSON object per line: questions of the game with a number, our answers with the same one,
+//!   and what we say without being asked (`tell`). Nothing of it is logged; a new token goes to the
 //!   [`dbl_auth::launch::TokenMasker`] before it goes to the game (that is up to [`Answers`]).
 //!
 //! The other end is `companion-mod/common/…/link/Launcher.java`.
@@ -21,7 +23,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 /// `<port>:<key>`
@@ -54,6 +56,14 @@ pub struct LinkSession {
     pub client_id: Option<String>,
 }
 
+/// One of the player's own capes: a picture on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkCape {
+    pub id: String,
+    pub name: String,
+    pub file: String,
+}
+
 /// A "no" with a code the menu has its own words for, and words in case it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -73,6 +83,12 @@ pub trait Answers: Send + Sync + 'static {
     fn session(&self, account: String) -> impl Future<Output = Result<LinkSession, Refusal>> + Send;
     /// Shows the launcher where an account can be added.
     fn login(&self) -> impl Future<Output = Result<(), Refusal>> + Send;
+    /// The player's own capes.
+    fn capes(&self) -> impl Future<Output = Result<Vec<LinkCape>, Refusal>> + Send;
+    /// Puts one of them on, or takes it off. Every game hears it over the `cape` of [`Link::serve`].
+    fn wear(&self, cape: Option<String>) -> impl Future<Output = Result<(), Refusal>> + Send;
+    /// Shows the launcher where capes are made.
+    fn cape_page(&self) -> impl Future<Output = Result<(), Refusal>> + Send;
 }
 
 pub struct Link {
@@ -89,6 +105,8 @@ struct Question {
     key: String,
     #[serde(default)]
     account: String,
+    #[serde(default)]
+    cape: String,
 }
 
 type Line = (BufReader<OwnedReadHalf>, OwnedWriteHalf, Question);
@@ -112,14 +130,17 @@ impl Link {
         format!("{}:{}", self.port, self.key)
     }
 
-    /// Waits for the game and answers it until it hangs up. Drop the future when the game has ended.
-    pub async fn serve(self, answers: impl Answers) {
+    /// Waits for the game and answers it until it hangs up. `cape` is the own cape that is on right
+    /// now: the game hears it at the start and with every change. Drop the future when the game has
+    /// ended.
+    pub async fn serve(self, answers: impl Answers, cape: watch::Receiver<Option<LinkCape>>) {
         let (reader, writer, hello) = self.game().await;
         // From here on nobody else gets in.
         let answers = Arc::new(answers);
         let (tx, rx) = mpsc::channel::<String>(AT_ONCE);
         tokio::select! {
-            () = questions(reader, hello, answers, tx) => {}
+            () = questions(reader, hello, answers, tx.clone(), cape.clone()) => {}
+            () = tell(cape, tx) => {}
             () = write(writer, rx) => {}
         }
     }
@@ -171,6 +192,7 @@ async fn questions<A: Answers>(
     hello: Question,
     answers: Arc<A>,
     tx: mpsc::Sender<String>,
+    cape: watch::Receiver<Option<LinkCape>>,
 ) {
     let mut working = JoinSet::new();
     let mut question = Some(hello);
@@ -179,12 +201,24 @@ async fn questions<A: Answers>(
         while working.len() >= AT_ONCE {
             working.join_next().await;
         }
-        let (answers, tx) = (answers.clone(), tx.clone());
+        let (answers, tx, cape) = (answers.clone(), tx.clone(), cape.clone());
         working.spawn(async move {
-            let _ = tx.send(answer(q, &*answers).await).await;
+            let _ = tx.send(answer(q, &*answers, &cape).await).await;
         });
         question = next(&mut reader).await;
     }
+}
+
+/// Every change of the own cape, wherever it was made: in the launcher or in another game.
+async fn tell(mut cape: watch::Receiver<Option<LinkCape>>, tx: mpsc::Sender<String>) {
+    while cape.changed().await.is_ok() {
+        let line = json!({ "tell": "cape", "cape": *cape.borrow_and_update() });
+        if tx.send(format!("{line}\n")).await.is_err() {
+            break;
+        }
+    }
+    // Nothing more to say; the questions go on.
+    std::future::pending().await
 }
 
 async fn write(mut to: OwnedWriteHalf, mut rx: mpsc::Receiver<String>) {
@@ -195,9 +229,11 @@ async fn write(mut to: OwnedWriteHalf, mut rx: mpsc::Receiver<String>) {
     }
 }
 
-async fn answer(q: Question, answers: &impl Answers) -> String {
+async fn answer(q: Question, answers: &impl Answers, cape: &watch::Receiver<Option<LinkCape>>) -> String {
     let found: Result<Value, Refusal> = match q.ask.as_str() {
-        "hello" | "accounts" => answers.accounts().await.map(|accounts| json!({ "accounts": accounts })),
+        "hello" | "accounts" => {
+            answers.accounts().await.map(|accounts| json!({ "accounts": accounts, "cape": *cape.borrow() }))
+        }
         "session" => answers.session(q.account).await.map(|s| {
             let mut out = json!({ "name": s.name, "uuid": s.uuid, "token": s.token.expose() });
             for (field, value) in [("xuid", s.xuid), ("clientId", s.client_id)] {
@@ -208,6 +244,9 @@ async fn answer(q: Question, answers: &impl Answers) -> String {
             out
         }),
         "login" => answers.login().await.map(|()| json!({})),
+        "capes" => answers.capes().await.map(|capes| json!({ "capes": capes })),
+        "cape" => answers.wear(Some(q.cape).filter(|c| !c.is_empty())).await.map(|()| json!({})),
+        "capepage" => answers.cape_page().await.map(|()| json!({})),
         _ => Err(Refusal::new("UNKNOWN", "Das kennt dieser Launcher noch nicht.")),
     };
     let line = match found {
@@ -221,7 +260,11 @@ async fn answer(q: Question, answers: &impl Answers) -> String {
 mod tests {
     use super::*;
 
-    struct Fake;
+    struct Fake(watch::Sender<Option<LinkCape>>);
+
+    fn stripes() -> LinkCape {
+        LinkCape { id: "s".into(), name: "Streifen".into(), file: "/capes/s.png".into() }
+    }
 
     impl Answers for Fake {
         async fn accounts(&self) -> Result<Vec<LinkAccount>, Refusal> {
@@ -243,6 +286,19 @@ mod tests {
         }
 
         async fn login(&self) -> Result<(), Refusal> {
+            Ok(())
+        }
+
+        async fn capes(&self) -> Result<Vec<LinkCape>, Refusal> {
+            Ok(vec![stripes()])
+        }
+
+        async fn wear(&self, cape: Option<String>) -> Result<(), Refusal> {
+            self.0.send_replace(cape.map(|_| stripes()));
+            Ok(())
+        }
+
+        async fn cape_page(&self) -> Result<(), Refusal> {
             Ok(())
         }
     }
@@ -275,7 +331,8 @@ mod tests {
         let link = Link::open().await.unwrap();
         let value = link.value();
         let (port, key) = value.split_once(':').unwrap();
-        (port.parse().unwrap(), key.to_string(), tokio::spawn(link.serve(Fake)))
+        let (cape, on) = watch::channel(None);
+        (port.parse().unwrap(), key.to_string(), tokio::spawn(link.serve(Fake(cape), on)))
     }
 
     #[tokio::test]
@@ -285,7 +342,7 @@ mod tests {
         let mut game = Game::connect(port).await;
         game.say(json!({ "id": 1, "ask": "hello", "key": key, "version": "26.4.1" })).await;
         let list = json!([{ "id": "a", "name": "Eins", "uuid": "0a", "active": true }]);
-        assert_eq!(game.hear().await.unwrap(), json!({ "id": 1, "ok": { "accounts": list } }));
+        assert_eq!(game.hear().await.unwrap(), json!({ "id": 1, "ok": { "accounts": list, "cape": null } }));
         game.say(json!({ "id": 2, "ask": "session", "account": "a" })).await;
         assert_eq!(
             game.hear().await.unwrap(),
@@ -300,6 +357,28 @@ mod tests {
         assert_eq!(game.hear().await.unwrap(), json!({ "id": 4, "ok": {} }));
         game.say(json!({ "id": 5, "ask": "delete everything" })).await;
         assert_eq!(game.hear().await.unwrap()["error"]["code"], "UNKNOWN");
+    }
+
+    #[tokio::test]
+    async fn own_capes_and_every_change_of_them() {
+        let (port, key, _task) = start().await;
+        let mut game = Game::connect(port).await;
+        game.say(json!({ "id": 1, "ask": "hello", "key": key })).await;
+        game.hear().await.unwrap();
+        game.say(json!({ "id": 2, "ask": "capes" })).await;
+        let cape = json!({ "id": "s", "name": "Streifen", "file": "/capes/s.png" });
+        assert_eq!(game.hear().await.unwrap(), json!({ "id": 2, "ok": { "capes": [cape.clone()] } }));
+        // On, in the list of the accounts too, and off again. Told without being asked.
+        for (id, name, on) in [(3, "s", cape), (5, "", Value::Null)] {
+            game.say(json!({ "id": id, "ask": "cape", "cape": name })).await;
+            let both = [game.hear().await.unwrap(), game.hear().await.unwrap()];
+            assert!(both.contains(&json!({ "id": id, "ok": {} })), "{both:?}");
+            assert!(both.contains(&json!({ "tell": "cape", "cape": on })), "{both:?}");
+            game.say(json!({ "id": id + 1, "ask": "accounts" })).await;
+            assert_eq!(game.hear().await.unwrap()["ok"]["cape"], on);
+        }
+        game.say(json!({ "id": 7, "ask": "capepage" })).await;
+        assert_eq!(game.hear().await.unwrap(), json!({ "id": 7, "ok": {} }));
     }
 
     #[tokio::test]

@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod accounts;
+mod capes;
 mod companion;
 mod content;
 mod darkbot;
@@ -140,6 +141,7 @@ pub fn run() {
             app.manage(game);
             app.manage(import::ImportState::default());
             app.manage(content::ContentState::new());
+            app.manage(capes::Capes::new(&dirs));
             app.manage(downloads::DownloadsState::new(dirs));
             // A tray icon is optional (some Linux desktops have none).
             if let Err(e) = shell::setup_tray(app.handle()) {
@@ -230,6 +232,14 @@ pub fn run() {
             skins::skin_wear,
             skins::skin_reset,
             skins::cape_wear,
+            capes::capes_list,
+            capes::cape_add,
+            capes::own_cape_wear,
+            capes::cape_rename,
+            capes::cape_favourite,
+            capes::cape_delete,
+            capes::cape_restore,
+            capes::cape_template_save,
             skins::skins_list,
             skins::skin_add_file,
             skins::skin_add_worn,

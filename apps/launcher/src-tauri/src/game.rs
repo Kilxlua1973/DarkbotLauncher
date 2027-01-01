@@ -667,7 +667,10 @@ fn spawn_game(app: AppHandle, id: Uuid, run: Prepared, cancel: Cancel, store: In
             }
         }
     });
-    let link = link.map(|(line, launcher)| tauri::async_runtime::spawn(line.serve(launcher)));
+    let link = link.map(|(line, launcher)| {
+        let cape = app.state::<crate::capes::Capes>().worn();
+        tauri::async_runtime::spawn(line.serve(launcher, cape))
+    });
     tauri::async_runtime::spawn(async move {
         let started_at = now();
         let sink = pending.clone();

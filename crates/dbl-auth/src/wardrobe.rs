@@ -46,14 +46,16 @@ pub enum Change {
     NoCape,
 }
 
+/// Width and height a PNG says it has. `None`: no PNG.
+pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    let number = |at: usize| png.get(at..at + 4).map(|b| b.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)));
+    let head = png.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) && png.get(12..16) == Some(b"IHDR");
+    head.then_some((number(16)?, number(20)?))
+}
+
 /// A skin file: PNG with 64 × 64 pixels, or 64 × 32 as it was until Minecraft 1.7.
 pub fn is_skin(png: &[u8]) -> bool {
-    let number = |at: usize| png.get(at..at + 4).map(|b| b.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)));
-    png.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
-        && png.get(12..16) == Some(b"IHDR")
-        && number(16) == Some(64)
-        && matches!(number(20), Some(64 | 32))
-        && png.len() <= 256 * 1024
+    matches!(png_size(png), Some((64, 64 | 32))) && png.len() <= 256 * 1024
 }
 
 #[derive(Deserialize)]
