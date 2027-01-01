@@ -19,6 +19,7 @@ public final class FakeGame implements Game {
     public View view;
     public String server = "play.example.org";
     public String world;
+    public String realm;
     public String dimension = "minecraft:overworld";
     public double x = 128.4;
     public double y = 64;
@@ -91,6 +92,7 @@ public final class FakeGame implements Game {
     @Override public List<Label> labels() { return List.of(); }
     @Override public String server() { return server; }
     @Override public String world() { return world; }
+    @Override public String realm() { return realm; }
 
     @Override
     public Spot spot(double sx, double sy, double sz) {

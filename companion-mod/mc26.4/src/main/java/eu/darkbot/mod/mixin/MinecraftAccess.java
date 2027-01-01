@@ -57,6 +57,9 @@ public interface MinecraftAccess {
     @Accessor("reportingContext")
     void darkbot$reporting(ReportingContext reporting);
 
+    @Accessor("signalingClient")
+    MinecraftServicesSignalingService darkbot$signals();
+
     @Mutable
     @Accessor("signalingClient")
     void darkbot$signals(MinecraftServicesSignalingService signals);

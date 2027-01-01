@@ -28,7 +28,7 @@ abstract class ItemEntityMixin {
         method = "extractRenderState(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;F)V",
         at = @At("TAIL"))
     private void darkbot$ground(ItemEntity item, ItemEntityRenderState state, float partial, CallbackInfo ci) {
-        ((Lying) state).darkbot$lies(item.onGround() || item.isInWater());
+        if (state instanceof Lying l) l.darkbot$lies(item.onGround() || item.isInWater());
     }
 
     @WrapOperation(method = SUBMIT, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(FFF)V"))
@@ -44,7 +44,7 @@ abstract class ItemEntityMixin {
         }
         AABB box = state.item.getModelBoundingBox();
         boolean flat = box.getZsize() <= 0.0625;
-        boolean lies = ((Lying) state).darkbot$lies();
+        boolean lies = state instanceof Lying l && l.darkbot$lies();
         // Several of one kind lie on each other; every thing lies in its own direction.
         float half = (float) (flat ? box.getZsize() * (0.5 + 0.75 * (state.count - 1)) : box.getYsize() / 2);
         pose.translate(0, half + 0.005f, 0);

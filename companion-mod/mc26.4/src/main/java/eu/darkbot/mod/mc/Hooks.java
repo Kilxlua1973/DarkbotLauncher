@@ -28,6 +28,8 @@ public final class Hooks {
     private static boolean started;
     private static boolean failed;
     private static int cleanShot;
+    private static int shotTicks;
+    private static boolean hidesPlace;
 
     private Hooks() {}
 
@@ -53,6 +55,13 @@ public final class Hooks {
         Core.guard(Features.GLINT, Tints::glint);
         Core.guard(Features.ARROW_TRAIL, Trail::tick);
         if (Core.game().inWorld()) Connection.playing();
+        // Without a picture (a small window, no graphics) the displays must come back all the same.
+        if (cleanShot == 0) shotTicks = 0;
+        else if (++shotTicks > 20) cleanShot = 0;
+        if (hidesPlace != Features.STREAMER.hidesPlace()) {
+            hidesPlace = !hidesPlace;
+            Minecraft.getInstance().debugEntries.rebuildCurrentList();
+        }
     }
 
     public static boolean active() {
@@ -100,6 +109,11 @@ public final class Hooks {
     /** Hides everything but the world for a moment and takes the picture then. */
     static void shootClean() {
         if (cleanShot == 0) cleanShot = 3;
+    }
+
+    /** What F3 shows with „reduced debug info“ has no coordinates in it. */
+    public static boolean hidesPlace() {
+        return active() && Features.STREAMER.hidesPlace();
     }
 
     public static boolean hidesHud() {

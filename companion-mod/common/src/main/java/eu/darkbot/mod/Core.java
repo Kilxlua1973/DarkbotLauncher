@@ -26,6 +26,7 @@ public final class Core {
     private static Consumer<String> log = System.out::println;
     private static long changedAt;
     private static boolean wasInWorld;
+    private static boolean wasWindow;
     private static long lastFrame;
 
     private Core() {}
@@ -94,9 +95,13 @@ public final class Core {
             TRACKER.reset();
             Features.release();
         }
+        boolean window = game.windowOpen();
+        if (window && !wasWindow) windowOpened();
+        wasWindow = window;
         if (inWorld) TRACKER.position(game.x(), game.y(), game.z());
         TRACKER.tick();
         for (Feature f : Features.all()) if (f.on() && inWorld) guard(f, () -> f.tick(game));
+        if (inWorld && !Features.SPRINT.on()) guard(Features.SPRINT, () -> Features.SPRINT.rest(game));
         if (changedAt != 0 && System.currentTimeMillis() - changedAt > SAVE_AFTER) save();
     }
 
@@ -203,7 +208,7 @@ public final class Core {
 
     /** One of our windows or one of the game opened. */
     public static void windowOpened() {
-        if (game != null) Features.release();
+        if (game != null) Features.windowOpened();
     }
 
     static void markHere() {

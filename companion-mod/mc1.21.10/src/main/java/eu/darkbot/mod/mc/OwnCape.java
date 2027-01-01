@@ -6,6 +6,8 @@ import eu.darkbot.mod.ui.Capes;
 import eu.darkbot.mod.ui.Picture;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.Util;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -16,6 +18,7 @@ public final class OwnCape {
         ResourceLocation.fromNamespaceAndPath("darkbot", "own/wings"), ResourceLocation.withDefaultNamespace("textures/entity/equipment/wings/elytra.png"));
 
     private static Launcher.Cape cape;
+    private static CompletableFuture<Picture> loading;
     private static ClientAsset.Texture texture;
     private static boolean wings;
     private static PlayerSkin before;
@@ -27,6 +30,7 @@ public final class OwnCape {
         if (!Hooks.active() || !Core.config().on()) return skin;
         Launcher.Cape now = Core.launcher().cape();
         if (!Objects.equals(now, cape)) put(now);
+        if (loading != null && loading.isDone()) ready(loading.isCompletedExceptionally() ? null : loading.join());
         if (texture == null) return skin;
         if (skin != before) {
             before = skin;
@@ -42,12 +46,16 @@ public final class OwnCape {
         return skin.cape() != null ? skin.cape() : WINGS;
     }
 
+    /** Read beside the game: a large one would stop it for a moment. */
     private static void put(Launcher.Cape now) {
         cape = now;
         texture = null;
         before = null;
-        if (now == null) return;
-        Picture picture = McGame.picture("cape/whole/" + now.id().toLowerCase(Locale.ROOT), now.file());
+        loading = now == null ? null : CompletableFuture.supplyAsync(() -> McGame.picture("cape/whole/" + now.id().toLowerCase(Locale.ROOT), now.file()), Util.nonCriticalIoPool());
+    }
+
+    private static void ready(Picture picture) {
+        loading = null;
         if (!Capes.fits(picture)) return;
         wings = Capes.wings(picture);
         ResourceLocation id = Pictures.of(picture);

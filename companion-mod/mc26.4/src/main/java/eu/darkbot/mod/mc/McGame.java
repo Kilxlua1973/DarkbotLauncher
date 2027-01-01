@@ -281,7 +281,11 @@ public final class McGame implements Game {
 
     @Override
     public void hold(Move move, boolean down) {
-        mapping(move).setDown(down);
+        KeyMapping key = mapping(move);
+        if (key.isDown() == down) return;
+        key.setDown(down);
+        // With „toggle“ in the options every „down“ turns it round, and „up“ does nothing.
+        if (key.isDown() != down) key.setDown(!down);
     }
 
     private static InputConstants.Key key(int code) {
@@ -345,6 +349,11 @@ public final class McGame implements Game {
     public String server() {
         ServerData server = mc.getCurrentServer();
         return mc.hasSingleplayerServer() || server == null ? null : server.ip;
+    }
+
+    @Override
+    public String realm() {
+        return mc.hasSingleplayerServer() ? null : Connection.realm();
     }
 
     @Override
@@ -452,15 +461,25 @@ public final class McGame implements Game {
     }
 
     /** What the game sets up for an account at its start, once more for another one. */
-    private record Signed(User user, UserApiService api, FriendsService friends, MinecraftServicesSignalingService signals) {}
+    private record Signed(User user, UserApiService api, UserApiService.UserProperties properties, FriendsService friends, MinecraftServicesSignalingService signals) {}
 
     @Override
     public CompletableFuture<Void> use(Launcher.Session s) {
         User user = new User(s.name(), McCanvas.uuid(s.uuid()), s.token(), some(s.xuid()), some(s.clientId()));
         return CompletableFuture.supplyAsync(() -> {
             var services = MinecraftServicesDiscoveryService.create(mc.getProxy(), false, SharedConstants.getCurrentVersion().id());
-            return new Signed(user, services.createUserApiService(s.token()), services.createFriendsService(s.token()), services.createSignalingService(s.token()));
+            UserApiService api = services.createUserApiService(s.token());
+            return new Signed(user, api, properties(api), services.createFriendsService(s.token()), services.createSignalingService(s.token()));
         }, Util.nonCriticalIoPool()).thenAcceptAsync(this::use, mc);
+    }
+
+    /** Fetched beside the game, which asks for them at once and would stand still until they come. */
+    private static UserApiService.UserProperties properties(UserApiService api) {
+        try {
+            return api.fetchProperties();
+        } catch (Exception e) {
+            return UserApiService.OFFLINE_PROPERTIES;
+        }
     }
 
     private static Optional<String> some(String s) {
@@ -468,30 +487,34 @@ public final class McGame implements Game {
     }
 
     private void use(Signed to) {
-        if (mc.level != null) throw new IllegalStateException("in a world");
+        if (mc.level != null) {
+            to.signals.close();
+            throw new IllegalStateException("in a world");
+        }
         MinecraftAccess in = inside();
         mc.getPlayerSocialManager().stopOnlineMode();
+        mc.getPlayerSocialManager().getPresenceHandler().sendOfflinePresence();
         in.darkbot$friendUpdates().close();
+        if (in.darkbot$signals() != null) in.darkbot$signals().close();
         mc.getTelemetryManager().close();
         UserApiService api = to.api;
         User user = to.user;
         in.darkbot$user(user);
         in.darkbot$profile(CompletableFuture.supplyAsync(() -> mc.services().sessionService().fetchProfile(user.getProfileId(), true), Util.nonCriticalIoPool()));
         in.darkbot$userApi(api);
-        in.darkbot$properties(CompletableFuture.supplyAsync(() -> {
-            try {
-                return api.fetchProperties();
-            } catch (Exception e) {
-                return UserApiService.OFFLINE_PROPERTIES;
-            }
-        }, Util.nonCriticalIoPool()));
+        in.darkbot$properties(CompletableFuture.completedFuture(to.properties));
         RemoteFriendListUpdateHandler updates = new RemoteFriendListUpdateHandler(to.friends, mc);
         in.darkbot$friendUpdates(updates);
-        in.darkbot$social(new PlayerSocialManager(mc, api, to.friends, updates));
+        PlayerSocialManager social = new PlayerSocialManager(mc, api, to.friends, updates);
+        in.darkbot$social(social);
+        if (social.isFriendListEnabled()) updates.start();
         in.darkbot$telemetry(new ClientTelemetryManager(mc, api, user));
         in.darkbot$keys(ProfileKeyPairManager.create(api, user, mc.gameDirectory.toPath()));
         in.darkbot$reporting(ReportingContext.create(ReportEnvironment.local(), api));
         in.darkbot$signals(to.signals);
+        to.signals.addPresenceListener(social.getPresenceHandler()::updatePresenceWith);
+        to.signals.addFriendsListener(update -> updates.applyFriendUpdate(update.updateType(), update.friendDto()));
+        to.signals.start();
         RealmsClientAccess.darkbot$instance(null);
         in.darkbot$realms(new RealmsDataFetcher(RealmsClient.getOrCreate(mc)));
         mc.updateTitle();

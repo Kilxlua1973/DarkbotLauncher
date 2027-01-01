@@ -145,6 +145,10 @@ impl GameState {
         if running.contains_key(&id) {
             return Err(err("GAME_RUNNING", "Diese Instanz läuft schon."));
         }
+        // Two games in one folder write over each other's settings and worlds.
+        if self.uses_folder_of(&id, running.keys()) {
+            return Err(err("FOLDER_RUNNING", "Ein anderes Profil mit demselben Ordner läuft gerade."));
+        }
         if self.copying.lock().is_ok_and(|c| self.uses_folder_of(&id, c.iter())) {
             return Err(err("INSTANCE_BUSY", "An den Dateien der Instanz wird gerade gearbeitet."));
         }
@@ -1023,6 +1027,9 @@ mod tests {
 
         state.begin(a, Cancel::default()).unwrap();
         assert!(state.is_running(&b) && !state.is_running(&own));
+        assert_eq!(code(state.begin(b, Cancel::default())), Some("FOLDER_RUNNING"));
+        assert_eq!(code(state.begin(own, Cancel::default())), None);
+        state.finish(&own);
         assert_eq!(code(state.begin_copy(b).map(|_| ())), Some("GAME_RUNNING"));
         assert_eq!(code(state.begin_copy(own).map(|_| ())), None);
         state.finish(&a);

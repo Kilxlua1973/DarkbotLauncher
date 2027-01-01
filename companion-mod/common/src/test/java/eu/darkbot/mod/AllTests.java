@@ -507,7 +507,9 @@ public final class AllTests {
             Core.key(Keys.LEFT_ALT, false);
             same(0, g.camera);
             Core.key(Keys.LEFT_ALT, true);
-            Core.windowOpened();
+            same(1, g.camera);
+            g.windowOpen = true;
+            Core.tick();
             same(0, g.camera);
         });
         test("Dauersprint und Schleichen auf Druck", () -> {
@@ -523,6 +525,21 @@ public final class AllTests {
             Core.key(Keys.LEFT_SHIFT, true);
             Core.key(Keys.LEFT_SHIFT, false);
             same(false, g.held.get(Game.Move.SNEAK));
+            Core.key(Keys.LEFT_SHIFT, true);
+            Core.tick();
+            g.windowOpen = true;
+            Core.tick();
+            g.windowOpen = false;
+            g.held.clear();
+            Core.tick();
+            same(true, g.held.get(Game.Move.SNEAK));
+            Features.SPRINT.set(false);
+            Core.tick();
+            same(false, g.held.get(Game.Move.SNEAK));
+            same(false, g.held.get(Game.Move.SPRINT));
+            g.held.clear();
+            Core.tick();
+            yes(g.held.isEmpty(), "danach gehören die Tasten wieder dem Spiel");
             Features.SPRINT.reset();
         });
         test("Kurztexte schreiben genau einmal", () -> {
@@ -565,12 +582,74 @@ public final class AllTests {
         test("Streamer: eigener Name, andere und die Adresse", () -> {
             FakeGame g = start();
             g.server = "play.example.org:25566";
-            same(Map.of(), Features.STREAMER.hides(g));
+            String line = "Beispiel und Maximilian auf play.example.org:25566";
+            same(line, Features.STREAMER.hides(g).clean(line));
             Features.STREAMER.set(true);
-            same(Map.of("play.example.org", "•••", "Beispiel", "Streamer"), Features.STREAMER.hides(g));
+            same("Streamer und Maximilian auf •••", Features.STREAMER.hides(g).clean(line));
             Features.STREAMER.others.set(true);
             Features.STREAMER.address.set(false);
-            same(List.of("Beispiel", "Maximilian", "Max"), new ArrayList<>(Features.STREAMER.hides(g).keySet()));
+            same("Streamer und Spieler 1 auf play.example.org:25566", Features.STREAMER.hides(g).clean(line));
+            yes(Features.STREAMER.hides(g).same(Features.STREAMER.hides(g)), "gleich bleibt gleich");
+            g.players = List.of("Anna");
+            same("Maximilian, Spieler 1", Features.STREAMER.hides(g).clean("Maximilian, Anna"));
+        });
+        test("Streamer: jede Schreibweise der Adresse, und nur sie", () -> {
+            Hidden h = new Hidden(List.of(Hidden.address("Play.Example.net:25570"), Hidden.name("DarkMax", "DarkMaxLive"), Hidden.name("Max", "Spieler 1")));
+            same("•••", h.clean("play.example.net"));
+            same("Kauf auf •••/shop", h.clean("Kauf auf store.EXAMPLE.NET/shop"));
+            same("» ••• «", h.clean("» ᴇxᴀᴍᴘʟᴇ.ɴᴇᴛ «"));
+            same("www •••: los", h.clean("www example.net: los"));
+            same("notexample.net", h.clean("notexample.net"));
+            same("DarkMaxLive", h.clean("darkmax"));
+            same("DarkMaxLive und DarkMaxLive", h.clean("DarkMaxLive und DarkMax"));
+            same("Maximum, Spieler 1, [Spieler 1]", h.clean("Maximum, MAX, [max]"));
+            same(List.of(new Hidden.Span(1, 4, "Spieler 1")), h.in(" Max "));
+            same("•••", new Hidden(List.of(Hidden.address("play.example.co.uk"))).clean("example.co.uk"));
+            same("•••, 10.0.0.1", new Hidden(List.of(Hidden.address("192.0.2.17"))).clean("192.0.2.17:25565, 10.0.0.1"));
+            yes(Hidden.address("localhost:25565") == null, "kein Geheimnis");
+same("•••:25565", new Hidden(List.of(Hidden.address("[2001:db8::1]:25565"))).clean("[2001:db8::1]:25565"));
+            same("zu ••• los", new Hidden(List.of(Hidden.address("wohnzimmer"))).clean("zu Wohnzimmer los"));
+        });
+        test("Streamer: im Menü stehen keine Koordinaten", () -> {
+            FakeGame g = start();
+            Core.waypoints().add(g, "Basis", 1234, 70, -5678);
+            Menu menu = new Menu(Menu.Tab.POINTS);
+            Ui ui = new Ui(g);
+            yes(draw(menu, ui, 640, 360, 0, 0).written.stream().anyMatch(t -> t.contains("1234")), "sonst schon");
+            Features.STREAMER.set(true);
+            PaintCanvas c = draw(menu, ui, 640, 360, 0, 0);
+            yes(c.written.stream().noneMatch(t -> t.contains("1234") || t.contains("5678")), "versteckt");
+            yes(c.written.stream().anyMatch(t -> t.contains("Basis")), "der Name bleibt");
+        });
+        test("Eine Datei, die gerade niemand lesen darf, wird nicht überschrieben", () -> {
+            Path file = folder.resolve("voll.json");
+            java.nio.file.Files.createDirectory(file);
+            java.nio.file.Files.writeString(file.resolve("x"), "bleibt");
+            yes(Files.read(file) == null, "nichts zu lesen");
+            Files.write(file, new JsonObject());
+            yes(java.nio.file.Files.isDirectory(file), "unberührt");
+            yes(!java.nio.file.Files.exists(folder.resolve("voll.json.kaputt")), "nicht beiseite gelegt");
+            Path shut = folder.resolve("zu.json");
+            java.nio.file.Files.writeString(shut, "{\"a\":1}");
+            if (shut.toFile().setReadable(false) && !java.nio.file.Files.isReadable(shut)) {
+                yes(Files.read(shut) == null, "nicht lesbar");
+                Files.write(shut, new JsonObject());
+                shut.toFile().setReadable(true);
+                same("{\"a\":1}", java.nio.file.Files.readString(shut));
+            }
+            same(1, Files.read(shut).get("a").getAsInt());
+            Files.write(shut, new JsonObject());
+            same(0, Files.read(shut).size());
+        });
+        test("Wegpunkte eines Realms bleiben bei ihm, auch mit neuer Adresse", () -> {
+            FakeGame g = start();
+            g.realm = "12";
+            g.server = "198.51.100.1:1000";
+            Core.waypoints().add(g, "Burg", 1, 2, 3);
+            g.server = "198.51.100.9:2000";
+            same(1, Core.waypoints().ofWorld(g).size());
+            g.realm = "13";
+            same(0, Core.waypoints().ofWorld(g).size());
         });
         test("Neu verbinden: nur nach einem Abbruch, nur ein paar Mal", () -> {
             start();

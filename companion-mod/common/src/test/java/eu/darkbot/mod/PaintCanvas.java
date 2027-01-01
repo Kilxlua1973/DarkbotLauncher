@@ -77,6 +77,7 @@ final class PaintCanvas extends OpenCanvas {
     /** Everything drawn, in GUI units: left, top, right, bottom. */
     final float[] touched = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
     int texts;
+    final java.util.List<String> written = new java.util.ArrayList<>();
 
     PaintCanvas(int width, int height, int pixels) {
         image = new BufferedImage(width * pixels, height * pixels, BufferedImage.TYPE_INT_ARGB);
@@ -138,6 +139,7 @@ final class PaintCanvas extends OpenCanvas {
     @Override
     public void text(String s, float x, float y, int argb, boolean shadow) {
         texts++;
+        written.add(s);
         touch(sx(x), sy(y), textWidth(s) * now.scale * pixels, 8 * now.scale * pixels);
         if (shadow) letters(s, x + 1, y + 1, argb & 0xFF000000 | (argb & 0xFCFCFC) >> 2);
         letters(s, x, y, argb);

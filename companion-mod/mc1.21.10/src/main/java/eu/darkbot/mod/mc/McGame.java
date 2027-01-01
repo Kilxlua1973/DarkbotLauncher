@@ -277,7 +277,11 @@ public final class McGame implements Game {
 
     @Override
     public void hold(Move move, boolean down) {
-        mapping(move).setDown(down);
+        KeyMapping key = mapping(move);
+        if (key.isDown() == down) return;
+        key.setDown(down);
+        // With „toggle“ in the options every „down“ turns it round, and „up“ does nothing.
+        if (key.isDown() != down) key.setDown(!down);
     }
 
     private static InputConstants.Key key(int code) {
@@ -341,6 +345,11 @@ public final class McGame implements Game {
     public String server() {
         ServerData server = mc.getCurrentServer();
         return mc.hasSingleplayerServer() || server == null ? null : server.ip;
+    }
+
+    @Override
+    public String realm() {
+        return mc.hasSingleplayerServer() ? null : Connection.realm();
     }
 
     @Override

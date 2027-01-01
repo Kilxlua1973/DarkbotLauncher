@@ -130,6 +130,11 @@ public interface Game {
     /** The address of the server, null in one's own world. */
     String server();
 
+    /** What tells one Realm from another, null anywhere else: its address is a new one every time. */
+    default String realm() {
+        return null;
+    }
+
     /** The folder of one's own world, null on a server. */
     String world();
 
@@ -142,7 +147,7 @@ public interface Game {
     /** The names of everybody who is on this server, without one's own. */
     List<String> players();
 
-    /** A picture from the disk, null if it is none. */
+    /** A picture from the disk, null if it is none. Not asked on the thread of the game. */
     eu.darkbot.mod.ui.Picture read(String file);
 
     /** Opens the chat with this already written. */

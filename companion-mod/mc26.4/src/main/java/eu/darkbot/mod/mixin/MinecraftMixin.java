@@ -1,6 +1,7 @@
 package eu.darkbot.mod.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import eu.darkbot.mod.mc.Connection;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.Sizes;
@@ -38,5 +39,10 @@ abstract class MinecraftMixin {
     @Inject(method = "disconnectFromWorld", at = @At("HEAD"), cancellable = true)
     private void darkbot$sure(Component reason, CallbackInfo ci) {
         if (Connection.asks(reason)) ci.cancel();
+    }
+
+    @ModifyReturnValue(method = "showOnlyReducedInfo", at = @At("RETURN"))
+    private boolean darkbot$place(boolean reduced) {
+        return reduced || Hooks.hidesPlace();
     }
 }

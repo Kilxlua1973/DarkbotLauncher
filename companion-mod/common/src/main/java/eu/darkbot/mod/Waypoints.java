@@ -59,8 +59,9 @@ public final class Waypoints {
         return s.length() > 32 ? s.substring(0, 32) : s;
     }
 
-    /** What tells the worlds apart: „server:play.example.org“ or „world:My world“. */
+    /** What tells the worlds apart: „server:play.example.org“, „realm:12“ or „world:My world“. */
     static String key(Game g) {
+        if (g.realm() != null) return "realm:" + g.realm();
         return g.server() != null ? "server:" + g.server().toLowerCase(java.util.Locale.ROOT) : "world:" + g.world();
     }
 

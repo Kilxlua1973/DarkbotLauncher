@@ -326,6 +326,9 @@ public final class Features {
         public final Setting.Toggle run = toggle("run", true);
         public final Setting.Toggle sneak = toggle("sneak", false);
         private boolean sneaking;
+        /** What of it the game has from us and must be given back. */
+        private boolean runs;
+        private boolean sneaks;
 
         Sprint() {
             super(Group.COMFORT, "sprint", false);
@@ -341,9 +344,21 @@ public final class Features {
 
         @Override
         protected void tick(Game g) {
+            hold(g, run.get(), sneaking && sneak.get());
+        }
+
+        private void hold(Game g, boolean run, boolean sneak) {
             if (g.windowOpen()) return;
-            if (run.get()) g.hold(Game.Move.SPRINT, true);
-            if (sneaking && sneak.get()) g.hold(Game.Move.SNEAK, true);
+            if (run || runs) g.hold(Game.Move.SPRINT, run);
+            if (sneak || sneaks) g.hold(Game.Move.SNEAK, sneak);
+            runs = run;
+            sneaks = sneak;
+        }
+
+        /** While it is off: with „toggle“ in the options of the game it would go on for ever. */
+        void rest(Game g) {
+            sneaking = false;
+            if (runs || sneaks) hold(g, false, false);
         }
 
         void release() {
@@ -427,23 +442,23 @@ public final class Features {
             return on() && place.get();
         }
 
-        /** What must not be read anywhere, and what stands there instead. Empty if this is off. */
-        public java.util.Map<String, String> hides(Game g) {
-            java.util.Map<String, String> found = new java.util.LinkedHashMap<>();
-            if (!on()) return found;
+        /** What must not be read anywhere, and what stands there instead. */
+        public Hidden hides(Game g) {
+            List<Hidden.Word> found = new ArrayList<>();
+            if (!on()) return new Hidden(found);
             if (address.get() && g.server() != null) {
-                String host = g.server().replaceFirst(":\\d+$", "");
-                if (host.length() > 3) found.put(host, "•••");
+                Hidden.Word host = Hidden.address(g.server());
+                if (host != null) found.add(host);
             }
-            if (!g.accountName().isEmpty()) found.put(g.accountName(), name.get());
+            if (!g.accountName().isEmpty()) found.add(Hidden.name(g.accountName(), name.get()));
             int n = 0;
             // The longest first: „Max“ must not break „Maximilian“.
             if (others.get()) {
                 for (String one : g.players().stream().sorted((a, b) -> b.length() - a.length()).toList()) {
-                    if (one.length() > 2) found.putIfAbsent(one, Texts.of("streamer.other", ++n));
+                    if (one.length() > 2) found.add(Hidden.name(one, Texts.of("streamer.other", ++n)));
                 }
             }
-            return found;
+            return new Hidden(found);
         }
     }
 
@@ -540,10 +555,15 @@ public final class Features {
         for (Feature f : ALL) f.ready(f.group == Group.HUD || built.contains(f.id));
     }
 
-    /** All fingers off the keys: a window opened, or the world is another one. */
-    static void release() {
+    /** A window opened: what is held ends. Who sneaks at an edge goes on sneaking. */
+    static void windowOpened() {
         ZOOM.release();
         FREELOOK.release();
+    }
+
+    /** All fingers off the keys: the world is another one, or the settings are. */
+    static void release() {
+        windowOpened();
         SPRINT.release();
     }
 }

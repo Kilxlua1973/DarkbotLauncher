@@ -432,6 +432,7 @@ export const en: Record<MessageKey, string> = {
   'import.loadingFiles': 'Downloading game files: {name} …',
   'launchError.INSTANCE_SOURCE_MISSING': 'The folder with the game files is not there.',
   'launchError.INSTANCE_LINK_MISSING': 'The linked folder is not there. Is its drive connected? If it was renamed or moved, enter its new location: settings of the profile → Advanced.',
+  'launchError.FOLDER_RUNNING': 'Another profile with the same game folder is running. Stop it first.',
   'launchError.INSTANCE_BUSY': 'The files of this profile are being worked on right now, for example for a backup. Wait a moment.',
   'launchError.INSTANCE_BAD_FOLDER': 'This folder does not work. It must not be a whole drive, belong to this launcher or contain it (like your home folder).',
   'launchError.INSTANCE_BAD_ZIP': 'This file does not work. Modrinth packs (.mrpack) and profiles made with “Export” in this launcher (.zip, at most 8 GB) fit here. Packs from CurseForge do not work.',

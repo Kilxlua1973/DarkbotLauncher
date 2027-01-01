@@ -447,9 +447,10 @@ public final class Menu implements View {
             });
         }
         String place = p.x() + " " + p.y() + " " + p.z();
+        String shown = Features.STREAMER.hidesPlace() ? "•••" : place;
         String dimension = p.dimension().substring(p.dimension().indexOf(':') + 1);
         String known = Texts.of("dimension." + dimension);
-        ui.small(ui.fit(place + " · " + (known.startsWith("dimension.") ? dimension : known), pw - 256, true), px + 172, py + 7, t.soft());
+        ui.small(ui.fit(shown + " · " + (known.startsWith("dimension.") ? dimension : known), pw - 256, true), px + 172, py + 7, t.soft());
         ui.tool(p.shown() ? "eye" : "close", Texts.of(p.shown() ? "waypoints.hide" : "waypoints.show"), px + pw - 52, py + 3, 14, p.shown(), () -> Core.waypoints().toggle(p));
         ui.tool("copy", Texts.of("waypoints.copy"), px + pw - 35, py + 3, 14, false, () -> ui.game().copy(place));
         boolean asked = p.equals(sure);

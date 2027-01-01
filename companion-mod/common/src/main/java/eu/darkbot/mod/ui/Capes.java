@@ -11,7 +11,7 @@ import java.util.concurrent.CompletableFuture;
 /** One's own capes, to put on and take off while playing. They are made in the launcher, and only the player sees them. */
 public final class Capes {
     private static final Picture NOTHING = new Picture("cape/none", 1, 1, new int[1]);
-    private static final Map<String, Picture> FRONTS = new HashMap<>();
+    private static final Map<String, CompletableFuture<Picture>> FRONTS = new HashMap<>();
 
     /** What the launcher said last; null: nothing yet. */
     private static volatile List<Launcher.Cape> all;
@@ -36,16 +36,18 @@ public final class Capes {
         return false;
     }
 
-    /** The side others would see. */
+    /** The side others would see. A large one takes a while: until then there is nothing. */
     static Picture front(Launcher.Cape cape) {
-        return FRONTS.computeIfAbsent(cape.id(), id -> {
-            Picture whole = Core.game().read(cape.file());
-            if (!fits(whole)) return NOTHING;
-            int s = whole.width() / 64;
-            int[] argb = new int[160 * s * s];
-            for (int y = 0; y < 16 * s; y++) System.arraycopy(whole.argb(), (y + s) * whole.width() + s, argb, y * 10 * s, 10 * s);
-            return new Picture("cape/" + id.toLowerCase(java.util.Locale.ROOT), 10 * s, 16 * s, argb);
-        });
+        return FRONTS.computeIfAbsent(cape.id(), id -> CompletableFuture.supplyAsync(() -> cut(id, Core.game().read(cape.file()))).exceptionally(e -> NOTHING))
+            .getNow(NOTHING);
+    }
+
+    private static Picture cut(String id, Picture whole) {
+        if (!fits(whole)) return NOTHING;
+        int s = whole.width() / 64;
+        int[] argb = new int[160 * s * s];
+        for (int y = 0; y < 16 * s; y++) System.arraycopy(whole.argb(), (y + s) * whole.width() + s, argb, y * 10 * s, 10 * s);
+        return new Picture("cape/" + id.toLowerCase(java.util.Locale.ROOT), 10 * s, 16 * s, argb);
     }
 
     static void refresh() {

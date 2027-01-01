@@ -20,6 +20,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 public final class Connection {
     private static final Reconnect AGAIN = new Reconnect();
     private static ServerData last;
+    private static String realm;
     private static DisconnectionDetails seen;
     private static int ticks;
     private static boolean sure;
@@ -30,9 +31,23 @@ public final class Connection {
         last = server;
     }
 
+    /** On the way to a Realm: its address is for this once, there is no way back with it. */
+    public static void toRealm(long id) {
+        last = null;
+        realm = String.valueOf(id);
+    }
+
+    static String realm() {
+        ServerData now = Minecraft.getInstance().getCurrentServer();
+        return now == null || !now.isRealm() ? null : realm == null ? now.name : realm;
+    }
+
     /** Every tick in a world. */
     static void playing() {
         if (++ticks == 400) AGAIN.playing();
+        Minecraft mc = Minecraft.getInstance();
+        ServerData now = mc.getCurrentServer();
+        last = mc.hasSingleplayerServer() || now == null || now.isRealm() ? null : now;
     }
 
     public static Button again(DisconnectionDetails why, int width, int height) {

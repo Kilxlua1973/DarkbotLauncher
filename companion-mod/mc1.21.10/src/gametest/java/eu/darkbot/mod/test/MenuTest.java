@@ -9,6 +9,7 @@ import eu.darkbot.mod.hud.HudElement;
 import eu.darkbot.mod.mc.Connection;
 import eu.darkbot.mod.mc.CornerButton;
 import eu.darkbot.mod.mc.Hooks;
+import eu.darkbot.mod.mc.Names;
 import eu.darkbot.mod.ui.Editor;
 import eu.darkbot.mod.ui.Menu;
 import java.util.ArrayList;
@@ -18,9 +19,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -30,6 +33,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
@@ -578,11 +582,49 @@ public final class MenuTest implements FabricClientGameTest {
         });
         step("streamer", () -> {
             on(Features.STREAMER);
-            command("tellraw @a [{\"text\":\"Hallo \"},{\"selector\":\"@p\"}]");
+            String name = game.computeOnClient(mc -> mc.getUser().getName());
+            command(
+                "tellraw @a [{\"text\":\"Hallo \"},{\"selector\":\"@p\"}]",
+                "bossbar set test:one name \"Boss von " + name + "\"",
+                "title @a subtitle \"für " + name.toUpperCase(java.util.Locale.ROOT) + "\"", "title @a title \"" + name + "\"",
+                "title @a actionbar \"" + name + " auf der Leiste\"");
             input.holdKey(InputConstants.KEY_TAB);
             picture("54-streamer");
             input.releaseKey(InputConstants.KEY_TAB);
+            yes(game.computeOnClient(mc -> {
+                MutableComponent letters = Component.literal("<");
+                ChatFormatting[] colours = {ChatFormatting.RED, ChatFormatting.GOLD};
+                for (int i = 0; i < name.length(); i++) letters.append(Component.literal(name.substring(i, i + 1)).withStyle(colours[i % 2]));
+                letters.append(">");
+                StringBuilder seen = new StringBuilder();
+                Names.clean(letters.getVisualOrderText()).accept((at, style, c) -> {
+                    seen.appendCodePoint(c);
+                    return true;
+                });
+                return Names.clean(letters).getString().equals("<Streamer>") && seen.toString().equals("<Streamer>")
+                    && Names.clean(Component.literal("nichts")).getString().equals("nichts");
+            }), "a name in many colours");
+            yes(game.computeOnClient(Minecraft::showOnlyReducedInfo), "no coordinates with F3");
+            input.pressKey(InputConstants.KEY_F3);
+            picture("54b-streamer-f3");
+            yes(game.computeOnClient(mc -> !mc.debugEntries.getCurrentlyEnabled().contains(DebugScreenEntries.PLAYER_POSITION)), "the place is not in the list");
+            game.runOnClient(mc -> Features.STREAMER.set(false));
+            game.waitTicks(2);
+            yes(game.computeOnClient(mc -> mc.debugEntries.getCurrentlyEnabled().contains(DebugScreenEntries.PLAYER_POSITION)), "and is there again");
+            input.pressKey(InputConstants.KEY_F3);
             command("bossbar remove test:one", "scoreboard objectives remove punkte", "title @a clear");
+        });
+        step("sprint with toggle in the options", () -> {
+            game.runOnClient(mc -> mc.options.toggleSprint().set(true));
+            on(Features.SPRINT);
+            for (int i = 0; i < 5; i++) {
+                game.waitTicks(1);
+                yes(game.computeOnClient(mc -> mc.options.keySprint.isDown()), "runs all the time");
+            }
+            game.runOnClient(mc -> Features.SPRINT.set(false));
+            game.waitTicks(2);
+            yes(!game.computeOnClient(mc -> mc.options.keySprint.isDown()), "and ends");
+            game.runOnClient(mc -> mc.options.toggleSprint().set(false));
         });
     }
 
