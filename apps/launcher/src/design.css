@@ -835,6 +835,10 @@
   .dbl-home .dbl-figure {
     font-size: clamp(4 * var(--u), (100vh - 340 * var(--u)) / 34, var(--figure));
   }
+  /* Die Zeile mit den Mods braucht auch Platz. */
+  .dbl-home:has(.dbl-modbar) .dbl-figure {
+    font-size: clamp(4 * var(--u), (100vh - 396 * var(--u)) / 34, var(--figure));
+  }
   .dbl-home__body {
     position: relative;
     display: grid;
@@ -951,6 +955,7 @@
 
   /* ── Mods auf der Startseite ── */
   .dbl-modbar {
+    container: modbar / inline-size;
     position: relative;
     display: flex;
     align-items: stretch;
@@ -983,6 +988,16 @@
   .dbl-modbar__pictures > * + * {
     margin-left: calc(-7 * var(--u));
   }
+  /* Schmales Fenster: Die Bilder rücken zusammen, damit die Anzahl ganz zu lesen ist. */
+  @container modbar (max-width: 32rem) {
+    .dbl-modbar__open {
+      gap: calc(9 * var(--u));
+      padding: 0 calc(10 * var(--u));
+    }
+    .dbl-modbar__pictures > * + * {
+      margin-left: calc(-16 * var(--u));
+    }
+  }
   .dbl-modbar__more {
     z-index: 1;
     display: grid;
@@ -1011,6 +1026,7 @@
     margin-bottom: calc(4 * var(--u));
     padding: calc(8 * var(--u));
     overflow-y: auto;
+    background: #0b0305;
     color: var(--dbl-text);
   }
 
