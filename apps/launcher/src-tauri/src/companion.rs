@@ -50,9 +50,7 @@ pub fn arguments(root: &Path, inst: &Instance) -> Option<Vec<String>> {
     }
     let property = property(&inst.game.loader)?;
     let jar = jar(JARS, &inst.game.minecraft)?;
-    let file = unpack(&root.join("companion"), jar)
-        .inspect_err(|e| log::warn!("DarkBot-Menü im Spiel: {e}"))
-        .ok()?;
+    let file = unpack(&root.join("companion"), jar).inspect_err(|e| log::warn!("DarkBot-Menü im Spiel: {e}")).ok()?;
     let mut args = inst.jvm_args.clone();
     add(&mut args, property, &file).then_some(args)
 }

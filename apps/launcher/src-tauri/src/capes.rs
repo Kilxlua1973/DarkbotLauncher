@@ -181,7 +181,10 @@ impl Capes {
 
     fn add(&self, name: &str, png: &[u8], wings: bool) -> Result<Collection, CommandError> {
         if !is_cape(png) {
-            return Err(err("CAPE_INVALID", "Ein Cape ist ein PNG-Bild mit 64 × 32 Punkten oder einem Vielfachen davon."));
+            return Err(err(
+                "CAPE_INVALID",
+                "Ein Cape ist ein PNG-Bild mit 64 × 32 Punkten oder einem Vielfachen davon.",
+            ));
         }
         self.change(|all| self.insert(all, name, png, wings))
     }

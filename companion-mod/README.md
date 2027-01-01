@@ -14,7 +14,7 @@ Nur mit Fabric und Quilt. Vanilla, Forge und NeoForge starten wie immer, ohne da
 
 - **Menü und Bearbeiten:** rechte Umschalttaste. Jede Anzeige lässt sich verschieben und in der Größe ändern. Alles ist
   einzeln an- und ausschaltbar; Vorlagen speichern eine ganze Einstellung.
-- **Konto wechseln** ohne Neustart, auf dem Titelbild, in der Serverliste und im Pausemenü. Die Anmeldung bleibt im
+- **Konto wechseln** ohne Neustart, auf dem Titelbild und in der Serverliste. Die Anmeldung bleibt im
   Launcher: Die Mod bekommt über eine Leitung auf diesem Computer (`DARKBOT_LINK`) nur, was das Spiel zum Spielen
   braucht, und schreibt es nirgends hin.
 - **Anzeigen** (FPS, Ping, Tasten, Rüstung …), **Spielteile** verschieben (Chat, Bossleiste …), **Bild** (Zoom, Helligkeit,

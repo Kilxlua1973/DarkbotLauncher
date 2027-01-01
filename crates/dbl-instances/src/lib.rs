@@ -1575,7 +1575,9 @@ mod tests {
         assert_eq!(s.delete(&a.id, 1).unwrap_err().code(), "DELETE_FAILED");
         assert!(file.is_file() && s.load(&a.id).is_ok());
         drop(open);
-        assert!(s.delete(&a.id, 1).unwrap().join(".minecraft/options.txt").is_file());
+        let key = s.delete(&a.id, 1).unwrap();
+        let back = s.restore(&key).unwrap();
+        assert!(s.game_dir(&back).join("options.txt").is_file());
         std::fs::remove_dir_all(&home).unwrap();
     }
 

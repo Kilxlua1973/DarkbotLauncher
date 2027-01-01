@@ -594,8 +594,7 @@ async fn prepare_launch(
     // Our menu in the game, and the line over which it switches the account. Without either the
     // game starts just the same.
     let (root, i) = (dirs.root.clone(), inst.clone());
-    let with_menu =
-        tokio::task::spawn_blocking(move || crate::companion::arguments(&root, &i)).await.ok().flatten();
+    let with_menu = tokio::task::spawn_blocking(move || crate::companion::arguments(&root, &i)).await.ok().flatten();
     let mut link = None;
     if with_menu.is_some() {
         match Link::open().await {

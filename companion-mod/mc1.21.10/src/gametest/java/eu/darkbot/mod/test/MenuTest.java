@@ -283,14 +283,16 @@ public final class MenuTest implements FabricClientGameTest {
             point(20, 8);
             picture("12-editor");
             // Drag the first display into the middle of the window.
-            var before = game.computeOnClient(mc -> Elements.FPS.box(width(), height()));
+            int w = width();
+            int h = height();
+            var before = game.computeOnClient(mc -> Elements.FPS.box(w, h));
             point(before.x() + 4, before.y() + 4);
             input.holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
             game.waitTicks(2);
             point(before.x() + 104, before.y() + 84);
             input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
             game.waitTicks(3);
-            var after = game.computeOnClient(mc -> Elements.FPS.box(width(), height()));
+            var after = game.computeOnClient(mc -> Elements.FPS.box(w, h));
             yes(Math.abs(after.x() - before.x() - 100) < 2 && Math.abs(after.y() - before.y() - 80) < 2, before + " → " + after);
         });
         step("menu", () -> {
@@ -419,14 +421,14 @@ public final class MenuTest implements FabricClientGameTest {
         });
         step("glint goes back", () -> picture("37-glanz-wieder-normal"));
         step("fire", () -> {
-            command("effect give @a minecraft:fire_resistance infinite 0 true", "setblock ~x ~y ~z minecraft:fire");
+            command("effect give @a minecraft:fire_resistance infinite 0 true", "execute at @a run setblock ~ ~ ~ minecraft:fire");
             game.waitTicks(10);
             picture("38-feuer");
             on(Features.LOW_FIRE);
             picture("39-feuer-niedrig");
-            command("setblock ~x ~y ~z minecraft:water");
+            command("execute at @a run setblock ~ ~ ~ minecraft:water");
             game.waitTicks(5);
-            command("setblock ~x ~y ~z minecraft:air");
+            command("execute at @a run setblock ~ ~ ~ minecraft:air");
         });
         step("from behind", () -> {
             game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
@@ -546,9 +548,9 @@ public final class MenuTest implements FabricClientGameTest {
             command("title @a actionbar \"Aktionsleiste\"");
             picture("50-spielteile");
             on(Features.BOSS_BAR, Features.SCOREBOARD, Features.TITLE, Features.ACTION_BAR, Features.CHAT, Features.HOTBAR, Features.EFFECT_ICONS);
+            int w = width();
+            int h = height();
             game.runOnClient(mc -> {
-                int w = width();
-                int h = height();
                 Features.BOSS_BAR.moveTo(4, 60, w, h);
                 Features.SCOREBOARD.numbers.set(false);
                 Features.SCOREBOARD.resize(130);

@@ -418,14 +418,14 @@ public final class MenuTest implements FabricClientGameTest {
         });
         step("glint goes back", () -> picture("37-glanz-wieder-normal"));
         step("fire", () -> {
-            command("effect give @a minecraft:fire_resistance infinite 0 true", "setblock ~x ~y ~z minecraft:fire");
+            command("effect give @a minecraft:fire_resistance infinite 0 true", "execute at @a run setblock ~ ~ ~ minecraft:fire");
             game.waitTicks(10);
             picture("38-feuer");
             on(Features.LOW_FIRE);
             picture("39-feuer-niedrig");
-            command("setblock ~x ~y ~z minecraft:water");
+            command("execute at @a run setblock ~ ~ ~ minecraft:water");
             game.waitTicks(5);
-            command("setblock ~x ~y ~z minecraft:air");
+            command("execute at @a run setblock ~ ~ ~ minecraft:air");
         });
         step("from behind", () -> {
             game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
