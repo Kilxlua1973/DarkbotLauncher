@@ -226,7 +226,7 @@ async function use(ui, texts, out) {
   // Ein Profil mit Fabric: lädt Minecraft, den Mod-Loader und Java von den echten Servern.
   await ui.click(texts['nav.instances']);
   await ui.click(texts['profiles.new']);
-  await until(() => ui.run(() => document.querySelector('dialog[open] input[value=fabric]')), 20);
+  await until(() => ui.run(() => Boolean(document.querySelector('dialog[open] input[value=fabric]'))), 20);
   await ui.run(() => document.querySelector('dialog[open] input[value=fabric]').click());
   await ui.see(texts['profiles.loaderVersion'].replace('{loader}', 'Fabric'), 40);
   await sleep(1500);
