@@ -7,20 +7,33 @@ import { facing, Figure3D, FigureFlat, turned } from './Figure';
 
 /** Merkt sich, welche Bilder geladen werden, und tut so, als wären sie so groß. */
 let size = [64, 64];
+let scrolledAway: (away: boolean) => void = () => undefined;
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(f: (seen: { isIntersecting: boolean }[]) => void) {
+        scrolledAway = (away) => f([{ isIntersecting: !away }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
   size = [64, 64];
   vi.stubGlobal(
     'Image',
     class {
       onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
       get naturalWidth() {
         return size[0];
       }
       get naturalHeight() {
         return size[1];
       }
-      set src(_: string) {
-        queueMicrotask(() => this.onload?.());
+      set src(src: string) {
+        queueMicrotask(() => (src === 'weg.png' ? this.onerror?.() : this.onload?.()));
       }
     },
   );
@@ -57,6 +70,10 @@ it('bewegt sich laufend, steht aber still, wenn man das will oder ein Spiel läu
   act(() => run(1040));
   // Nicht öfter als nötig.
   expect(painted).toHaveBeenCalledTimes(2);
+  scrolledAway(true);
+  act(() => run(1100));
+  expect(painted).toHaveBeenCalledTimes(2);
+  scrolledAway(false);
   act(() => useGame.getState().onStatus('x', 'running', false));
   expect(painted).toHaveBeenCalledTimes(3);
   expect(frames).toHaveLength(0);
@@ -67,6 +84,46 @@ it('bewegt sich laufend, steht aber still, wenn man das will oder ein Spiel läu
   expect(frames).toHaveLength(1);
   act(() => useSettings.getState().setAppearance({ figureMoves: false }));
   expect(frames).toHaveLength(0);
+});
+
+it('steht still, wenn das Betriebssystem weniger Bewegung möchte', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  vi.useFakeTimers();
+  try {
+    render(<Figure3D look={{}} height={320} label="Figur" greets />);
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(screen.getByRole('img', { name: 'Figur' }).dataset.gesture).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lässt sich ein Skin nicht laden, kommt unserer', async () => {
+  const drawn: string[] = [];
+  const ctx = new Proxy({} as Record<string, unknown>, { get: (o, k) => o[k as string] ?? (k === 'drawImage' ? () => drawn.push('bild') : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(64 * 64 * 4) }) : () => undefined), set: (o, k, v) => ((o[k as string] = v), true) });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+  render(<Figure3D look={{ skin: 'weg.png' }} height={320} label="Figur" />);
+  await act(async () => undefined);
+  // Nur ein geladener Skin wird zum Lesen gemalt.
+  expect(drawn).toEqual(['bild']);
+});
+
+it('dieselbe Geste fängt beim nächsten Klick von vorn an', () => {
+  vi.useFakeTimers();
+  try {
+    render(<Figure3D look={{}} height={320} label="Figur" gestures />);
+    const wave = screen.getByRole('button', { name: 'Winken' });
+    fireEvent.click(wave);
+    act(() => void vi.advanceTimersByTime(2000));
+    fireEvent.click(wave);
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(screen.getByRole('img', { name: 'Figur' }).dataset.gesture).toBe('wave');
+    // Auch die Pfeiltasten beenden sie.
+    fireEvent.keyDown(screen.getByRole('img', { name: 'Figur' }), { key: 'ArrowLeft' });
+    expect(screen.getByRole('img', { name: 'Figur' }).dataset.gesture).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('winkt, blinzelt, lächelt und schickt einen Kuss, und hört wieder auf', () => {

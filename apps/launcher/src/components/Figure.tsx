@@ -21,9 +21,9 @@ export interface Look {
   wings?: boolean;
 }
 
-/** Ein geladenes Bild, oder `null`, bis es da ist. Mit `read` darf man danach seine Punkte lesen, wenn sein Server das erlaubt. */
-function usePicture(src: string | null, read = false): { image: HTMLImageElement; readable: boolean } | null {
-  const [known, setKnown] = useState<{ src: string; image: HTMLImageElement; readable: boolean } | null>(null);
+/** Ein geladenes Bild, oder `null`, bis es da ist; `image` ist `null`, wenn es sich nicht laden ließ. Mit `read` darf man danach seine Punkte lesen, wenn sein Server das erlaubt. */
+function usePicture(src: string | null, read = false): { image: HTMLImageElement | null; readable: boolean } | null {
+  const [known, setKnown] = useState<{ src: string; image: HTMLImageElement | null; readable: boolean } | null>(null);
   useEffect(() => {
     if (!src) return;
     let now: HTMLImageElement | null = null;
@@ -32,7 +32,7 @@ function usePicture(src: string | null, read = false): { image: HTMLImageElement
       now = image;
       if (readable) image.crossOrigin = 'anonymous';
       image.onload = () => setKnown({ src, image, readable });
-      image.onerror = () => readable && load(false);
+      image.onerror = () => (readable ? load(false) : setKnown({ src, image: null, readable }));
       image.src = src;
     };
     load(read);
@@ -43,7 +43,7 @@ function usePicture(src: string | null, read = false): { image: HTMLImageElement
   return known?.src === src ? known : null;
 }
 
-const isOld = (image: HTMLImageElement | undefined) => image !== undefined && image.naturalHeight * 2 === image.naturalWidth;
+const isOld = (image: HTMLImageElement | null | undefined) => !!image && image.naturalHeight * 2 === image.naturalWidth;
 
 function sheetOf(image: HTMLImageElement): SkinSheet | null {
   try {
@@ -57,6 +57,20 @@ function sheetOf(image: HTMLImageElement): SkinSheet | null {
   } catch {
     return null;
   }
+}
+
+const CALM = '(prefers-reduced-motion: reduce)';
+/** Weniger Bewegung gewünscht: im Betriebssystem oder durch das Design. */
+function useCalm(): boolean {
+  const [calm, setCalm] = useState(false);
+  useEffect(() => {
+    const asked = window.matchMedia?.(CALM);
+    const look = () => setCalm(asked?.matches === true || document.documentElement.dataset.reducedMotion === 'true');
+    look();
+    asked?.addEventListener('change', look);
+    return () => asked?.removeEventListener('change', look);
+  }, []);
+  return calm;
 }
 
 export const GESTURES: { id: Gesture; icon: IconName }[] = [
@@ -91,16 +105,21 @@ let greeted = false;
 
 export function Figure3D({ look, height, label, behind = false, gestures = false, greets = false }: Props) {
   const t = useT();
-  const skin = usePicture(look.skin || DEFAULT_SKIN, true);
+  const own = usePicture(look.skin || DEFAULT_SKIN, true);
+  const standard = usePicture(DEFAULT_SKIN, true);
+  // Lässt sich ein Skin nicht laden, soll nicht der vorige stehen bleiben.
+  const skin = own && !own.image ? standard : own;
   const cape = usePicture(look.cape ?? null);
   const slim = look.model === 'slim';
   const wings = look.wings === true;
   const still = useSettings((s) => s.reducedMotion || !s.appearance.figureMoves);
   const playing = useGame((s) => Object.values(s.slots).some((slot) => slot.status === 'running'));
   // Während ein Spiel läuft, bekommt es die ganze Leistung.
-  const rests = still || playing;
+  const calm = useCalm();
+  const rests = still || calm || playing;
   const [turn, setTurn] = useState(START);
-  const [gesture, setGesture] = useState<Gesture | null>(null);
+  const [acts, setActs] = useState<{ id: Gesture } | null>(null);
+  const gesture = acts?.id ?? null;
   const drag = useRef<{ x: number; y: number } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [model, setModel] = useState<Model>([]);
@@ -108,18 +127,18 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
   const now = useRef({ view: START, since: 0 });
   useEffect(() => setTurn({ ...START, yaw: behind ? 208 : 28 }), [behind]);
   useEffect(() => {
-    if (skin) setModel(build({ skin: skin.image, sheet: skin.readable ? sheetOf(skin.image) : null, slim, cape: cape?.image, wings }));
+    if (skin?.image) setModel(build({ skin: skin.image, sheet: skin.readable ? sheetOf(skin.image) : null, slim, cape: cape?.image, wings }));
   }, [skin, cape, slim, wings]);
   useEffect(() => {
-    if (!gesture) return;
-    const timer = setTimeout(() => setGesture(null), LASTS[gesture] * 1000);
+    if (!acts) return;
+    const timer = setTimeout(() => setActs(null), LASTS[acts.id] * 1000);
     return () => clearTimeout(timer);
-  }, [gesture]);
+  }, [acts]);
   useEffect(() => {
     if (!greets || greeted || rests) return;
     const timer = setTimeout(() => {
       greeted = true;
-      setGesture('wave');
+      setActs({ id: 'wave' });
     }, 1200);
     return () => clearTimeout(timer);
   }, [greets, rests]);
@@ -129,7 +148,7 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
   wanted.current = view;
   useEffect(() => {
     now.current.since = performance.now();
-  }, [gesture]);
+  }, [acts]);
   useEffect(() => {
     const at = canvas.current;
     const ctx = at?.getContext('2d');
@@ -146,15 +165,21 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
     if (rests) {
       now.current.view = wanted.current;
       paint(0);
-      const again = () => paint(0);
-      window.addEventListener('resize', again);
-      return () => window.removeEventListener('resize', again);
+      const sized = new ResizeObserver(() => paint(0));
+      sized.observe(at);
+      return () => sized.disconnect();
     }
+    // Weggescrollt: nichts zeichnen.
+    let visible = true;
+    const watch = new IntersectionObserver((seen) => {
+      visible = seen.at(-1)?.isIntersecting ?? true;
+    });
+    watch.observe(at);
     let last = 0;
     let next = requestAnimationFrame(function loop(time) {
       next = requestAnimationFrame(loop);
       // 30 Bilder in der Sekunde reichen; beim Drehen mit der Maus so viele wie möglich.
-      if (time - last < 30 && !drag.current) return;
+      if (!visible || (time - last < 30 && !drag.current)) return;
       const passed = Math.min(0.1, (time - last) / 1000);
       last = time;
       const { view } = now.current;
@@ -162,9 +187,19 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
       now.current.view = { yaw: view.yaw + (wanted.current.yaw - view.yaw) * k, pitch: view.pitch + (wanted.current.pitch - view.pitch) * k };
       paint(time);
     });
-    return () => cancelAnimationFrame(next);
+    return () => {
+      cancelAnimationFrame(next);
+      watch.disconnect();
+    };
     // Ohne Bewegung wird nach jeder Drehung einmal gezeichnet.
   }, [model, slim, gesture, rests, rests && view.yaw, rests && view.pitch]);
+
+  /** Wer sie anfasst, dreht von da aus weiter, wo sie gerade hinsieht. */
+  const touch = () => {
+    if (!acts) return;
+    setTurn(view);
+    setActs(null);
+  };
 
   const figure = (
     <div
@@ -177,7 +212,7 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
       style={{ '--figure': `calc(${height / 32} * var(--u))` } as CSSProperties}
       onPointerDown={(e) => {
         drag.current = { x: e.clientX, y: e.clientY };
-        setGesture(null);
+        touch();
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
@@ -196,6 +231,7 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
         const step = { ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[e.key];
         if (!step) return;
         e.preventDefault();
+        touch();
         setTurn((v) => turned(v, step[0] ?? 0, step[1] ?? 0));
       }}
     >
@@ -208,7 +244,7 @@ export function Figure3D({ look, height, label, behind = false, gestures = false
       {figure}
       <div role="group" aria-label={t('figure.gestures')} className="dbl-gestures">
         {GESTURES.map((g) => (
-          <button key={g.id} type="button" aria-label={t(`figure.${g.id}`)} title={t(`figure.${g.id}`)} onClick={() => setGesture(g.id)} className="dbl-btn dbl-btn--second dbl-btn--small dbl-btn--icon">
+          <button key={g.id} type="button" aria-label={t(`figure.${g.id}`)} title={t(`figure.${g.id}`)} onClick={() => setActs({ id: g.id })} className="dbl-btn dbl-btn--second dbl-btn--small dbl-btn--icon">
             <Icon name={g.icon} size={12} />
           </button>
         ))}

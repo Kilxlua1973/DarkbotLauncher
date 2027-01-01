@@ -45,7 +45,7 @@ public final class Soft {
         }
     }
 
-    /** The figure in the inventory and the book of the enchanting table are drawn without regard to the movement: they get their place from here. */
+    /** The figure in the inventory, the book of the enchanting table and the banner of the loom are drawn without regard to the movement: they get their place from here. */
     public static int x(int x) {
         return Math.round(middle + x * size);
     }

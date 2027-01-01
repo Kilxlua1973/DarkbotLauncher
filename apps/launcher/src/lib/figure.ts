@@ -283,34 +283,37 @@ export interface Seen {
 const EYE = 90;
 const SUN: Vec = [-0.3, -0.5, 0.81];
 
+const mul = (a: number[], b: number[]) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3]! * b[c]! + a[r * 3 + 1]! * b[c + 3]! + a[r * 3 + 2]! * b[c + 6]!));
+
 /** Was zu sehen ist, das Hinterste zuerst. */
 export function scene(model: Model, { turn, moods }: Pose, view: View, slim: boolean): Seen[] {
-  const joint = joints(slim);
   // Erst um die eigene Achse, dann nach vorn oder hinten gekippt.
-  const space = (v: Vec) => times(tilt, times(spin, v));
-  const spin = matrix([0, view.yaw, 0]);
-  const tilt = matrix([view.pitch, 0, 0]);
-  const turned = Object.fromEntries(Object.keys(joint).map((b) => [b, matrix(turn[b as Bone] ?? [0, 0, 0])])) as Record<Bone, number[]>;
-  const capeTurn = matrix([0, 180, 0]);
-  turned.wingL = matrix([-15, 0, -15]);
-  turned.wingR = matrix([-15, 0, 15]);
+  const space = mul(matrix([view.pitch, 0, 0]), matrix([0, view.yaw, 0]));
+  // Je Teil eine Drehung und eine Verschiebung: Das rechnet sich einmal je Bild, nicht für jede Ecke.
+  const bones = {} as Record<Bone, { m: number[]; by: Vec }>;
+  for (const [bone, { pivot, to }] of Object.entries(joints(slim)) as [Bone, { pivot: Vec; to: Vec }][]) {
+    const own = matrix(bone === 'wingL' ? [-15, 0, -15] : bone === 'wingR' ? [-15, 0, 15] : (turn[bone] ?? [0, 0, 0]));
+    const off = times(own, to);
+    const by = times(space, [off[0] + pivot[0], off[1] + pivot[1], off[2] + pivot[2]]);
+    const m = mul(space, own);
+    // Das Cape hängt mit der Außenseite nach hinten.
+    bones[bone] = { m: bone === 'cape' ? mul(m, matrix([0, 180, 0])) : m, by };
+  }
   const out: Seen[] = [];
   for (const quad of model) {
     if (quad.mood && !moods.has(quad.mood)) continue;
-    const { pivot, to } = joint[quad.bone];
-    const m = turned[quad.bone];
-    const around = (v: Vec) => (quad.bone === 'cape' ? times(capeTurn, v) : v);
-    const normal = space(times(m, around(quad.normal)));
-    const points = quad.at.map((v) => {
-      const a = around(v);
-      const r = times(m, [a[0] + to[0], a[1] + to[1], a[2] + to[2]]);
-      return space([r[0] + pivot[0], r[1] + pivot[1], r[2] + pivot[2]]);
-    });
-    const c: Vec = [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i]!, 0) / 4) as Vec;
+    const { m, by } = bones[quad.bone];
+    const place = (v: Vec): Vec => {
+      const p = times(m, v);
+      return [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
+    };
+    const normal = times(m, quad.normal);
+    const first = place(quad.at[0]);
     // Von hinten sieht man eine Fläche nicht.
-    if (normal[0] * -c[0] + normal[1] * -c[1] + normal[2] * (EYE - c[2]) <= 0) continue;
+    if (normal[2] * EYE - normal[0] * first[0] - normal[1] * first[1] - normal[2] * first[2] <= 0) continue;
+    const points = [first, place(quad.at[1]), place(quad.at[2]), place(quad.at[3])];
     const light = 0.66 + 0.5 * Math.max(0, normal[0] * SUN[0] + normal[1] * SUN[1] + normal[2] * SUN[2]);
-    out.push({ quad, on: points.map(([x, y, z]) => [(x * EYE) / (EYE - z), (y * EYE) / (EYE - z)]), depth: c[2], light: Math.min(1, light) });
+    out.push({ quad, on: points.map(([x, y, z]) => [(x * EYE) / (EYE - z), (y * EYE) / (EYE - z)]), depth: (first[2] + points[1]![2] + points[2]![2] + points[3]![2]) / 4, light: Math.min(1, light) });
   }
   // Das Gemalte im Gesicht liegt zusammen: eines über dem anderen, auch wenn der Kopf schräg steht.
   const drawn = out.filter((s) => s.quad.mood);

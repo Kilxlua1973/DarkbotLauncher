@@ -9,8 +9,9 @@
 - Neue Seite „Shop“ mit den Bereichen, die später kommen. Zu kaufen gibt es noch nichts.
 - Deine Figur ist jetzt richtig 3D, auch die zweite Schicht des Skins steht ab. Mit den Knöpfen darunter winkt, blinzelt
   oder lächelt sie oder schickt dir einen Kuss. Beim Start winkt sie einmal.
-- Im Spiel bewegt sich mehr weich: Pausenmenü, Inventar und Kisten öffnen sich sanft, die Auswahl in der Schnellleiste gleitet, neue Zeilen im
-  Chat schieben sich herein, die Spielerliste klappt auf. Im Menü unter „Weiche Bewegungen“ einzeln abschaltbar.
+- Im Spiel bewegt sich mehr weich: Pausenmenü, Inventar und Kisten öffnen sich sanft, die Auswahl in der Schnellleiste
+  gleitet, neue Zeilen im Chat schieben sich herein, die Spielerliste klappt auf. Im Menü unter „Weiche Bewegungen“
+  einzeln abschaltbar.
 
 ## 0.2.1 – 2027-01-01
 
