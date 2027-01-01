@@ -214,6 +214,13 @@ describe('Mods', () => {
     expect(rust.sent('content_set_enabled')).toEqual([{ ...PLACE, file: 'cloth.jar.disabled', on: true }]);
   });
 
+  it('warnt vor dem Start, wenn der Fabric Loader zu alt ist', async () => {
+    openAt('mods', { content_list: byKind({ mod: view([mod('Kotlin')], { loaderTooOld: { has: '0.19.2', needs: '0.19.5', neededBy: ['Fabric Language Kotlin'] } }) }) });
+    const note = await (await opened()).findByRole('alert');
+    expect(note).toHaveTextContent('Fabric Language Kotlin braucht 0.19.5 oder neuer, dieses Profil hat 0.19.2.');
+    expect(within(note).getByRole('button', { name: 'Fabric Loader aktualisieren' })).toBeEnabled();
+  });
+
   it('sucht rechts nur, was passt, und baut es ein', async () => {
     const { rust } = openAt('mods', {
       content_list: byKind({ mod: view([mod('Sodium', from('Sodium'))]) }),

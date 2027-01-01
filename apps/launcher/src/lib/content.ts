@@ -57,6 +57,8 @@ export interface ContentView {
   missing: MissingMod[];
   unknown: number;
   shaderModMissing: boolean;
+  /** Mods hier brauchen einen neueren Fabric Loader, als das Profil hat. */
+  loaderTooOld?: { has: string; needs: string; neededBy: string[] } | null;
 }
 
 /** Wo etwas liegt. `world` nur bei Datenpaketen. */

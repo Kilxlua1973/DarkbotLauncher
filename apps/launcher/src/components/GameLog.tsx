@@ -5,7 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT, type MessageKey } from '../i18n';
 import { listLogs, logsKey, readLog, type LogFile } from '../lib/content';
-import { openLogPage, uploadLog, type LogLine } from '../lib/game';
+import { openLogPage, uploadLog, type Finding, type LogLine } from '../lib/game';
 import { formatBytes } from '../lib/profiles';
 import { findingsOf, useGame } from '../stores/game';
 import { useSettings } from '../stores/settings';
@@ -13,6 +13,7 @@ import { CopyButton } from './CopyButton';
 import { useGameErrorText } from './gameText';
 import { Icon } from './Icon';
 import { Alert, Pick, SearchField, Waiting } from './ui';
+import { UpdateLoader } from './profiles/UpdateLoader';
 import { useWhen } from './useWhen';
 
 type Level = 'all' | 'warn' | 'error';
@@ -127,6 +128,12 @@ function Upload({ id, log }: { id: string; log: string }) {
   );
 }
 
+/** Was in die Sätze zu einem Befund eingesetzt wird. */
+function wordsOf({ detail, mismatch: m }: Finding, t: ReturnType<typeof useT>): Record<string, string> {
+  if (!m) return { detail: detail ?? '' };
+  return { by: m.by, what: m.what, has: m.has, wants: m.orLater ? t('crash.orLater', { version: m.wants }) : m.wants };
+}
+
 /** Das laufende oder zuletzt beendete Spiel dieses Launcher-Laufs. */
 export function GameLog({ id }: { id: string }) {
   const t = useT();
@@ -139,10 +146,11 @@ export function GameLog({ id }: { id: string }) {
         <div role="alert" className="flex flex-col gap-2 border border-danger p-4">
           <h3 className="dbl-px text-danger">{exit.error ? t('home.startFailed') : t('crash.title')}</h3>
           {exit.error && <p className="text-sm">{errText(exit.error)}</p>}
-          {findingsOf(slot).map((f) => (
-            <div key={f.code} className="text-sm">
-              <p>{t(`crash.${f.code}.cause` as MessageKey, { detail: f.detail ?? '' })}</p>
-              <p className="text-text-muted">{t(`crash.${f.code}.fix` as MessageKey, { detail: f.detail ?? '' })}</p>
+          {findingsOf(slot).map((f, i) => (
+            <div key={i} className="text-sm">
+              <p>{t(`crash.${f.code}.cause` as MessageKey, wordsOf(f, t))}</p>
+              <p className="text-text-muted">{t(`crash.${f.code}.fix` as MessageKey, wordsOf(f, t))}</p>
+              {f.code === 'LOADER_TOO_OLD' && <UpdateLoader id={id} />}
             </div>
           ))}
         </div>

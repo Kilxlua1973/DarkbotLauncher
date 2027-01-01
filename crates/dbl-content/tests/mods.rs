@@ -102,6 +102,21 @@ fn every_loader_is_understood() {
 }
 
 #[test]
+fn the_oldest_loader_a_mod_works_with() {
+    let dir = folder("loader", &[]);
+    let min = |range: &str| {
+        let meta = format!(r#"{{"id":"a","depends":{{"fabricloader":{range}}}}}"#);
+        std::fs::write(dir.join("a.jar"), jar(&[("fabric.mod.json", meta.as_bytes())])).unwrap();
+        list(&dir, Kind::Mod, "fabric", None).remove(0).meta.min_loader
+    };
+    assert_eq!(min(r#"">=0.19.5""#).as_deref(), Some("0.19.5"));
+    assert_eq!(min(r#"[">= 0.14.0-beta.2"]"#).as_deref(), Some("0.14.0-beta.2"));
+    for other in [r#""*""#, r#"">=0.14 <0.16""#, r#"[">=0.14", ">=0.15"]"#, r#"">=x""#, "5", r#"">=""#] {
+        assert_eq!(min(other), None, "{other}");
+    }
+}
+
+#[test]
 fn what_is_missing() {
     let meta =
         |id: &str, needs: &str| jar(&[("fabric.mod.json", format!(r#"{{"id":"{id}","depends":{needs}}}"#).as_bytes())]);

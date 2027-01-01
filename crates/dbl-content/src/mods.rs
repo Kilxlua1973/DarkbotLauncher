@@ -73,6 +73,8 @@ pub struct Meta {
     pub needs: BTreeSet<String>,
     /// Ids that are there with it: its own and those of the mods inside it.
     pub provides: BTreeSet<String>,
+    /// The oldest Fabric Loader it works with. Modrinth does not know this, only the file does.
+    pub min_loader: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -128,7 +130,8 @@ pub fn list(dir: &Path, kind: Kind, loader: &str, cache: Option<&Path>) -> Vec<I
         if is_folder && (kind == Kind::Mod || !is_pack_folder(&e.path(), kind)) || !is_folder && !kind.fits(&file) {
             continue;
         }
-        let key = format!("{loader}|{}|{}|{file}", info.len(), changed(&info));
+        // The number: what is read from a file has changed since the cache was written.
+        let key = format!("2|{loader}|{}|{}|{file}", info.len(), changed(&info));
         let meta = match known.get(&key).filter(|_| !is_folder) {
             Some(meta) => meta.clone(),
             None => read(&e.path(), kind, loader),
@@ -286,6 +289,18 @@ fn strings(v: Option<&Value>) -> impl Iterator<Item = String> + '_ {
     v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string)
 }
 
+/// `>=0.19.5` → `0.19.5`. Anything else (several ranges, `*`) the loader has to judge itself.
+fn at_least(range: &Value) -> Option<String> {
+    let range = match range {
+        Value::Array(one) if one.len() == 1 => &one[0],
+        other => other,
+    };
+    let version = range.as_str()?.trim().strip_prefix(">=")?.trim();
+    let plain = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
+    (version.starts_with(|c: char| c.is_ascii_digit()) && version.len() <= 60 && version.chars().all(plain))
+        .then(|| version.to_string())
+}
+
 fn fabric_meta(v: &Value) -> Found {
     let id = string(v, "id", 80);
     let person = |p: &Value| p.as_str().or_else(|| p.get("name").and_then(Value::as_str)).map(|n| clean(n, 60));
@@ -308,6 +323,7 @@ fn fabric_meta(v: &Value) -> Found {
         authors: v.get("authors").and_then(Value::as_array).into_iter().flatten().filter_map(person).take(6).collect(),
         icon,
         needs,
+        min_loader: v.get("depends").and_then(|d| d.get("fabricloader")).and_then(at_least),
         provides: strings(v.get("provides")).chain(id.clone()).collect(),
         id,
         ..Meta::default()

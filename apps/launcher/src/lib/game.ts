@@ -43,9 +43,20 @@ export interface LogLine {
 
 export type GameStatus = 'preparing' | 'java' | 'running';
 
+/** A mod needs another version of something that is there. */
+export interface Mismatch {
+  by: string;
+  what: string;
+  wants: string;
+  /** `wants` is a version, and every later one is right too. */
+  orLater: boolean;
+  has: string;
+}
+
 export interface Finding {
   code: string;
   detail: string | null;
+  mismatch?: Mismatch | null;
 }
 
 export interface GameExit {
@@ -153,6 +164,8 @@ export const CRASH_CODES = [
   'WRONG_JAVA',
   'BAD_JVM_ARGUMENT',
   'MISSING_MOD',
+  'LOADER_TOO_OLD',
+  'WRONG_MOD_VERSION',
   'GRAPHICS_DRIVER',
   'XRANDR_MISSING',
   'NATIVES',

@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+- Braucht ein Mod einen neueren Fabric Loader, sagt der Launcher das jetzt im Klartext: nach dem Absturz und schon vorher im
+  Reiter „Mods“. Ein Knopf stellt die neueste fertige Version ein.
+- Passt die Version eines anderen Mods nicht, steht da, wer was braucht und was da ist, statt „Unbekannte Ursache“.
+
 ## 0.2.0 – 2027-01-01
 
 - Neue Seite „Profile“ (bisher „Instanzen“): eine Zeile je Profil mit Bild, Version, Mod-Loader und „zuletzt gespielt“.

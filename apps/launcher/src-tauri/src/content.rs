@@ -10,7 +10,7 @@ use dbl_content::modrinth::{loader_names, Modrinth, Page, Query, Version};
 use dbl_content::mods::{self, Item, Kind, Missing};
 use dbl_content::plan::{self, Fit, Planned, Wanted};
 use dbl_content::{pack, take, worlds, ContentError};
-use dbl_core::instance::{Instance, PackSource};
+use dbl_core::instance::{Instance, Loader, PackSource};
 use dbl_core::paths::DataDirs;
 use dbl_download::hash::sha512_file;
 use dbl_download::{Cancel, Downloader, Task};
@@ -168,12 +168,34 @@ pub struct ContentView {
     unknown: usize,
     /// Shader packs do nothing without a mod that can show them.
     shader_mod_missing: bool,
+    loader_too_old: Option<LoaderTooOld>,
+}
+
+/// Mods in this profile need a newer Fabric Loader: the game would not start.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoaderTooOld {
+    has: String,
+    /// The highest version one of them asks for.
+    needs: String,
+    needed_by: Vec<String>,
+}
+
+fn loader_too_old(loader: &Loader, items: &[Item]) -> Option<LoaderTooOld> {
+    use dbl_loaders::compare_versions;
+    let Loader::Fabric { version: has } = loader else { return None };
+    let too_new = |i: &&Item| i.meta.min_loader.as_ref().is_some_and(|min| compare_versions(min, has).is_gt());
+    let needy: Vec<&Item> = items.iter().filter(|i| i.enabled).filter(too_new).collect();
+    let needs = needy.iter().filter_map(|i| i.meta.min_loader.as_ref()).max_by(|a, b| compare_versions(a, b))?.clone();
+    let needed_by = needy.iter().map(|i| i.meta.name.clone().unwrap_or_else(|| i.file.clone())).collect();
+    Some(LoaderTooOld { has: has.clone(), needs, needed_by })
 }
 
 fn view(place: &Place) -> ContentView {
     let items = place.items();
     let known = Known::load(&place.known);
     let missing = if place.kind == Kind::Mod { mods::missing(&items) } else { Vec::new() };
+    let loader_too_old = if place.kind == Kind::Mod { loader_too_old(&place.inst.game.loader, &items) } else { None };
     let unknown = items.iter().filter(|i| known.is_new(place.kind, i)).count();
     let shader_mod_missing = place.kind == Kind::Shader && !items.is_empty() && !has_shader_mod(place);
     let items = items.into_iter().map(|item| {
@@ -181,7 +203,7 @@ fn view(place: &Place) -> ContentView {
         let wrong_version = origin.as_ref().is_some_and(|o| !o.fits(&place.inst.game.minecraft));
         ItemView { item, origin, wrong_version }
     });
-    ContentView { items: items.collect(), missing, unknown, shader_mod_missing }
+    ContentView { items: items.collect(), missing, unknown, shader_mod_missing, loader_too_old }
 }
 
 fn has_shader_mod(place: &Place) -> bool {
@@ -890,7 +912,6 @@ pub async fn mods_projects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dbl_core::instance::Loader;
 
     fn item(file: &str, enabled: bool) -> Item {
         Item {
@@ -918,6 +939,29 @@ mod tests {
     fn origin(project: &str) -> Origin {
         let v = serde_json::json!({ "id": "v1", "project_id": project, "version_number": "1", "game_versions": ["1.21.10"] });
         Origin::new(&serde_json::from_value(v).unwrap(), None)
+    }
+
+    #[test]
+    fn a_mod_can_need_a_newer_loader() {
+        let needs = |name: &str, min: Option<&str>, on: bool| {
+            let mut i = item(name, on);
+            i.meta.min_loader = min.map(str::to_string);
+            i
+        };
+        let mods = [
+            needs("kotlin.jar", Some("0.19.5"), true),
+            needs("lampe.jar", Some("0.19.10"), true),
+            needs("alt.jar", Some("0.15.0"), true),
+            needs("frei.jar", None, true),
+            needs("aus.jar.disabled", Some("9.0.0"), false),
+        ];
+        let fabric = |v: &str| Loader::Fabric { version: v.into() };
+        let found = loader_too_old(&fabric("0.19.2"), &mods).unwrap();
+        assert_eq!((found.has.as_str(), found.needs.as_str()), ("0.19.2", "0.19.10"));
+        assert_eq!(found.needed_by, ["kotlin.jar", "lampe.jar"]);
+        assert_eq!(loader_too_old(&fabric("0.20.1"), &mods), None);
+        // Quilt counts differently; it judges itself.
+        assert_eq!(loader_too_old(&Loader::Quilt { version: "0.1.0".into() }, &mods), None);
     }
 
     #[test]

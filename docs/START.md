@@ -83,6 +83,8 @@ Nach einem Ende mit Fehlercode (nicht nach „Beenden“) werden die letzten 500
 | `WRONG_JAVA` | `UnsupportedClassVersionError` (`class file version 65` → Java 21) | Java „Automatisch“ |
 | `BAD_JVM_ARGUMENT` | `Unrecognized VM option` | Argument entfernen |
 | `MISSING_MOD` | Fabric: `Mod 'X' … requires … Y, which is missing` | fehlenden Mod installieren |
+| `LOADER_TOO_OLD` | Fabric: `… requires version N or later of mod 'Fabric Loader' …, but only the wrong version is present` | Knopf „Fabric Loader aktualisieren“ |
+| `WRONG_MOD_VERSION` | dieselbe Meldung für einen anderen Mod oder Minecraft (höchstens 5) | passende Fassung wählen |
 | `GRAPHICS_DRIVER` | GLFW 65542/65543, „does not support OpenGL“ | Grafiktreiber aktualisieren |
 | `NATIVES` | `UnsatisfiedLinkError` | reparieren |
 | `JVM_CRASH` | „A fatal error has been detected by the Java Runtime“ | Treiber, Java „Automatisch“ |

@@ -35,6 +35,7 @@ import { notify } from '../../stores/notices';
 import { DownloadStatus } from '../DownloadStatus';
 import { useGameErrorText } from '../gameText';
 import { Icon } from '../Icon';
+import { UpdateLoader } from '../profiles/UpdateLoader';
 import { useProfileActions } from '../profiles/useProfiles';
 import { Alert, Menu, Pick, SearchField, Switch, Waiting, type MenuItem } from '../ui';
 import { useFileDrop } from '../useFileDrop';
@@ -193,6 +194,12 @@ export function ContentTab({ profile, kind, world = null }: { profile: InstanceV
             </div>
           )}
           {vanilla && <NoLoader profile={profile} short />}
+          {view.loaderTooOld && (
+            <Note>
+              {t('content.loaderTooOld', { by: view.loaderTooOld.neededBy.join(', '), needs: view.loaderTooOld.needs, has: view.loaderTooOld.has })}
+              <UpdateLoader id={profile.id} />
+            </Note>
+          )}
           {lacking.length > 0 && (
             <Note>
               {t('content.missing', { names: lacking.map((m) => m.id).join(', ') })}

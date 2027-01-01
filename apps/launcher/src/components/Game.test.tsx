@@ -7,10 +7,15 @@ import { en } from '../i18n/en';
 import { CRASH_CODES, LAUNCH_ERROR_CODES, type GameExit } from '../lib/game';
 import { JAVA_ERROR_CODES } from '../lib/java';
 import { MAX_LINES, useGame } from '../stores/game';
+import { useNotices } from '../stores/notices';
 import { readRepoFile } from '../test/repo';
 import { GameLog, levelOf } from './GameLog';
 
 const game = vi.hoisted(() => ({ launchGame: vi.fn(), uploadLog: vi.fn(), openLogPage: vi.fn() }));
+const instance = vi.hoisted(() => ({ getInstance: vi.fn(), updateInstance: vi.fn() }));
+const versions = vi.hoisted(() => ({ listLoaderVersions: vi.fn() }));
+vi.mock('../lib/instance', async (orig) => ({ ...(await orig<typeof import('../lib/instance')>()), ...instance }));
+vi.mock('../lib/versions', async (orig) => ({ ...(await orig<typeof import('../lib/versions')>()), ...versions }));
 vi.mock('../lib/game', async (orig) => ({ ...(await orig<typeof import('../lib/game')>()), ...game }));
 
 function renderIt(ui: React.ReactNode) {
@@ -50,6 +55,44 @@ describe('GameLog', () => {
     act(() => useGame.getState().onExited({ instanceId: 'i', code: 1, secs: 3, stoppedByUser: false, findings: [{ code: 'OUT_OF_MEMORY', detail: null }], error: null, log: 'a.log' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Zu wenig Arbeitsspeicher');
     expect(screen.getByRole('alert')).toHaveTextContent('mehr RAM');
+  });
+
+  const crashed = (findings: GameExit['findings']) =>
+    useGame.setState({ slots: { i: { status: 'idle', offline: false, lines, exit: { instanceId: 'i', code: 1, secs: 25, stoppedByUser: false, findings, error: null, log: null }, error: null } } });
+  const LOADER = { code: 'LOADER_TOO_OLD', detail: null, mismatch: { by: 'Fabric Language Kotlin', what: 'Fabric Loader', wants: '0.19.5', orLater: true, has: '0.19.2' } };
+
+  it('says which mod needs a newer loader, and updates it', async () => {
+    instance.getInstance.mockResolvedValue({ game: { minecraft: '1.21.10', loader: { kind: 'fabric', version: '0.19.2' } } });
+    instance.updateInstance.mockResolvedValue({});
+    versions.listLoaderVersions.mockResolvedValue([
+      { version: '0.21.0-beta.1', stable: false },
+      { version: '0.20.1', stable: true },
+      { version: '0.19.2', stable: true },
+    ]);
+    crashed([LOADER]);
+    renderIt(<GameLog id="i" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Fabric Language Kotlin braucht Fabric Loader 0.19.5 oder neuer. Dieses Profil hat 0.19.2.');
+    await userEvent.click(screen.getByRole('button', { name: 'Fabric Loader aktualisieren' }));
+    expect(versions.listLoaderVersions).toHaveBeenCalledWith('fabric', '1.21.10');
+    expect(instance.updateInstance).toHaveBeenCalledWith('i', { game: { minecraft: '1.21.10', loader: { kind: 'fabric', version: '0.20.1' } } });
+    expect(useNotices.getState().list[0]?.text).toContain('0.20.1');
+
+    // Noch einmal: Er ist schon der neueste. Auch eine neuere Testversion wird nicht zurückgestellt.
+    for (const version of ['0.20.1', '0.21.0-beta.1']) {
+      instance.updateInstance.mockClear();
+      instance.getInstance.mockResolvedValue({ game: { minecraft: '1.21.10', loader: { kind: 'fabric', version } } });
+      await userEvent.click(screen.getByRole('button', { name: 'Fabric Loader aktualisieren' }));
+      expect(instance.updateInstance).not.toHaveBeenCalled();
+    }
+  });
+
+  it('names every mod with a wrong version', () => {
+    const wrong = (by: string) => ({ code: 'WRONG_MOD_VERSION', detail: null, mismatch: { by, what: 'Sodium', wants: 'any 0.5.x version', orLater: false, has: '0.6.13' } });
+    crashed([wrong('Lampe'), wrong('Berg')]);
+    renderIt(<GameLog id="i" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Lampe passt nicht zu Sodium 0.6.13. Gebraucht wird: any 0.5.x version.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Berg passt nicht zu Sodium 0.6.13.');
+    expect(screen.queryByRole('button', { name: 'Fabric Loader aktualisieren' })).not.toBeInTheDocument();
   });
 
   it('uploads only after confirming, then offers to open the page', async () => {
