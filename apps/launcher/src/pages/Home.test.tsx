@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PACK } from '../lib/content';
 import { NEWS } from '../lib/news';
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
@@ -171,8 +172,8 @@ describe('Mods des gewählten Profils', () => {
     description: null, authors: [], loaders: ['fabric'], icon: null, needs: [], provides: [], origin: null, ...more,
   });
   const many = (n: number) => Array.from({ length: n }, (_, i) => item(`Mod${i}`));
-  const open = (items: unknown) => {
-    const rust = mockRust(answers(list(), { content_list: typeof items === 'function' ? items : { items, missing: [], unknown: 3, shaderModMissing: false } }));
+  const open = (items: unknown, more: object = {}) => {
+    const rust = mockRust(answers(list(), { content_list: typeof items === 'function' ? items : { items, missing: [], unknown: 3, shaderModMissing: false }, ...more }));
     show(<Home />);
     return rust;
   };
@@ -182,10 +183,10 @@ describe('Mods des gewählten Profils', () => {
     const rust = open([...many(20), item('Lampe', { icon: 'a/b.png' }), item('Netz', { origin: { title: 'Netz', number: '1', iconUrl: 'https://cdn.modrinth.com/x.png' } }), item('Aus', { enabled: false, file: 'aus.jar.disabled' }), item('Forge-Mod', { wrongLoader: true })]);
     const row = within(await bar());
     const toggle = row.getByRole('button', { name: '22 Mods dabei' });
-    expect(toggle).toHaveTextContent('+14');
+    expect(toggle).toHaveTextContent('+16');
     // Ein echtes Bild steht vor den Anfangsbuchstaben.
     expect(toggle.querySelector('.dbl-picture')?.querySelector('img')).not.toBeNull();
-    expect(toggle.querySelectorAll('.dbl-picture')).toHaveLength(8);
+    expect(toggle.querySelectorAll('.dbl-picture')).toHaveLength(6);
 
     toggle.focus();
     await userEvent.keyboard('{Enter}');
@@ -207,6 +208,40 @@ describe('Mods des gewählten Profils', () => {
 
     await userEvent.click(row.getByRole('button', { name: 'Mods von Zuletzt ändern' }));
     expect(useNav.getState()).toMatchObject({ page: 'profile', profile: 'Zuletzt-id', tab: 'mods' });
+  });
+
+  const packed = (name: string, slug: keyof typeof PACK, more: object = {}) => item(name, { origin: { projectId: PACK[slug], title: name, number: '1', slug, iconUrl: null }, ...more });
+
+  it('nennt die Mods von DarkBot und schaltet jede einzeln', async () => {
+    const items = [packed('Sodium', 'sodium'), packed('Lithium', 'lithium')];
+    const rust = open(() => ({ items: [...items], missing: [], unknown: 0, shaderModMissing: false }), {
+      content_set_enabled: () => {
+        items[0] = packed('Sodium', 'sodium', { file: 'Sodium.jar.disabled', enabled: false });
+        return 'Sodium.jar.disabled';
+      },
+    });
+    const row = within(await bar());
+    await userEvent.click(row.getByRole('button', { name: '2 Mods von DarkBot dabei' }));
+    const one = row.getByRole('switch', { name: 'Sodium eingeschaltet' });
+    await userEvent.click(one);
+    expect(rust.sent('content_set_enabled')).toEqual([{ id: 'Zuletzt-id', kind: 'mod', world: null, file: 'Sodium.jar', on: false }]);
+    expect(await row.findByRole('button', { name: '1 Mod dabei' })).toBeInTheDocument();
+    // Derselbe Schalter, obwohl die Datei jetzt anders heißt: Wer tippt, behält seine Stelle.
+    expect(row.getByRole('switch', { name: 'Sodium eingeschaltet' })).toBe(one);
+    expect(one).not.toBeChecked();
+  });
+
+  it('eigene Mods daneben zählen nicht als Mods von DarkBot', async () => {
+    open([packed('Sodium', 'sodium'), packed('Lithium', 'lithium'), item('Lampe')]);
+    expect(await bar()).toHaveTextContent('3 Mods, 2 von DarkBot');
+  });
+
+  it('während das Spiel läuft, bleiben die Schalter aus', async () => {
+    useGame.setState({ slots: { 'Zuletzt-id': { status: 'running' } } } as never);
+    open([item('Lampe')]);
+    const row = within(await bar());
+    await userEvent.click(row.getByRole('button', { name: '1 Mod dabei' }));
+    expect(row.getByRole('switch')).toBeDisabled();
   });
 
   it('geht mit einer, ohne und mit unlesbaren Mods', async () => {

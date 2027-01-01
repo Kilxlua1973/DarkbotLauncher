@@ -379,16 +379,17 @@ function Recommended({ profile, items, disabled }: { profile: InstanceView; item
   const t = useT();
   const { install } = useInstall();
   const slugs = RECOMMENDED[profile.loader] ?? [];
+  const title = t(profile.loader === 'fabric' ? 'pack.title' : 'content.recommended');
   const there = new Set(items.map((i) => i.origin?.slug));
   const open = slugs.filter((s) => !there.has(s));
   const projects = useQuery({ queryKey: ['mods-projects', slugs], queryFn: () => findProjects([...slugs]), enabled: open.length > 0, staleTime: 60 * 60 * 1000, retry: false });
   const lacking = (projects.data ?? []).filter((p) => open.includes(p.slug));
   if (lacking.length === 0) return null;
   return (
-    <section aria-label={t('content.recommended')} className="dbl-row mt-4 flex flex-wrap items-center gap-3 px-4 py-3">
+    <section aria-label={title} className="dbl-row mt-4 flex flex-wrap items-center gap-3 px-4 py-3">
       <div className="min-w-56 flex-1">
-        <h3 className="dbl-px">{t('content.recommended')}</h3>
-        <p className="text-xs text-text-muted">{t('content.recommendedText')}</p>
+        <h3 className="dbl-px">{title}</h3>
+        <p className="text-xs text-text-muted">{t(profile.loader === 'fabric' ? 'pack.text' : 'content.recommendedText')}</p>
         <p className="mt-1 text-sm">{lacking.map((p) => p.title).join(', ')}</p>
       </div>
       <button
@@ -397,7 +398,7 @@ function Recommended({ profile, items, disabled }: { profile: InstanceView; item
         onClick={() =>
           void install(
             { id: profile.id, kind: 'mod', world: null },
-            t('content.recommended'),
+            title,
             lacking.map((p) => ({ project: p.projectId })),
             true,
           )

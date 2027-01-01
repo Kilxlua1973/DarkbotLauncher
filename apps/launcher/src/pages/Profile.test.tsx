@@ -250,7 +250,7 @@ describe('Mods', () => {
     expect(useDownloads.getState().running).toBe(false);
   });
 
-  it('die empfohlenen kommen zusammen dazu und verschwinden, wenn sie da sind', async () => {
+  it('die Mods aus dem DarkBot-Paket kommen zusammen dazu und verschwinden, wenn sie da sind', async () => {
     const some = [{ projectId: 'p1', slug: 'sodium', title: 'Sodium', iconUrl: null }, { projectId: 'p2', slug: 'lithium', title: 'Lithium', iconUrl: null }];
     const items: ContentItem[] = [];
     const { rust } = openAt('mods', {
@@ -261,12 +261,12 @@ describe('Mods', () => {
         return { ...NOTHING_ADDED, added: ['Sodium', 'Lithium'] };
       },
     });
-    const box = await screen.findByRole('region', { name: 'Empfohlen' });
+    const box = await screen.findByRole('region', { name: 'DarkBot-Mods' });
     expect(box).toHaveTextContent('Sodium, Lithium');
     await userEvent.click(within(box).getByRole('button', { name: 'Alle dazu (2)' }));
     // Was es davon für diese Version nicht gibt, hält den Rest nicht auf.
     expect(rust.sent('content_install')).toEqual([{ ...PLACE, wanted: [{ project: 'p1' }, { project: 'p2' }], optional: true }]);
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Empfohlen' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'DarkBot-Mods' })).toBeNull());
   });
 
   it('eine andere Fassung wählen: die passenden, auf Wunsch alle', async () => {

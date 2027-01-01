@@ -167,9 +167,33 @@ export const CATEGORIES: Record<ProjectKind, readonly string[]> = {
   datapack: ['adventure', 'cursed', 'decoration', 'economy', 'equipment', 'food', 'game-mechanics', 'library', 'magic', 'management', 'minigame', 'mobs', 'optimization', 'social', 'storage', 'technology', 'transportation', 'utility', 'worldgen'],
 };
 
+/** Das DarkBot-Paket: freie Mods anderer Entwickler, die in jedem neuen Fabric-Profil dabei sind. Hier stehen nur
+ * ihre Nummern bei Modrinth. Jeder Computer lädt sie selbst von dort, unverändert und unter ihrem eigenen Namen:
+ * Simple Voice Chat darf niemand weitergeben, und 3D Skin Layers und Wavey Capes dürfen keinen geschäftlichen
+ * Vorteil bringen. Bevor der Launcher Geld verdient, braucht es für diese zwei eine Erlaubnis, oder sie fliegen raus. */
+export const PACK: Readonly<Record<string, string>> = {
+  'fabric-api': 'P7dR8mSH',
+  sodium: 'AANobbMI',
+  lithium: 'gvQqBUqZ',
+  'ferrite-core': 'uXXizFIs',
+  immediatelyfast: '5ZwdcRci',
+  modmenu: 'mOgUt4GM',
+  appleskin: 'EsAfCjCV',
+  shulkerboxtooltip: '2M01OLQq',
+  'simple-voice-chat': '9eGKb6K1',
+  '3dskinlayers': 'zV5r3pPn',
+  'wavey-capes': 'kYuIpRLv',
+  'cloth-config': '9s6osm5g',
+  'fabric-language-kotlin': 'Ha28R6CL',
+  // Braucht Mod Menu.
+  'placeholder-api': 'eXts2L7r',
+};
+const PACK_IDS = new Set(Object.values(PACK));
+export const inPack = (i: ContentItem) => i.origin != null && PACK_IDS.has(i.origin.projectId);
+
 /** Mods, die fast jedem Profil gut tun: schneller und ruhiger, ohne das Spiel zu verändern. */
 export const RECOMMENDED: Record<string, readonly string[]> = {
-  fabric: ['fabric-api', 'sodium', 'lithium', 'ferrite-core', 'immediatelyfast', 'entityculling', 'modmenu'],
+  fabric: Object.keys(PACK),
   quilt: ['qsl', 'sodium', 'lithium', 'ferrite-core', 'immediatelyfast', 'entityculling', 'modmenu'],
   forge: ['ferrite-core', 'entityculling', 'modernfix'],
   'neo-forge': ['sodium', 'lithium', 'ferrite-core', 'immediatelyfast', 'entityculling'],

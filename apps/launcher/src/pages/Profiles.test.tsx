@@ -1,11 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PACK } from '../lib/content';
 import { useAuth } from '../stores/auth';
 import { useDownloads } from '../stores/downloads';
 import { useGame } from '../stores/game';
 import { useImporter } from '../stores/importer';
 import { useNav } from '../stores/navigation';
+import { useNotices } from '../stores/notices';
 import { endRust, mockRust } from '../test/darkbot';
 import { ACCOUNT, answers, profile, resetStores, show } from '../test/profiles';
 import { Profiles } from './Profiles';
@@ -262,13 +264,49 @@ describe('Neues Profil', () => {
     await userEvent.selectOptions(within(box).getByRole('combobox', { name: 'Minecraft-Version' }), '1.12.2');
     await userEvent.type(within(box).getByRole('textbox', { name: 'Name' }), 'Neu');
     await userEvent.click(within(box).getByRole('radio', { name: 'Schwert' }));
+    await userEvent.click(within(box).getByRole('radio', { name: 'Vanilla' }));
+    expect(within(box).queryByRole('switch')).toBeNull();
     await userEvent.click(create(box));
     expect(rust.sent('instance_create')).toEqual([{ name: 'Neu', version: '1.12.2', loader: null, extras: { icon: 'builtin:sword' } }]);
     await waitFor(() => expect(rust.sent('instance_install')).toEqual([{ id: 'Neu-id' }]));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(scrolled.mock.contexts).toEqual([row('Neu')]));
-    expect(rust.sent('loader_versions')).toEqual([]);
+    expect(rust.sent('content_install')).toEqual([]);
     scrolled.mockRestore();
+  });
+
+  const added = { added: ['Sodium'], missing: [], conflicts: [] };
+
+  it('mit Fabric kommen die DarkBot-Mods gleich mit, danach lädt der Rest', async () => {
+    const { rust, box } = await start({ content_install: added });
+    await waitFor(() => expect(create(box)).toBeEnabled());
+    expect(within(box).getByRole('radio', { name: 'Fabric' })).toBeChecked();
+    expect(within(box).getByRole('switch', { name: 'DarkBot-Mods mitnehmen' })).toBeChecked();
+    await userEvent.click(create(box));
+    await waitFor(() => expect(rust.sent('instance_install')).toEqual([{ id: 'Fabric 26.4.1-id' }]));
+    const wanted = Object.values(PACK).map((project) => ({ project }));
+    expect(rust.sent('content_install')).toEqual([{ id: 'Fabric 26.4.1-id', kind: 'mod', world: null, wanted, optional: true }]);
+  });
+
+  it('ohne die DarkBot-Mods geht es auch', async () => {
+    const { rust, box } = await start({ content_install: added });
+    await waitFor(() => expect(create(box)).toBeEnabled());
+    await userEvent.click(within(box).getByRole('switch', { name: 'DarkBot-Mods mitnehmen' }));
+    await userEvent.click(create(box));
+    await waitFor(() => expect(rust.sent('instance_install')).toHaveLength(1));
+    expect(rust.sent('content_install')).toEqual([]);
+  });
+
+  it('lassen sich die DarkBot-Mods nicht laden, bleibt das Profil und es steht da, wo man sie nachholt', async () => {
+    const { rust, box } = await start({
+      content_install: () => {
+        throw { code: 'network', message: 'x' };
+      },
+    });
+    await waitFor(() => expect(create(box)).toBeEnabled());
+    await userEvent.click(create(box));
+    await waitFor(() => expect(useNotices.getState().list.map((n) => n.text)).toContainEqual(expect.stringMatching(/fehlen die DarkBot-Mods noch.*„Mods“/)));
+    expect(rust.sent('instance_create')).toHaveLength(1);
   });
 
   it('mit Loader gilt seine neueste fertige Version, auch nach einem Wechsel', async () => {

@@ -1,8 +1,8 @@
 // Welche Seite ist offen? Ein eigener kleiner Store reicht, mit „Zurück“ und „Vor“ wie im Browser.
 import { create } from 'zustand';
 
-/** Die Seiten in der Leiste. Nur solche, auf denen es etwas zu tun gibt. */
-export const PAGES = ['home', 'instances', 'mods', 'skins', 'capes', 'darkbot', 'settings'] as const;
+/** Die Seiten in der Leiste. */
+export const PAGES = ['home', 'instances', 'mods', 'skins', 'capes', 'shop', 'darkbot', 'settings'] as const;
 export type PageId = (typeof PAGES)[number] | 'profile' | 'gallery';
 
 export const PROFILE_TABS = ['mods', 'packs', 'shaders', 'datapacks', 'worlds', 'shots', 'logs', 'files'] as const;

@@ -10,7 +10,7 @@ import { useListFilter } from '../../stores/listFilter';
 import { useGameErrorText } from '../gameText';
 import { Icon } from '../Icon';
 import { builtinIcon } from '../Picture';
-import { Alert, Choice, Dialog, Labelled, Select, Waiting } from '../ui';
+import { Alert, Choice, Dialog, Labelled, Select, Switch, Waiting } from '../ui';
 import { GroupField } from './GroupField';
 import { PicturePicker, type PictureChoice } from './PicturePicker';
 import { useProfileActions } from './useProfiles';
@@ -33,7 +33,9 @@ export function NewProfileDialog({ profiles, wished, onClose }: { profiles: Inst
   const group0 = useListFilter((s) => (s.group.startsWith('own:') ? s.group.slice('own:'.length) : ''));
   const [name, setName] = useState('');
   const [picture, setPicture] = useState<PictureChoice>({ kind: 'builtin', name: 'block' });
-  const [loader, setLoader] = useState<LoaderChoice>(wished?.loader ?? 'vanilla');
+  const [loader, setLoader] = useState<LoaderChoice>(wished ? (wished.loader ?? 'vanilla') : 'fabric');
+  const [pack, setPack] = useState(true);
+  const packId = useId();
   const [version, setVersion] = useState(wished?.minecraft ?? '');
   const [loaderVersion, setLoaderVersion] = useState('');
   const [snapshots, setSnapshots] = useState(false);
@@ -54,6 +56,8 @@ export function NewProfileDialog({ profiles, wished, onClose }: { profiles: Inst
   const best = defaultLoaderVersion(loaderList);
   const chosenLoader = loaderList.some((v) => v.version === loaderVersion) ? loaderVersion : best;
   const ready = chosen !== '' && (!withLoader || chosenLoader !== '');
+  // Das Profil für etwas Bestimmtes lädt gleich danach selbst.
+  const offersPack = !wished && loader === 'fabric';
   const loaderName = LOADER_NAMES[loader] ?? 'Minecraft';
   const defaultName = chosen && `${loaderName} ${chosen}`;
 
@@ -71,7 +75,7 @@ export function NewProfileDialog({ profiles, wished, onClose }: { profiles: Inst
     onSuccess: (inst) => {
       onClose();
       if (wished) wished.onCreated(inst);
-      else void arrived(inst);
+      else void arrived(inst, offersPack && pack);
     },
   });
 
@@ -140,6 +144,15 @@ export function NewProfileDialog({ profiles, wished, onClose }: { profiles: Inst
             </Labelled>
           )}
         </div>
+        {offersPack && (
+          <div className="dbl-row flex items-center gap-4 px-4 py-3">
+            <label htmlFor={packId} className="min-w-0 flex-1 cursor-pointer">
+              <span className="dbl-px block">{t('pack.title')}</span>
+              <span className="text-xs text-text-muted">{t('pack.text')}</span>
+            </label>
+            <Switch id={packId} label={t('pack.with')} checked={pack} onChange={setPack} />
+          </div>
+        )}
         <GroupField value={group} onChange={setGroup} groups={ownGroups(profiles).map((g) => g.name)} />
         {/* Ist der Knopf aus, steht hier, warum. */}
         {!versions.data && versions.isFetching && <Waiting>{t('versions.loading')}</Waiting>}

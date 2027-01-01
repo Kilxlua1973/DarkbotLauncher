@@ -6,7 +6,7 @@ import { useT } from '../../i18n';
 import { canStart, createInstance, deleteInstance, INSTANCES_KEY, listInstances, restoreInstance, type InstanceView } from '../../lib/game';
 import { nameLinks } from '../../lib/importer';
 import { createShortcut, duplicateInstance, exportInstance, importInstance, openInstanceFolder, updateInstance, type Instance } from '../../lib/instance';
-import { importPack, installPack, isPack } from '../../lib/content';
+import { importPack, installPack, isPack, PACK } from '../../lib/content';
 import { DARKCRAFT, isDarkCraft } from '../../lib/profiles';
 import { isTauri } from '../../lib/tauri';
 import { defaultLoaderVersion, listLoaderVersions } from '../../lib/versions';
@@ -15,6 +15,7 @@ import { notify, whileBusy } from '../../stores/notices';
 import { useGame } from '../../stores/game';
 import { useNav } from '../../stores/navigation';
 import { usePlayer } from '../../stores/player';
+import { useInstall } from '../content/useInstall';
 import { useGameErrorText } from '../gameText';
 
 export const useProfiles = () => useQuery({ queryKey: INSTANCES_KEY, queryFn: listInstances, enabled: isTauri() });
@@ -25,6 +26,7 @@ export function useProfileActions() {
   const t = useT();
   const qc = useQueryClient();
   const errText = useGameErrorText();
+  const { install } = useInstall();
   const reload = () => qc.invalidateQueries({ queryKey: INSTANCES_KEY });
 
   /** Führt etwas aus. Geht es schief, steht der Grund in einer Meldung. */
@@ -37,11 +39,16 @@ export function useProfileActions() {
       return false;
     }
   };
-  /** Ein neues Profil ist da: zeigen und gleich laden, was es zum Spielen braucht. */
-  const arrived = async (inst: InstanceView) => {
+  /** Ein neues Profil ist da: zeigen und gleich laden, was es zum Spielen braucht, auf Wunsch mit dem DarkBot-Paket. */
+  const arrived = async (inst: InstanceView, withPack = false) => {
     await reload();
     useGame.setState({ reveal: inst.id });
     useNav.getState().go('instances');
+    if (withPack) {
+      const wanted = Object.values(PACK).map((project) => ({ project }));
+      // Abgebrochen, ohne Internet oder ein anderer Download läuft: Das Profil bleibt, nur die Mods fehlen noch.
+      if (!(await install({ id: inst.id, kind: 'mod', world: null }, t('pack.title'), wanted, true))) return notify(t('pack.later', { name: inst.name }), { bad: true });
+    }
     // Läuft schon ein anderer Download, holt „Spielen“ das später nach.
     if (canStart(inst)) void useDownloads.getState().startInstance(inst.id, inst.name);
   };

@@ -997,6 +997,9 @@
     .dbl-modbar__pictures > * + * {
       margin-left: calc(-16 * var(--u));
     }
+    .dbl-modbar__word {
+      display: none;
+    }
   }
   .dbl-modbar__more {
     z-index: 1;
@@ -1028,6 +1031,35 @@
     overflow-y: auto;
     background: #0b0305;
     color: var(--dbl-text);
+  }
+
+  /* ── Shop ── */
+  .dbl-shop {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(230 * var(--u)), 1fr));
+    gap: calc(14 * var(--u));
+  }
+  .dbl-shop > li {
+    display: grid;
+    gap: calc(8 * var(--u));
+    align-content: start;
+    min-height: calc(176 * var(--u));
+    padding: calc(18 * var(--u));
+  }
+  .dbl-shop__picture {
+    display: grid;
+    place-items: center;
+    width: calc(52 * var(--u));
+    height: calc(52 * var(--u));
+    border: 1px solid var(--dbl-line);
+    color: var(--dbl-accent);
+  }
+  .dbl-shop__soon {
+    align-self: end;
+    justify-self: start;
+    padding: calc(3 * var(--u)) calc(9 * var(--u));
+    border: 1px solid var(--dbl-accent);
+    font-size: calc(12 * var(--u));
   }
 
   /* ── DarkCraft-Karte ── */

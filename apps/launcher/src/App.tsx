@@ -12,6 +12,7 @@ import { Mods } from './pages/Mods';
 import { Profile } from './pages/Profile';
 import { Profiles } from './pages/Profiles';
 import { Settings } from './pages/Settings';
+import { Shop } from './pages/Shop';
 import { Skins } from './pages/Skins';
 import { listenAuthEvents } from './lib/accounts';
 import { CAPES_KEY, listenCapeEvents } from './lib/capes';
@@ -70,6 +71,7 @@ const PAGE: Record<PageId, ComponentType> = {
   mods: Mods,
   skins: Skins,
   capes: Capes,
+  shop: Shop,
   gallery: Gallery,
   darkbot: DarkBot,
   settings: Settings,

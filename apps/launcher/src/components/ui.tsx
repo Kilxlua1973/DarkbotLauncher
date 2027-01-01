@@ -248,9 +248,10 @@ export function SearchField({ label, value, onChange, className = '' }: { label:
   );
 }
 
-export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+export function Switch({ id, label, checked, onChange, disabled }: { id?: string; label: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   return (
     <input
+      id={id}
       type="checkbox"
       role="switch"
       aria-label={label}
