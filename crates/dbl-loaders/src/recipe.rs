@@ -164,6 +164,18 @@ impl InstallerJar {
     }
 }
 
+/// Can every file in the jar be unpacked (zip has a checksum for each)?
+pub(crate) fn is_whole_jar(path: &Path) -> bool {
+    let read = || -> LoaderResult<bool> {
+        let mut jar = InstallerJar::open(path)?;
+        for i in 0..jar.zip.len() {
+            std::io::copy(&mut jar.zip.by_index(i).map_err(broken)?, &mut std::io::sink())?;
+        }
+        Ok(!jar.zip.is_empty())
+    };
+    path.extension().is_some_and(|e| e == "jar") && read().unwrap_or(false)
+}
+
 fn broken(e: ZipError) -> LoaderError {
     LoaderError::Parse(format!("Installer nicht lesbar: {e}"))
 }
@@ -488,4 +500,49 @@ pub(crate) fn is_library(value: &str) -> Option<&str> {
 /// `'text'`
 pub(crate) fn literal(value: &str) -> Option<&str> {
     value.strip_prefix('\'')?.strip_suffix('\'')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn libraries_only_from_official_servers() {
+        let jar = std::env::temp_dir().join(format!("dbl-recipe-{}.jar", std::process::id()));
+        let address = |url: &str| {
+            let lib = json!({ "name": "a:b:1", "downloads": { "artifact": {
+                "path": "a/b/1/b-1.jar", "url": url, "sha1": "0".repeat(40), "size": 1
+            }}});
+            let version = json!({
+                "id": "x", "inheritsFrom": "1.21.1", "type": "release", "mainClass": "a.B", "libraries": [lib]
+            });
+            let profile = json!({ "spec": 1, "minecraft": "1.21.1", "json": "/version.json", "libraries": [] });
+            let mut zip = zip::ZipWriter::new(File::create(&jar).unwrap());
+            for (name, text) in [("install_profile.json", profile), ("version.json", version)] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.to_string().as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            let file = json!({ "sha1": "0".repeat(40), "size": 1, "url": "https://piston-data.mojang.com/c" });
+            let base = json!({
+                "id": "1.21.1", "type": "release", "mainClass": "m", "assets": "1", "libraries": [],
+                "assetIndex": { "id": "1", "sha1": "0".repeat(40), "size": 1, "url": "https://piston-meta.mojang.com/i" },
+                "downloads": { "client": file }
+            });
+            let base = VersionJson::parse(&base.to_string()).unwrap();
+            let servers = Servers {
+                forge: "https://maven.minecraftforge.net".into(),
+                mojang: "https://libraries.minecraft.net".into(),
+                official: true,
+            };
+            read(&mut InstallerJar::open(&jar).unwrap(), "x", "1.21.1", &base, &servers).map(|r| r.libs.len())
+        };
+        assert_eq!(address("https://maven.neoforged.net/releases/a/b/1/b-1.jar").unwrap(), 1);
+        for bad in
+            ["https://example.com/b-1.jar", "http://maven.neoforged.net/releases/a/b/1/b-1.jar", "file:///etc/passwd"]
+        {
+            assert_eq!(address(bad).unwrap_err().code(), "LOADER_UNSAFE", "{bad}");
+        }
+        std::fs::remove_file(&jar).unwrap();
+    }
 }

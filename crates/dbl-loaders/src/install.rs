@@ -365,7 +365,7 @@ impl Run<'_> {
             if !self.mappings(&args, minecraft).await? {
                 steps::run(java, step.step, &args, &places, &log, self.cancel).await?;
             }
-            steps::check_results(step, &places)?;
+            steps::check_results(step, &places, &mut results)?;
         }
         if total_files > 0 {
             self.progress.send_replace(Progress { total_files, done_files: total_files, ..Progress::default() });
@@ -398,7 +398,14 @@ impl Run<'_> {
 }
 
 /// Writes the version file, with everything that has to be there for a start.
-fn save(dirs: &DataDirs, id: &str, recipe: Recipe, made: Results) -> LoaderResult<()> {
+fn save(dirs: &DataDirs, id: &str, mut recipe: Recipe, made: Results) -> LoaderResult<()> {
+    for lib in &mut recipe.libs {
+        if let (Source::Made { sha1 }, Some(real)) =
+            (&mut lib.source, made.get(&lib.path).and_then(|p| p.sha1.as_ref()))
+        {
+            sha1.clone_from(real);
+        }
+    }
     let libraries = dirs.libraries();
     let missing = |lib: &Lib| LoaderError::Install { step: lib.name.clone(), detail: format!("{} fehlt", lib.path) };
     let mut listed = Vec::new();
@@ -422,7 +429,8 @@ fn save(dirs: &DataDirs, id: &str, recipe: Recipe, made: Results) -> LoaderResul
             files.push(LoaderFile { path: lib.path.clone(), sha1, size, url });
         }
     }
-    let mut made: Vec<_> = made.into_iter().filter(|(path, _)| recipe.libs.iter().all(|l| l.path != *path)).collect();
+    let mut made: Vec<_> = made.into_iter().map(|(path, product)| (path, product.sha1)).collect();
+    made.retain(|(path, _)| recipe.libs.iter().all(|l| l.path != *path));
     made.sort();
     files.extend(made.into_iter().map(|(path, sha1)| LoaderFile { path, sha1, size: None, url: None }));
 

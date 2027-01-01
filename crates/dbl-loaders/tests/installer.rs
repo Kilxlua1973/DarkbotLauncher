@@ -4,10 +4,13 @@
 
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use dbl_core::paths::DataDirs;
 use dbl_download::hash::{sha1_bytes, to_hex};
+#[cfg(unix)]
 use dbl_download::plan::{plan_version, UrlPolicy};
 use dbl_download::{Cancel, Options, Os, Progress, Report};
 use dbl_launch::prepare::{missing_files, read_version};
@@ -55,6 +58,7 @@ while [ $# -gt 1 ]; do
 done
 mkdir -p "$(dirname "$out")"
 cat "$in" "$with" > "$out"
+[ "$main" = test.Newer ] && echo newer >> "$out"
 [ -z "$more" ] || { mkdir -p "$(dirname "$more")"; cp "$with" "$more"; }
 "#;
 
@@ -164,6 +168,7 @@ impl World {
     }
 
     /// The programs the steps ran: `<main class>|<class path>`
+    #[cfg(unix)]
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.home.join("calls")).unwrap_or_default().lines().map(str::to_string).collect()
     }
@@ -344,6 +349,87 @@ async fn repair_brings_back_what_a_step_made() {
     assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_some());
     assert!(saved(&w, "neoforge-21.1.5").get("loaderFiles").is_some());
     w.end();
+}
+
+/// Two builds for the same Minecraft that make a file of the same name with different versions of
+/// a tool: each goes on with its own (Forge 1.18.2-40.1.93 and 40.3.0).
+#[cfg(unix)]
+#[tokio::test]
+async fn another_version_of_a_tool_makes_its_file_again() {
+    let w = World::new("tools", NEO.1).await;
+    let renamed = "net/minecraft/client/1.21.1/client-1.21.1-srg.jar";
+    for (build, tool, main, content) in [("5", "1", "test.Patch", ""), ("6", "2", "test.Newer", "newer\n")] {
+        let mut m = Modern::new(&w).await;
+        let bytes = program(main);
+        let at = format!("test/rename/{tool}/rename-{tool}.jar");
+        w.file(&format!("/neoforge/{at}"), &bytes).await;
+        let name = format!("test:rename:{tool}");
+        m.profile["libraries"].as_array_mut().unwrap().push(w.lib(&name, &bytes, "/neoforge"));
+        m.profile["version"] = format!("neoforge-21.1.{build}").into();
+        m.profile["data"]["SRG"] = json!({ "client": "[net.minecraft:client:1.21.1:srg]", "server": "x" });
+        m.profile["data"]["PATCHED"]["client"] = format!("[net.neoforged:neoforge:21.1.{build}:client]").into();
+        // The patch fits only what its own tool made.
+        let patched = [CLIENT, MAPPINGS, content.as_bytes(), PATCH].concat();
+        m.profile["data"]["PATCHED_SHA"]["client"] = format!("'{}'", sha1_bytes(&patched)).into();
+        let steps = m.profile["processors"].as_array_mut().unwrap();
+        steps[2]["args"][1] = "{SRG}".into();
+        let rename = json!({ "jar": name, "args": ["--in", "{MINECRAFT_JAR}", "--with", "{MAPS}", "--out", "{SRG}"] });
+        steps.insert(2, rename);
+        w.installer(&NEO_JAR.replace("21.1.5", &format!("21.1.{build}")), &m.jar()).await;
+    }
+    w.install(NEO.0, NEO.1, "21.1.5").await.unwrap().unwrap();
+    let first = std::fs::read(w.library(renamed)).unwrap();
+    assert_eq!(first, [CLIENT, MAPPINGS].concat());
+    w.install(NEO.0, NEO.1, "21.1.6").await.unwrap().unwrap();
+    // The file of the first one stays: a game may be running with it.
+    assert_eq!(std::fs::read(w.library(renamed)).unwrap(), first);
+    for build in ["21.1.5", "21.1.6"] {
+        assert!(w.install(NEO.0, NEO.1, build).await.unwrap().is_none(), "{build} is complete");
+        std::fs::remove_file(w.library(&PATCHED.replace("21.1.5", build))).unwrap();
+        assert!(w.install(NEO.0, NEO.1, build).await.unwrap().is_some(), "{build} can be repaired");
+    }
+    w.end();
+}
+
+/// The same content packed by another zlib: taken and remembered, if the jar is whole.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_jar_packed_in_another_way_is_taken() {
+    let whole = jar(&[("a/B.class", b"patched class".as_slice())]);
+    let packed = |m: &mut Modern, bytes: &[u8]| {
+        m.inside.last_mut().unwrap().1 = bytes.to_vec();
+        let step = &mut m.profile["processors"][2];
+        step["args"] = json!(["--in", "{BINPATCH}", "--with", "/dev/null", "--out", "{PATCHED}"]);
+        m.profile["data"]["PATCHED_SHA"]["client"] = format!("'{}'", sha1_bytes(b"packed elsewhere")).into();
+    };
+    let w = World::new("packed", NEO.1).await;
+    let mut modern = Modern::new(&w).await;
+    packed(&mut modern, &whole);
+    w.installer(NEO_JAR, &modern.jar()).await;
+    w.install(NEO.0, NEO.1, NEO.2).await.unwrap().unwrap();
+    assert_eq!(std::fs::read(w.library(PATCHED)).unwrap(), whole);
+    let v = saved(&w, "neoforge-21.1.5");
+    let entry = v["loaderFiles"].as_array().unwrap().iter().find(|f| f["path"] == PATCHED).unwrap();
+    assert_eq!(entry["sha1"], sha1_bytes(&whole), "the start knows the real checksum");
+    assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_none());
+    // Nothing to do again if only the version file is gone; but a broken jar is made again.
+    std::fs::remove_file(w.version_file("neoforge-21.1.5")).unwrap();
+    w.install(NEO.0, NEO.1, NEO.2).await.unwrap().unwrap();
+    assert_eq!(w.calls().len(), 1);
+    assert!(w.install(NEO.0, NEO.1, NEO.2).await.unwrap().is_none());
+    std::fs::write(w.library(PATCHED), "half").unwrap();
+    w.install(NEO.0, NEO.1, NEO.2).await.unwrap().unwrap();
+    assert_eq!((w.calls().len(), std::fs::read(w.library(PATCHED)).unwrap()), (2, whole.clone()));
+    w.end();
+
+    let mut broken = whole.clone();
+    let at = broken.windows(4).position(|b| b == b"a/B.").unwrap() + 12;
+    broken[at] ^= 0xff;
+    for bad in [&whole[..whole.len() - 9], &broken[..], b""] {
+        let (w, e) = refused("half-jar", |_, m| packed(m, bad)).await;
+        assert!(e.to_string().contains("falsche Prüfsumme"), "{e}");
+        w.end();
+    }
 }
 
 /// Forge 49.0.2 looks for `libraries/` in the folder of the game if nobody says where it is.
@@ -579,6 +665,11 @@ async fn paths_out_of_the_folder_are_refused() {
     w.end();
 }
 
+/// A file was loaded, but it is not the one the checksum belongs to.
+fn wrong_sum(e: &dbl_loaders::LoaderError) -> bool {
+    e.code() == "LOADER_FAILED" && e.to_string().contains("Prüfsumme passt nicht")
+}
+
 #[tokio::test]
 async fn wrong_installers_are_refused() {
     // Not the file the checksum belongs to.
@@ -587,14 +678,23 @@ async fn wrong_installers_are_refused() {
     w.file(NEO_JAR, b"something else").await;
     w.file(&format!("{NEO_JAR}.sha1"), sha1_bytes(&right).as_bytes()).await;
     let e = w.install(NEO.0, NEO.1, NEO.2).await.unwrap_err();
-    assert_eq!(e.code(), "LOADER_FAILED", "{e:?}");
-    // Both checksums count if there are both.
-    w.server.reset().await;
-    w.file(NEO_JAR, &right).await;
-    w.file(&format!("{NEO_JAR}.sha1"), sha1_bytes(&right).as_bytes()).await;
-    w.file(&format!("{NEO_JAR}.sha256"), "0".repeat(64).as_bytes()).await;
-    let e = w.install(NEO.0, NEO.1, NEO.2).await.unwrap_err();
-    assert_eq!(e.code(), "LOADER_FAILED", "{e:?}");
+    assert!(wrong_sum(&e), "{e:?}");
+    w.end();
+    // Both checksums count if there are both. Everything else is there.
+    for wrong in ["sha1", "sha256"] {
+        let w = World::new(wrong, NEO.1).await;
+        let jar = Modern::new(&w).await.jar();
+        for (kind, right) in [("sha1", sha1_bytes(&jar)), ("sha256", to_hex(&Sha256::digest(&jar)))] {
+            let sum = if kind == wrong { "0".repeat(right.len()) } else { right };
+            w.file(&format!("{NEO_JAR}.{kind}"), sum.as_bytes()).await;
+        }
+        w.file(NEO_JAR, &jar).await;
+        let e = w.install(NEO.0, NEO.1, NEO.2).await.unwrap_err();
+        assert!(wrong_sum(&e), "{wrong}: {e:?}");
+        assert!(!w.version_file("neoforge-21.1.5").exists());
+        w.end();
+    }
+    let w = World::new("page", NEO.1).await;
     // An error page instead of a checksum, no checksum at all, no connection.
     w.server.reset().await;
     w.file(NEO_JAR, &right).await;

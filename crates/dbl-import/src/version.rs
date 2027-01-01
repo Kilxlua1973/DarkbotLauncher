@@ -9,7 +9,16 @@ pub fn loader(name: &str, version: Option<&str>, minecraft: &str) -> Result<Load
     if matches!(key.as_str(), "" | "vanilla" | "minecraft" | "none") {
         return Ok(Loader::Vanilla);
     }
-    let version = strip_minecraft(version.unwrap_or_default().trim(), minecraft).to_string();
+    let mut version = strip_minecraft(version.unwrap_or_default().trim(), minecraft).to_string();
+    // Forge called a branch by the Minecraft version, but not always exactly: `12.18.0.2000-1.10.0`
+    // for 1.10, `13.19.0.2129-1.11.x`. Its builds are known without that.
+    if matches!(key.as_str(), "forge" | "minecraftforge" | "netminecraftforge") {
+        // Not a folder somebody copied: `…-1.8.9 - Kopie`.
+        let branch = |b: &str| b.starts_with("1.") && b.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'x'));
+        if let Some((build, _)) = version.split_once('-').filter(|(_, b)| branch(b)) {
+            version = build.to_string();
+        }
+    }
     // Only OptiFine's do not begin with a number (`HD_U_I6`). Anything else is not a version but
     // e.g. a folder somebody renamed: `1.8.9-Forge PvP`.
     if version.is_empty() || !(version.starts_with(|c: char| c.is_ascii_digit()) || key == "optifine") {
@@ -169,6 +178,9 @@ mod tests {
             ("1.20.1-forge-47.2.0", None, "1.20.1", "forge 47.2.0"),
             ("1.12.2-forge1.12.2-14.23.5.2860", None, "1.12.2", "forge 14.23.5.2860"),
             ("1.7.10-Forge10.13.4.1614-1.7.10", None, "1.7.10", "forge 10.13.4.1614"),
+            ("1.10-forge1.10-12.18.0.2000-1.10.0", None, "1.10", "forge 12.18.0.2000"),
+            ("1.9-forge1.9-12.16.1.1938-1.9.0", None, "1.9", "forge 12.16.1.1938"),
+            ("1.11-forge1.11-13.19.0.2129-1.11.x", None, "1.11", "forge 13.19.0.2129"),
             ("1.20.1-neoforge-47.1.79", None, "1.20.1", "neo-forge 47.1.79"),
             ("neoforge-20.4.80-beta", Some("1.20.4"), "1.20.4", "neo-forge 20.4.80-beta"),
             ("fabric-loader-0.15.0-1.20.1", None, "1.20.1", "fabric 0.15.0"),

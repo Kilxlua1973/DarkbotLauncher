@@ -11,11 +11,11 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dbl_download::hash::{file_is_valid, sha1_file};
+use dbl_download::hash::{file_is_valid, sha1_bytes, sha1_file};
 use dbl_download::plan::safe_relative;
 use dbl_download::Cancel;
 
-use crate::recipe::{is_library, library_path, literal, InstallerJar, Recipe, Source, Step};
+use crate::recipe::{is_library, is_whole_jar, library_path, literal, InstallerJar, Recipe, Source, Step};
 use crate::{part_of, write_atomic, LoaderError, LoaderResult};
 
 /// Slow computers need some minutes for the largest step.
@@ -128,8 +128,52 @@ pub(crate) fn values(
     Ok(out)
 }
 
-/// Files that steps make: path below `libraries/` → SHA1, if the installer says which.
-pub(crate) type Results = HashMap<String, Option<String>>;
+/// A file that a step makes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Product {
+    /// Its SHA1, if the installer says which. Once the file is there, the one it really has.
+    pub sha1: Option<String>,
+    /// What the installer says about it: the announced SHA1, otherwise [`origin`] of the step.
+    made_by: String,
+}
+
+/// Files that steps make: path below `libraries/` → what is known about it.
+pub(crate) type Results = HashMap<String, Product>;
+
+/// The path of a library that an argument names, directly or as `{KEY}`.
+fn named_library(text: &str, recipe: &Recipe) -> LoaderResult<Option<String>> {
+    let key = text.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
+    let value = key.and_then(|k| recipe.data.get(k)).map_or(text, String::as_str);
+    is_library(value).map(library_path).transpose()
+}
+
+/// Stands for a step with everything that goes into it. Two builds for one Minecraft version can
+/// make a file of the same name with different versions of a tool, and then the classes in it
+/// are not the same (Forge 1.18.2: the next step refuses those of the other build).
+fn origin(step: &Step, recipe: &Recipe, values: &HashMap<String, String>, before: &Results) -> LoaderResult<String> {
+    let value = |key: &str| values.get(key).map(String::as_str).unwrap_or_default();
+    let uses = |key: &str| step.args.iter().any(|a| a.contains(&format!("{{{key}}}")));
+    let mut parts = vec![value("MINECRAFT_VERSION").to_string(), step.jar.clone(), step.classpath.join(" ")];
+    for arg in &step.args {
+        parts.push(arg.clone());
+        if let Some(input) = named_library(arg, recipe)?.and_then(|path| before.get(&path)) {
+            parts.push(input.made_by.clone());
+        }
+    }
+    let mut data: Vec<_> = recipe.data.iter().filter(|(key, _)| uses(key)).collect();
+    data.sort();
+    for (key, text) in data {
+        parts.push(format!("{key}={text}"));
+        // A file from the installer: its name says nothing.
+        if !text.is_empty() && is_library(text).is_none() && literal(text).is_none() {
+            parts.push(sha1_file(Path::new(value(key)))?);
+        }
+    }
+    if uses("INSTALLER") {
+        parts.push(sha1_file(Path::new(value("INSTALLER")))?);
+    }
+    Ok(sha1_bytes(parts.join("\n").as_bytes()))
+}
 
 /// What a step makes: the results it announces, and the libraries it names that nothing gave or
 /// made before (many steps only say `--output {FILE}`).
@@ -138,16 +182,16 @@ fn results_of(
     recipe: &Recipe,
     values: &HashMap<String, String>,
     known: &HashSet<String>,
+    before: &Results,
 ) -> LoaderResult<Results> {
-    let library = |text: &str| {
-        let key = text.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
-        let value = key.and_then(|k| recipe.data.get(k)).map_or(text, String::as_str);
-        is_library(value).map(library_path).transpose()
-    };
+    let library = |text: &str| named_library(text, recipe);
+    let origin = origin(step, recipe, values, before)?;
+    let product = |sha1: Option<String>| Product { made_by: sha1.clone().unwrap_or_else(|| origin.clone()), sha1 };
     let mut out = Results::new();
     for (file, sha1) in &step.outputs {
         let outside = || LoaderError::Unsafe(format!("Ergebnis außerhalb der Bibliotheken: {file}"));
-        out.insert(library(file)?.ok_or_else(outside)?, Some(fill_in(sha1, values)?.to_ascii_lowercase()));
+        let sha1 = fill_in(sha1, values)?.to_ascii_lowercase();
+        out.insert(library(file)?.ok_or_else(outside)?, product(Some(sha1)));
     }
     // This one only makes the folder for a file.
     if step.args.iter().any(|a| a == "CREATE_PARENTS") {
@@ -156,7 +200,7 @@ fn results_of(
     for arg in &step.args {
         if let Some(path) = library(arg)?.filter(|p| !known.contains(p)) {
             // The version file can know the checksum as well.
-            out.entry(path).or_insert_with_key(|path| recipe.made(path).map(str::to_string));
+            out.entry(path).or_insert_with_key(|path| product(recipe.made(path).map(str::to_string)));
         }
     }
     Ok(out)
@@ -179,14 +223,19 @@ pub(crate) fn plan<'a>(
     let mut all = Results::new();
     let mut known = places.given.clone();
     for step in &recipe.steps {
-        let results = results_of(step, recipe, values, &known)?;
+        let results = results_of(step, recipe, values, &known, &all)?;
         known.extend(results.keys().cloned());
-        all.extend(results.clone());
-        let done = |(path, sha1): (&String, &Option<String>)| is_right(&places.libraries.join(path), sha1.as_deref());
-        if !results.is_empty() && results.iter().all(done) {
-            places.given.extend(results.into_keys());
-        } else {
-            run.push(Planned { step, results });
+        let there =
+            |(path, product): (&String, &Product)| Some((path.clone(), product.found(&places.libraries.join(path))?));
+        match results.iter().map(there).collect::<Option<Results>>() {
+            Some(found) if !found.is_empty() => {
+                places.given.extend(results.into_keys());
+                all.extend(found);
+            }
+            _ => {
+                all.extend(results.clone());
+                run.push(Planned { step, results });
+            }
         }
     }
     for lib in &recipe.libs {
@@ -346,14 +395,26 @@ fn last_words(log: &Path, start: u64) -> String {
     cause.or(lines.last()).map(|l| l.chars().take(300).collect()).unwrap_or_else(|| "keine Ausgabe".into())
 }
 
-/// Checks the results of a step that just ran.
-pub(crate) fn check_results(planned: &Planned<'_>, places: &Places) -> LoaderResult<()> {
-    for (path, sha1) in &planned.results {
+/// Checks the results of a step that just ran, and puts down in `results` what they really are.
+pub(crate) fn check_results(planned: &Planned<'_>, places: &Places, results: &mut Results) -> LoaderResult<()> {
+    for (path, product) in &planned.results {
         let file = places.file(path);
-        if !file.is_file() || !file_is_valid(&file, sha1.as_deref(), None) {
-            let is = if file.is_file() { "hat die falsche Prüfsumme" } else { "fehlt" };
-            return Err(LoaderError::Install { step: planned.step.label(), detail: format!("{path} {is}") });
+        let wrong = |is: &str| LoaderError::Install { step: planned.step.label(), detail: format!("{path} {is}") };
+        if !file.is_file() {
+            return Err(wrong("fehlt"));
         }
+        if product.sha1.is_none() || file_is_valid(&file, product.sha1.as_deref(), None) {
+            continue;
+        }
+        // On Linux Java packs with the zlib of the system. Where that is zlib-ng, a jar with the
+        // right content has other bytes than announced, on every try. The tool and what it read
+        // were checked and it ended well, so a whole jar is taken. (The tool that patches the
+        // classes checks each of them itself.)
+        if !is_whole_jar(&file) {
+            return Err(wrong("hat die falsche Prüfsumme"));
+        }
+        let sha1 = Some(sha1_file(&file)?);
+        results.insert(path.clone(), Product { sha1, ..product.clone() });
     }
     Ok(())
 }
@@ -385,11 +446,20 @@ fn files_below(dir: &Path) -> LoaderResult<Vec<String>> {
     Ok(out)
 }
 
-/// The SHA1 of a file made here, kept next to it: installers do not announce all of them.
+/// `<sha1> <made by>` of a file made here, kept next to it: installers do not announce all
+/// checksums, and a jar can be packed in another way than announced.
 fn note_of(file: &Path) -> PathBuf {
     let mut name = file.file_name().unwrap_or_default().to_os_string();
     name.push(".sha1");
     file.with_file_name(name)
+}
+
+/// SHA1 and [`Product::made_by`] from the note, if the file is still the one it was written for.
+fn noted(file: &Path) -> Option<(String, String)> {
+    let note = std::fs::read_to_string(note_of(file)).ok()?;
+    let mut words = note.split_whitespace().map(str::to_string);
+    let sha1 = words.next()?;
+    file_is_valid(file, Some(&sha1), None).then(|| (sha1, words.next().unwrap_or_default()))
 }
 
 /// Is a file that was made earlier there and right? Without a known SHA1 it is compared with
@@ -397,27 +467,42 @@ fn note_of(file: &Path) -> PathBuf {
 pub(crate) fn is_right(file: &Path, sha1: Option<&str>) -> bool {
     match sha1 {
         Some(_) => file_is_valid(file, sha1, None),
-        None => std::fs::read_to_string(note_of(file)).is_ok_and(|s| file_is_valid(file, Some(s.trim()), None)),
+        None => noted(file).is_some(),
+    }
+}
+
+impl Product {
+    /// If `file` is what the step would make: what is known about it then.
+    fn found(&self, file: &Path) -> Option<Self> {
+        if self.sha1.is_some() && file_is_valid(file, Some(&self.made_by), None) {
+            return Some(Self { sha1: Some(self.made_by.clone()), ..self.clone() });
+        }
+        let (sha1, _) = noted(file).filter(|(_, made_by)| *made_by == self.made_by)?;
+        Some(Self { sha1: self.sha1.is_some().then_some(sha1), ..self.clone() })
     }
 }
 
 /// Moves what this run made to `libraries/` and adds to `results` what no step had named. Files
 /// that are there already and right stay: other versions use them as well, maybe even in a
-/// running game. (Two builds for the same Minecraft version make the same files, only the bytes
-/// can differ.)
+/// running game. That also goes for one that another version of a tool made: only the steps of
+/// the same build need their own, the game runs with either.
 pub(crate) fn keep_results(places: &Places, results: &mut Results) -> LoaderResult<()> {
     for path in files_below(&places.made())? {
         let (from, to) = (places.made().join(&path), places.libraries.join(&path));
-        let sha1 = results.entry(path).or_default();
-        if is_right(&to, sha1.as_deref()) {
+        let product = results.entry(path).or_default();
+        if let Some(found) = product.found(&to) {
+            *product = found;
+            continue;
+        }
+        if is_right(&to, product.sha1.as_deref()) {
             continue;
         }
         let made = sha1_file(&from)?;
         if !file_is_valid(&to, Some(&made), None) {
             move_file(&from, &to)?;
         }
-        if sha1.is_none() {
-            write_atomic(&note_of(&to), made.as_bytes())?;
+        if product.sha1.as_ref() != Some(&product.made_by) {
+            write_atomic(&note_of(&to), format!("{made} {}", product.made_by).as_bytes())?;
         }
     }
     Ok(())

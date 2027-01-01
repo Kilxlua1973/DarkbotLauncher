@@ -82,12 +82,18 @@ es nie. Er lädt es mit Prüfsumme, liest darin nach, was zu tun ist, und tut da
    Servers. Alte Adressen (`http://files.minecraftforge.net/maven/`) werden zu `https://maven.minecraftforge.net/`.
 4. **Schritte** („Prozessoren“): kleine Java-Programme, die aus dem Minecraft-Jar das von Forge machen. Sie laufen
    mit dem Java des Spiels, ohne Shell und ohne Fenster.
-   - Nur die für den Client. Was ein Schritt schon einmal richtig gemacht hat, macht er nicht noch einmal.
+   - Nur die für den Client. Was ein Schritt schon einmal richtig gemacht hat, macht er nicht noch einmal. Gilt auch
+     zwischen zwei Forge-Versionen, aber nur mit demselben Werkzeug und denselben Zutaten: Forge 1.18.2 vor und nach
+     40.2.3 und NeoForge 1.21.8 vor und nach 21.8.21 machen aus Minecraft verschiedene Klassen.
    - Alles entsteht in einem Arbeitsordner unter `cache/loaders/`. Erst wenn alle Schritte fertig sind und die
      Prüfsummen stimmen, kommen die Dateien nach `libraries/`. Ist dort schon eine richtige, bleibt sie (ein laufendes
      Spiel benutzt sie vielleicht).
-   - Nennt der Installer keine Prüfsumme, liegt die der gemachten Datei daneben (`<datei>.sha1`).
-   - Mojangs Liste der Klassennamen (`DOWNLOAD_MOJMAPS`) lädt der Launcher selbst, mit Prüfsumme.
+   - Nennt der Installer keine Prüfsumme, liegt die der gemachten Datei daneben (`<datei>.sha1`), dazu, womit sie
+     gemacht wurde.
+   - Hat ein gemachtes Jar eine andere Prüfsumme als angekündigt, ist aber vollständig lesbar, gilt es trotzdem: Java
+     packt unter Linux mit der zlib des Systems, und zlib-ng packt denselben Inhalt anders.
+   - Mojangs Liste der Klassennamen (`DOWNLOAD_MOJMAPS`) lädt der Launcher selbst, mit Prüfsumme. Bei Forge für 1.20.3
+     bis 1.21.11 lädt sie das Werkzeug von Forge (`--sanitize`); dort ist die Prüfsumme des Ergebnisses angekündigt.
    - Ausgabe aller Schritte: `logs/loader/<id>.log`. Höchstens 20 Minuten je Schritt; „Abbrechen“ beendet ihn.
 5. **Versionsdatei** zuletzt, als `versions/<id>/<id>.json` mit `inheritsFrom`: `1.20.1-forge-47.4.32`,
    `neoforge-21.1.269`. Das Feld `loaderFiles` (nur bei uns) nennt alles, was außerdem da sein muss. Fehlt beim Start
