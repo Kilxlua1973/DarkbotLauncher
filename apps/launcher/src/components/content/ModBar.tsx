@@ -8,6 +8,7 @@ import { contentKey, inPack, listContent, setContentEnabled, type ContentItem, t
 import type { InstanceView } from '../../lib/game';
 import { modPicture } from '../../lib/pictures';
 import { isTauri } from '../../lib/tauri';
+import { useDownloads } from '../../stores/downloads';
 import { useGame } from '../../stores/game';
 import { useNav } from '../../stores/navigation';
 import { Icon } from '../Icon';
@@ -32,8 +33,9 @@ export function ModBar({ profile }: { profile: InstanceView }) {
   const [open, setOpen] = useState(false);
   const { run } = useProfileActions();
   const { refresh } = useInstall();
-  // Mods tauscht man nicht unter einem laufenden Spiel aus.
-  const locked = useGame((s) => s.slots[profile.id]?.status === 'running') || profile.running;
+  // Mods tauscht man nicht unter einem laufenden Spiel aus, und nicht, während noch welche dazukommen.
+  const playing = useGame((s) => s.slots[profile.id]?.status === 'running') || profile.running;
+  const locked = useDownloads((s) => s.running && s.instance === profile.id) || playing;
   const box = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const region = useRef<HTMLDivElement>(null);
@@ -58,7 +60,8 @@ export function ModBar({ profile }: { profile: InstanceView }) {
   const on = all.filter((i) => i.enabled && !i.wrongLoader);
   // Was ein Bild hat, zuerst; sonst bleibt die Reihenfolge der Liste.
   const front = [...on.filter((i) => i.icon), ...on.filter((i) => !i.icon)].slice(0, SHOWN);
-  const ours = on.filter(inPack).length;
+  // Das Paket gibt es nur für Fabric.
+  const ours = profile.loader === 'fabric' ? on.filter(inPack).length : 0;
   const text = !list.data
     ? t('modBar.unreadable')
     : on.length === 0
@@ -105,7 +108,7 @@ export function ModBar({ profile }: { profile: InstanceView }) {
                 </span>
                 <span className="min-w-0 flex-1 truncate">{itemName(i)}</span>
                 <span className="max-w-40 flex-none truncate text-xs text-text-muted">{!i.enabled ? t('content.off') : i.wrongLoader ? t('modBar.wrongLoader') : itemVersion(i)}</span>
-                <Switch label={t('content.enabled', { name: itemName(i) })} checked={i.enabled} disabled={locked || turn.isPending} onChange={() => turn.mutate(i)} />
+                <Switch label={t('content.enabled', { name: itemName(i) })} checked={i.enabled} disabled={locked} onChange={() => !turn.isPending && turn.mutate(i)} />
               </li>
             ))}
           </ul>

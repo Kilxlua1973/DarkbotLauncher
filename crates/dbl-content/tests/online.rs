@@ -89,6 +89,26 @@ async fn everything_a_mod_needs_comes_along_once() {
 }
 
 #[tokio::test]
+async fn an_optional_mod_that_would_lack_something_stays_out() {
+    let s = MockServer::start().await;
+    let one = |id: &str, more: Value| json!([version(id, "1", "release", "2026-01-01", more)]);
+    let hates = json!([needs("text"), { "project_id": "licht", "dependency_type": "incompatible" }]);
+    versions(&s, "menu", one("menu", hates)).await;
+    versions(&s, "extra", one("extra", json!([needs("menu")]))).await;
+    versions(&s, "licht", one("licht", json!([]))).await;
+    versions(&s, "text", json!([])).await;
+
+    let maybe = |id: &str| Wanted { optional: true, ..want(id) };
+    let p = plan(&api(&s).await, FIT, &["extra", "menu", "licht"].map(maybe), &BTreeSet::new()).await.unwrap();
+    assert_eq!(p.files.iter().map(|f| f.project.as_str()).collect::<Vec<_>>(), ["licht"]);
+    assert_eq!(p.impossible, ["text", "menu", "extra"]);
+    assert_eq!(p.conflicts, []);
+    // Chosen by the player: it comes, and the window says what is missing.
+    let p = plan(&api(&s).await, FIT, &[want("menu")], &BTreeSet::new()).await.unwrap();
+    assert_eq!((p.files.len(), p.impossible), (1, vec!["text".to_string()]));
+}
+
+#[tokio::test]
 async fn exact_versions_and_conflicts() {
     let s = MockServer::start().await;
     let mut other = version("api", "a0", "release", "2025-01-01", json!([]));

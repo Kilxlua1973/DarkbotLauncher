@@ -236,6 +236,20 @@ describe('Mods des gewählten Profils', () => {
     expect(await bar()).toHaveTextContent('3 Mods, 2 von DarkBot');
   });
 
+  it('nur mit Fabric heißt es „von DarkBot“', async () => {
+    mockRust(answers([profile('Zuletzt', { loader: 'neo-forge', loaderVersion: '1', lastPlayedAt: 9 })], { content_list: { items: [packed('Sodium', 'sodium'), packed('Lithium', 'lithium')], missing: [], unknown: 0, shaderModMissing: false } }));
+    show(<Home />);
+    expect(await bar()).toHaveTextContent('2 Mods dabei');
+  });
+
+  it('während noch Mods dazukommen, bleiben die Schalter aus', async () => {
+    useDownloads.setState({ running: true, instance: 'Zuletzt-id' });
+    open([item('Lampe')]);
+    const row = within(await bar());
+    await userEvent.click(row.getByRole('button', { name: '1 Mod dabei' }));
+    expect(row.getByRole('switch')).toBeDisabled();
+  });
+
   it('während das Spiel läuft, bleiben die Schalter aus', async () => {
     useGame.setState({ slots: { 'Zuletzt-id': { status: 'running' } } } as never);
     open([item('Lampe')]);

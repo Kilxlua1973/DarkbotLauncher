@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dbl_content::known::{Known, Origin};
-use dbl_content::modrinth::{loader_names, Modrinth, Page, Query, Version};
+use dbl_content::modrinth::{loader_names, Modrinth, Page, ProjectInfo, Query, Version};
 use dbl_content::mods::{self, Item, Kind, Missing};
 use dbl_content::plan::{self, Fit, Planned, Wanted};
 use dbl_content::{pack, take, worlds, ContentError};
@@ -588,7 +588,13 @@ async fn install(
 
     let p = place.clone();
     let from = staging.0.clone();
-    blocking(move || put_in_place(&p, &known, &items, &files, &from)).await?;
+    let projects = infos.clone();
+    blocking(move || {
+        put_in_place(&p, &known, &items, &files, &from)?;
+        remember(&p, &files, &projects);
+        Ok(())
+    })
+    .await?;
     Ok(Installed {
         added,
         missing: plan.impossible.iter().map(title).collect(),
@@ -643,6 +649,23 @@ fn put_in_place(
         return Err(e.into());
     }
     Ok(())
+}
+
+/// Where the new files come from is known already, nobody has to ask for it again. A project without an
+/// answer is asked for later.
+fn remember(place: &Place, files: &[Planned], infos: &[ProjectInfo]) {
+    let items = place.items();
+    let mut known = Known::load(&place.known);
+    for f in files {
+        let Some(info) = infos.iter().find(|p| p.project_id == f.project) else { continue };
+        let name = |i: &&Item| i.file.strip_suffix(".disabled").unwrap_or(&i.file) == f.file.filename;
+        let Some(item) = items.iter().find(name) else { continue };
+        let (title, slug, icon_url) = (info.title.clone(), info.slug.clone(), info.icon_url.clone());
+        let sha512 = f.file.hashes.sha512.to_ascii_lowercase();
+        known.set_hash(place.kind, item, sha512.clone());
+        known.set_origin(sha512, Some(Origin { title, slug, icon_url, ..f.origin.clone() }));
+    }
+    known.save(&place.known);
 }
 
 /// Loads what the switched-on mods need and do not find.
@@ -933,6 +956,7 @@ mod tests {
             number: "2".into(),
             file: serde_json::from_value(file).unwrap(),
             needed_by: None,
+            origin: origin(project),
         }
     }
 
@@ -1044,6 +1068,17 @@ mod tests {
         put_in_place(&place, &known, &items, &all, &from).unwrap();
         assert_eq!(names(), ["a-2.jar", "b-2.jar.disabled", "c.jar"]);
         assert_eq!(std::fs::read_dir(&place.trash).unwrap().count(), 3, "the old ones can be brought back");
+
+        // The list knows at once whose they are, also the switched-off one. No answer about "c": asked later.
+        let info =
+            |id: &str| ProjectInfo { project_id: id.into(), slug: id.into(), title: id.to_uppercase(), icon_url: None };
+        let all = [planned("a", "a-2.jar", "AA"), planned("b", "b-2.jar", "bb"), planned("c", "c.jar", &same)];
+        remember(&place, &all, &[info("a"), info("b")]);
+        let view = view(&place);
+        let titles: Vec<_> =
+            view.items.iter().map(|i| (i.item.file.as_str(), i.origin.as_ref().map(|o| o.title.as_str()))).collect();
+        assert_eq!(titles, [("a-2.jar", Some("A")), ("b-2.jar.disabled", Some("B")), ("c.jar", None)]);
+        assert_eq!(view.unknown, 1);
         std::fs::remove_dir_all(&home).unwrap();
     }
 }
