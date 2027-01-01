@@ -21,7 +21,7 @@ public final class Hooks {
     private static final Set<String> BUILT = Set.of(
         "crosshair", "bossbar", "scoreboard", "title", "actionbar", "tablist", "chat", "hotbar", "effecticons", "menusize", "clearwindows", "smooth",
         "fullbright", "zoom", "freelook", "fov", "nofog", "sky", "time", "weather", "outline", "hitboxes", "hitcolour", "itemphysics", "glint",
-        "shinypotions", "handitem", "lowfire", "lowshield", "hidearmor", "oldanimations", "nohurtcam", "particles", "nametags", "arrowtrail",
+        "shinypotions", "handitem", "lowfire", "lowshield", "hidearmor", "oldanimations", "nohurtcam", "particles", "nametags", "badge", "arrowtrail",
         "tnttime", "health", "itemnames", "sprint", "dropstack", "invsearch", "slotlock", "autotext", "waypoints", "streamer", "nopopups",
         "reconnect", "shulker", "confirm", "playermenu", "cleanshot", "tips", "darkcraft", "borderless");
 

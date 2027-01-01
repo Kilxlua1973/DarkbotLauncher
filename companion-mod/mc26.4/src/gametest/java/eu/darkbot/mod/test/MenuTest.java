@@ -113,6 +113,11 @@ public final class MenuTest implements FabricClientGameTest {
         game.waitTicks(3);
     }
 
+    /** The own name as the player list shows it. */
+    private String listed() {
+        return game.computeOnClient(mc -> mc.gui.hud.getTabList().getNameForDisplay(mc.getConnection().getPlayerInfo(mc.player.getUUID())).getString());
+    }
+
     private void look(float yaw, float pitch) {
         input.lookAt(yaw, pitch);
         game.waitTicks(2);
@@ -445,6 +450,29 @@ public final class MenuTest implements FabricClientGameTest {
                 Features.NAME_TAGS.clear.set(true);
             });
             picture("41-ohne-ruestung-mit-namen");
+        });
+        step("sign by the name", () -> {
+            on(Features.NAME_TAGS);
+            game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+            look(0, 0);
+            yes(Features.BADGE.on(), "the sign is there from the start");
+            picture("70-zeichen");
+            input.holdKey(InputConstants.KEY_LSHIFT);
+            game.waitTicks(5);
+            picture("71-zeichen-geduckt");
+            input.releaseKey(InputConstants.KEY_LSHIFT);
+            game.waitTicks(5);
+            command("time set midnight");
+            picture("72-zeichen-nachts");
+            command("time set noon");
+            yes(listed().startsWith("    "), "room in the player list: " + listed());
+            input.holdKey(InputConstants.KEY_TAB);
+            game.waitTicks(3);
+            picture("73-zeichen-liste");
+            game.runOnClient(mc -> Features.BADGE.set(false));
+            yes(!listed().startsWith(" "), "gone from the player list: " + listed());
+            picture("74-ohne-zeichen");
+            input.releaseKey(InputConstants.KEY_TAB);
         });
         step("own cape", () -> {
             game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));

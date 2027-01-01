@@ -12,6 +12,8 @@
 - Im Spiel bewegt sich mehr weich: Pausenmenü, Inventar und Kisten öffnen sich sanft, die Auswahl in der Schnellleiste
   gleitet, neue Zeilen im Chat schieben sich herein, die Spielerliste klappt auf. Im Menü unter „Weiche Bewegungen“
   einzeln abschaltbar.
+- Im Spiel steht neben deinem Namen jetzt das DarkBot-Zeichen, am Namensschild und in der Spielerliste. Nur du siehst es. Im
+  Menü unter „Zeichen am Namen“ abschaltbar.
 
 ## 0.2.1 – 2027-01-01
 
