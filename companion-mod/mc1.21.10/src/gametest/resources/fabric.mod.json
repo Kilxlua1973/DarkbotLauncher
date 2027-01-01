@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "darkbot-test",
+  "version": "1.0.0",
+  "name": "DarkBot: tests in the running game",
+  "environment": "client",
+  "entrypoints": {
+    "preLaunch": ["eu.darkbot.mod.test.FakeLauncher"],
+    "fabric-client-gametest": ["eu.darkbot.mod.test.MenuTest"]
+  },
+  "depends": { "darkbot": "*" }
+}
