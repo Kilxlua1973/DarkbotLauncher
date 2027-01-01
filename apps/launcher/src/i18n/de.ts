@@ -431,7 +431,7 @@ export const de = {
   'import.loadingFiles': 'Spieldateien werden geladen: {name} …',
   'launchError.INSTANCE_SOURCE_MISSING': 'Der Ordner mit den Spieldateien ist nicht da.',
   'launchError.INSTANCE_LINK_MISSING': 'Der verknüpfte Ordner ist nicht da. Ist sein Laufwerk angeschlossen? Wurde er umbenannt oder verschoben, trag den neuen Ort ein: Einstellungen des Profils → Erweitert.',
-  'launchError.INSTANCE_BUSY': 'Von diesem Profil wird gerade eine Kopie gemacht. Warte, bis sie fertig ist.',
+  'launchError.INSTANCE_BUSY': 'An den Dateien dieses Profils wird gerade gearbeitet, zum Beispiel an einer Sicherung. Warte einen Moment.',
   'launchError.INSTANCE_BAD_FOLDER': 'Dieser Ordner geht nicht. Er darf kein ganzes Laufwerk sein, nicht zu diesem Launcher gehören und ihn nicht enthalten (wie dein Benutzerordner).',
   'launchError.INSTANCE_BAD_ZIP': 'Diese Datei geht nicht. Hier passen Modrinth-Pakete (.mrpack) und Profile, die mit „Exportieren“ aus diesem Launcher kommen (.zip, höchstens 8 GB). Pakete von CurseForge gehen nicht.',
   'launchError.INSTANCE_EXPORT_INSIDE': 'Bitte speichere die Zip-Datei woanders, nicht im Ordner des Profils selbst.',

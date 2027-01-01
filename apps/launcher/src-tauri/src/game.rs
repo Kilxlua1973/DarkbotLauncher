@@ -146,7 +146,7 @@ impl GameState {
             return Err(err("GAME_RUNNING", "Diese Instanz läuft schon."));
         }
         if self.copying.lock().is_ok_and(|c| self.uses_folder_of(&id, c.iter())) {
-            return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
+            return Err(err("INSTANCE_BUSY", "An den Dateien der Instanz wird gerade gearbeitet."));
         }
         running.insert(id, Run { stop: cancel, since: None });
         Ok(())
@@ -167,7 +167,7 @@ impl GameState {
         }
         let mut copying = self.copying.lock().map_err(|_| err("UNKNOWN_ERROR", "intern"))?;
         if self.uses_folder_of(&id, copying.iter()) {
-            return Err(err("INSTANCE_BUSY", "Die Instanz wird gerade kopiert."));
+            return Err(err("INSTANCE_BUSY", "An den Dateien der Instanz wird gerade gearbeitet."));
         }
         copying.insert(id);
         Ok(Copying { state: self, id })

@@ -293,7 +293,9 @@ public final class MenuTest implements FabricClientGameTest {
             input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
             game.waitTicks(3);
             var after = game.computeOnClient(mc -> Elements.FPS.box(w, h));
-            yes(Math.abs(after.x() - before.x() - 100) < 2 && Math.abs(after.y() - before.y() - 80) < 2, before + " → " + after);
+            // "9" is narrower than "34": the display keeps its middle.
+            double wider = Math.abs(after.w() - before.w());
+            yes(Math.abs(after.x() - before.x() - 100) < 2 + wider && Math.abs(after.y() - before.y() - 80) < 2, before + " → " + after);
         });
         step("menu", () -> {
             game.runOnClient(mc -> Core.game().show(new Menu()));
