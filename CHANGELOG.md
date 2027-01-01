@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+## 0.2.0 – 2027-01-01
+
 - Neue Seite „Profile“ (bisher „Instanzen“): eine Zeile je Profil mit Bild, Version, Mod-Loader und „zuletzt gespielt“.
   Dazu Suche, Sortierung, Filter, Favoriten und eigene Gruppen. Deine Instanzen, Welten und Mods sind alle noch da.
 - DarkCraft mit einem Klick: „Auf den Server“ legt das passende Profil an, lädt die richtige Version und verbindet dich.
