@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+## 0.2.2 – 2027-01-01
+
 - Auf der Startseite steht über „Spielen“, welche Mods im gewählten Profil dabei sind, mit ihren Bildern. Ein Klick zeigt
   die ganze Liste mit einem Schalter für jede Mod, auch für unsere eigene, „Ändern“ führt zu den Mods des Profils.
 - Neue Profile mit Fabric bringen die DarkBot-Mods gleich mit: schnelleres Spiel, Sprachchat und kleine Hilfen. Es sind
