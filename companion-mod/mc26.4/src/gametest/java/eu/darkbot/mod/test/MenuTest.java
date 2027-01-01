@@ -470,7 +470,9 @@ public final class MenuTest implements FabricClientGameTest {
             input.holdMouseFor(InputConstants.MOUSE_BUTTON_RIGHT, 25);
             // From straight behind all dots lie in one place.
             look(50, -10);
-            int dots = game.computeOnClient(mc -> Integer.parseInt(mc.particleEngine.countParticles()));
+            game.waitTicks(3);
+            // „SQ 5 IP 0 T 5“: all of them are the last number.
+            int dots = game.computeOnClient(mc -> Integer.parseInt(mc.particleEngine.countParticles().replaceAll(".*\\D", "")));
             game.takeScreenshot("42-pfeilspur");
             yes(dots > 4, dots + " dots behind the arrow");
             game.waitTicks(40);

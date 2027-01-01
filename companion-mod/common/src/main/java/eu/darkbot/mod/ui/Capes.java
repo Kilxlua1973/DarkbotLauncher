@@ -3,7 +3,6 @@ package eu.darkbot.mod.ui;
 import eu.darkbot.mod.Core;
 import eu.darkbot.mod.Texts;
 import eu.darkbot.mod.link.Launcher;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -109,14 +108,5 @@ public final class Capes {
             });
         }
         ui.scrollEnd();
-    }
-
-    /** For tests: as if the game had just started. */
-    static void forget() {
-        all = null;
-        said = null;
-        busy = false;
-        FRONTS.clear();
-        Arrays.fill(NOTHING.argb(), 0);
     }
 }
