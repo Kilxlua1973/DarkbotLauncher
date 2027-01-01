@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { wishOf } from '../components/content/InstallDialog';
 import type { InstanceView } from '../lib/game';
 import type { InstallTarget, ProjectKind, SearchHit } from '../lib/content';
 import { useGame } from '../stores/game';
@@ -195,6 +196,15 @@ it('ein neues Profil aus dem Fenster passt schon zum Mod und bekommt ihn gleich'
   // Man bleibt hier und kann weiter aussuchen.
   expect(useNav.getState().page).toBe('mods');
   expect(await box.findByRole('listitem', { name: 'Laterne' })).toBeInTheDocument();
+});
+
+it('schlägt Fabric vor, wenn es den Mod für dieselbe Version auch dafür gibt', () => {
+  const v = (loaders: string[], minecraft: string[], kind = 'release') => ({ id: '', number: '', name: '', kind, loaders, minecraft, published: '', size: 1 });
+  expect(wishOf('mod', [v(['neoforge'], ['26.4', '26.4.1']), v(['fabric', 'quilt'], ['26.4.1']), v(['fabric'], ['1.20.1'])])).toEqual({ loader: 'fabric', minecraft: '26.4.1' });
+  expect(wishOf('mod', [v(['fabric'], ['26.4.1'], 'beta'), v(['neoforge'], ['26.3']), v(['fabric'], ['1.20.1'])])).toEqual({ loader: 'neo-forge', minecraft: '26.3' });
+  expect(wishOf('resourcepack', [v(['minecraft'], ['26.4.1'])])).toEqual({ minecraft: '26.4.1' });
+  expect(wishOf('shader', [v(['iris'], ['26.4.1', '26w50a'])])).toEqual({ loader: 'fabric', minecraft: '26.4.1' });
+  expect(wishOf('mod', [])).toEqual({});
 });
 
 it('eine bestimmte Fassung kommt ins gewählte Profil', async () => {

@@ -165,13 +165,15 @@ function Target({ profile: p, kind, state, lastPlayed, loading, busy, onPut }: T
 
 /** Womit ein neues Profil anfangen sollte, damit das hier auch hineinpasst. */
 export function wishOf(kind: ProjectKind, versions: ProjectVersion[]): Pick<Wished, 'loader' | 'minecraft'> {
-  const named = (v: ProjectVersion): LoaderKind | undefined => LOADER_KINDS.find((k) => searchLoaders('mod', k)[0] && v.loaders.includes(searchLoaders('mod', k)[0] as string));
-  const ready = versions.filter((v) => kind !== 'mod' || named(v));
+  const runs = (v: ProjectVersion, loader: LoaderKind) => v.loaders.includes(searchLoaders('mod', loader)[0] ?? '');
+  const ready = versions.filter((v) => kind !== 'mod' || LOADER_KINDS.some((k) => runs(v, k)));
   const best = ready.find((v) => v.kind === 'release') ?? ready[0];
   // Modrinth nennt die neueste zuletzt; Testversionen von Minecraft heißen anders.
   const minecraft = best?.minecraft.filter((m) => /^\d+(\.\d+)+$/.test(m)).at(-1);
+  // Viele Mods haben je Loader eine eigene Fassung: für dieselbe Minecraft-Version den ersten aus unserer Liste.
+  const same = ready.filter((v) => v.kind === best?.kind && minecraft && v.minecraft.includes(minecraft));
   // Shader brauchen einen Mod, der sie zeigt, und der braucht einen Loader.
-  const loader = kind === 'mod' ? (best && named(best)) : kind === 'shader' ? 'fabric' : undefined;
+  const loader = kind === 'mod' ? LOADER_KINDS.find((k) => (same.length > 0 ? same : ready).some((v) => runs(v, k))) : kind === 'shader' ? 'fabric' : undefined;
   return { ...(loader ? { loader } : {}), ...(minecraft ? { minecraft } : {}) };
 }
 

@@ -188,7 +188,6 @@ export function drawCape(image: HTMLImageElement, design: Design): Drawn {
 /** Ein leeres Blatt, auf dem steht, was wohin gehört. Auf dem kleinen ist nur Platz für die Farben. */
 export function drawTemplate(scale: number, words: { outside: string; inside: string; wingOut: string; wingIn: string }): string {
   const ctx = paper(64 * scale, 32 * scale);
-  ctx.scale(scale, scale);
   const parts: [Area, string, string?][] = [
     [CAPE, '#FF7186'],
     [OUTSIDE, '#C6183A', words.outside],
@@ -199,15 +198,15 @@ export function drawTemplate(scale: number, words: { outside: string; inside: st
     [WING_OUT, '#6F666A', words.wingOut],
   ];
   for (const [area, color, word] of parts) {
-    const [x, y, w, h] = area;
+    const [x, y, w, h] = [area[0] * scale, area[1] * scale, area[2] * scale, area[3] * scale] as const;
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
     if (!word || scale < 8) continue;
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '1.5px sans-serif';
-    ctx.fillText(word, x + w / 2, y + h / 2, w - 1);
+    ctx.font = `${1.4 * scale}px Inter, sans-serif`;
+    ctx.fillText(word, x + w / 2, y + h / 2, w - scale);
   }
   return png(ctx).data;
 }
