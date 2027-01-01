@@ -115,11 +115,11 @@ class Ui {
   }
 
   /** Klickt einen Knopf nach seiner Aufschrift (oder einer von mehreren), bei einem offenen Dialog den Knopf darin. Er muss sichtbar sein wie für die Maus. */
-  async click(labels, seconds = 20) {
+  async click(labels, seconds = 20, inside = 'body') {
     const list = [labels].flat();
     const clicked = await until(
       () =>
-        this.run((wanted) => {
+        this.run((wanted, part) => {
           const same = (b) => wanted.includes(b.innerText.trim()) || wanted.includes(b.getAttribute('aria-label'));
           const dialog = [...document.querySelectorAll('dialog[open], [role=dialog][aria-modal=true]')].at(-1);
           const reachable = (b) => {
@@ -127,14 +127,19 @@ class Ui {
             const { x, y, width, height } = b.getBoundingClientRect();
             return b.contains(document.elementFromPoint(x + width / 2, y + height / 2));
           };
-          const usable = [...(dialog ?? document).querySelectorAll('button')].filter((b) => same(b) && !b.disabled && reachable(b));
+          const usable = [...(dialog ?? document.querySelector(part)).querySelectorAll('button, a')].filter((b) => same(b) && !b.disabled && reachable(b));
           const button = usable.at(-1);
           button?.click();
           return Boolean(button);
-        }, list),
+        }, list, inside),
       seconds,
     );
     if (!clicked) throw new Error(`Kein Knopf „${list.join('“ / „')}“.\nZu sehen war:\n${(await this.text()).slice(0, 1500)}`);
+  }
+
+  /** Eine Seite über die Leiste links: „Mods“ heißt auch ein Knopf in jedem Profil. */
+  page(label) {
+    return this.click(label, 20, 'nav');
   }
 
   escape() {
@@ -188,7 +193,7 @@ async function use(ui, texts, out) {
   await ui.click(texts['tutorial.skip']);
 
   // Der große Knopf geht vom ersten Start an, auch ohne Profil. Zuerst fragt er nach dem Konto.
-  await ui.click(texts['nav.home']);
+  await ui.page(texts['nav.home']);
   await ui.see(texts['home.newest']);
   await ui.click(texts['home.play']);
   await ui.see(texts['account.passwordNote']);
@@ -224,7 +229,7 @@ async function use(ui, texts, out) {
   await ui.escape();
 
   // Ein Profil mit Fabric: lädt Minecraft, den Mod-Loader und Java von den echten Servern.
-  await ui.click(texts['nav.instances']);
+  await ui.page(texts['nav.instances']);
   await ui.click(texts['profiles.new']);
   await until(() => ui.run(() => Boolean(document.querySelector('dialog[open] input[value=fabric]'))), 20);
   await ui.run(() => document.querySelector('dialog[open] input[value=fabric]').click());
@@ -249,7 +254,7 @@ async function use(ui, texts, out) {
 
   // Eine Mod von Modrinth, über das Fenster mit allen Profilen.
   const name = await ui.run(() => document.querySelector('main li[aria-label], li[aria-label]').getAttribute('aria-label'));
-  await ui.click(texts['nav.mods']);
+  await ui.page(texts['nav.mods']);
   await ui.click(texts['mods.install'], 40);
   await ui.click(texts['install.into'].replace('{name}', name), 40);
   const mods = () => readdirSync(join(data, 'instances'), { recursive: true }).filter((f) => /[\\/]mods[\\/][^\\/]+\.jar$/.test(f));
@@ -260,14 +265,14 @@ async function use(ui, texts, out) {
   await ui.click(texts['ui.close']);
 
   // Ohne Konto startet nichts, der Launcher bittet um die Anmeldung.
-  await ui.click(texts['nav.home']);
+  await ui.page(texts['nav.home']);
   await ui.click(texts['home.play']);
   await ui.see(texts['account.passwordNote']);
   check('„Spielen“ ohne Konto führt zur Anmeldung', true);
   await ui.escape();
 
   for (const [file, nav] of [['8-skins', 'nav.skins'], ['9-capes', 'nav.capes'], ['10-darkbot', 'nav.darkbot'], ['11-einstellungen', 'nav.settings']]) {
-    await ui.click(texts[nav]);
+    await ui.page(texts[nav]);
     await sleep(1500);
     await pic(file);
   }
