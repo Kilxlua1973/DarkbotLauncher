@@ -389,6 +389,8 @@ public final class MenuTest implements FabricClientGameTest {
             game.runOnClient(mc -> Elements.REACH.set(true));
             look(0, 15);
             frame("30-kuh");
+            // After a stroke into the air or a window the game ignores the next clicks for ten ticks.
+            game.waitTicks(12);
             input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
             game.waitTicks(2);
             game.takeScreenshot("31-treffer");
