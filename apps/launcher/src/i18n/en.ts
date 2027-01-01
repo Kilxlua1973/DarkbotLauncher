@@ -249,7 +249,7 @@ export const en: Record<MessageKey, string> = {
   'crash.LOADER_TOO_OLD.cause': '{by} needs {what} {wants}. This profile has {has}.',
   'crash.LOADER_TOO_OLD.fix': 'Update the loader and start the game again. Mods and worlds stay as they are.',
   'crash.WRONG_MOD_VERSION.cause': '{by} does not fit {what} {has}. It needs: {wants}.',
-  'crash.WRONG_MOD_VERSION.fix': 'Open the “Mods” tab of the profile and update {by} and {what} there. If that does not help, choose another version or switch {by} off.',
+  'crash.WRONG_MOD_VERSION.fix': 'Open the “Mods” tab of the profile and choose another version of {by}. If {what} is a mod itself, updating it often helps too.',
   'loader.update': 'Update Fabric Loader',
   'loader.updated': 'Fabric Loader {version} is set. You can start the game again.',
   'loader.noNewer': 'There is no newer finished Fabric Loader for this Minecraft version.',

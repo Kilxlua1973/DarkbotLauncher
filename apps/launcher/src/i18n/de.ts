@@ -248,7 +248,7 @@ export const de = {
   'crash.LOADER_TOO_OLD.cause': '{by} braucht {what} {wants}. Dieses Profil hat {has}.',
   'crash.LOADER_TOO_OLD.fix': 'Aktualisiere den Loader und starte das Spiel noch einmal. Mods und Welten bleiben, wie sie sind.',
   'crash.WRONG_MOD_VERSION.cause': '{by} passt nicht zu {what} {has}. Gebraucht wird: {wants}.',
-  'crash.WRONG_MOD_VERSION.fix': 'Öffne im Profil den Reiter „Mods“ und aktualisiere dort {by} und {what}. Hilft das nicht, wähle eine andere Fassung oder schalte {by} aus.',
+  'crash.WRONG_MOD_VERSION.fix': 'Öffne im Profil den Reiter „Mods“ und wähle für {by} eine andere Fassung. Ist {what} selbst ein Mod, hilft oft auch, ihn zu aktualisieren.',
   'loader.update': 'Fabric Loader aktualisieren',
   'loader.updated': 'Fabric Loader {version} ist eingestellt. Du kannst das Spiel wieder starten.',
   'loader.noNewer': 'Es gibt keinen neueren fertigen Fabric Loader für diese Minecraft-Version.',
