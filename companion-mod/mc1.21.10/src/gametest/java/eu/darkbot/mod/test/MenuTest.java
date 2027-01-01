@@ -10,6 +10,7 @@ import eu.darkbot.mod.mc.Connection;
 import eu.darkbot.mod.mc.CornerButton;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.Names;
+import eu.darkbot.mod.mc.Sign;
 import eu.darkbot.mod.ui.Editor;
 import eu.darkbot.mod.ui.Menu;
 import java.util.ArrayList;
@@ -116,7 +117,11 @@ public final class MenuTest implements FabricClientGameTest {
 
     /** The own name as the player list shows it. */
     private String listed() {
-        return game.computeOnClient(mc -> mc.gui.getTabList().getNameForDisplay(mc.getConnection().getPlayerInfo(mc.player.getUUID())).getString());
+        return game.computeOnClient(MenuTest::listedNow);
+    }
+
+    private static String listedNow(Minecraft mc) {
+        return mc.gui.getTabList().getNameForDisplay(mc.getConnection().getPlayerInfo(mc.player.getUUID())).getString();
     }
 
     private void look(float yaw, float pitch) {
@@ -460,6 +465,18 @@ public final class MenuTest implements FabricClientGameTest {
             look(0, 0);
             yes(Features.BADGE.on(), "the sign is there from the start");
             picture("70-zeichen");
+            game.runOnClient(mc -> {
+                Component name = Component.literal("x");
+                yes(Sign.tag(name, mc.player).getString().equals("    x"), "room on the own tag");
+                yes(Sign.tag(name, new net.minecraft.world.entity.item.ItemEntity(mc.level, 0, 0, 0, ItemStack.EMPTY)) == name, "only the own tag");
+                Features.BADGE.tag.set(false);
+                yes(Sign.tag(name, mc.player) == name, "the tag has its own switch");
+                yes(listedNow(mc).startsWith("    "), "and the list stays");
+                Features.BADGE.tag.set(true);
+                Features.BADGE.list.set(false);
+                yes(!listedNow(mc).startsWith(" "), "the list has its own switch");
+                Features.BADGE.list.set(true);
+            });
             input.holdKey(InputConstants.KEY_LSHIFT);
             game.waitTicks(5);
             picture("71-zeichen-geduckt");
@@ -468,6 +485,8 @@ public final class MenuTest implements FabricClientGameTest {
             command("time set midnight");
             picture("72-zeichen-nachts");
             command("time set noon");
+            // Alone the game shows no list, unless it has points to show.
+            command("scoreboard objectives add zeichen dummy", "scoreboard objectives setdisplay list zeichen");
             yes(listed().startsWith("    "), "room in the player list: " + listed());
             input.holdKey(InputConstants.KEY_TAB);
             game.waitTicks(3);
@@ -476,6 +495,7 @@ public final class MenuTest implements FabricClientGameTest {
             yes(!listed().startsWith(" "), "gone from the player list: " + listed());
             picture("74-ohne-zeichen");
             input.releaseKey(InputConstants.KEY_TAB);
+            command("scoreboard objectives remove zeichen");
         });
         step("own cape", () -> {
             game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));

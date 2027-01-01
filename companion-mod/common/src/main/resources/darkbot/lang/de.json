@@ -202,7 +202,7 @@
  "nametags.own": "Eigenen Namen zeigen",
  "nametags.clear": "Ohne Hintergrund",
  "badge": "Zeichen am Namen",
- "badge.text": "Das DarkBot-Zeichen neben deinem Namen. Nur du siehst es.",
+ "badge.text": "Das DarkBot-Zeichen neben deinem Namen. Nur du siehst es. Über der Figur brauchst du dazu „Namensschilder“.",
  "badge.tag": "Am Namensschild",
  "badge.list": "In der Spielerliste",
  "arrowtrail": "Pfeilspur",

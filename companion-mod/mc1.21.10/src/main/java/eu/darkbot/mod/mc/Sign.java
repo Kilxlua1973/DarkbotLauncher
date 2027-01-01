@@ -50,10 +50,10 @@ public final class Sign {
         return line != null ? line : name;
     }
 
-    /** The player list has just written this name. */
-    public static void draw(GuiGraphics g, Component name, int x, int y) {
+    /** The player list has just written this name. Spectators are pale there, and so is the picture. */
+    public static void draw(GuiGraphics g, Component name, int x, int y, int colour) {
         if (name == null || name != line || !on()) return;
-        Core.guard(Features.BADGE, () -> new McCanvas(g).picture(Badge.PICTURE, x + 1, y, Badge.WIDTH, Badge.HEIGHT, -1));
+        Core.guard(Features.BADGE, () -> new McCanvas(g).picture(Badge.PICTURE, x + 1, y, Badge.WIDTH, Badge.HEIGHT, colour | 0xFFFFFF));
     }
 
     /** The game has just handed in this name tag: the picture goes to the same place, in the same way. */

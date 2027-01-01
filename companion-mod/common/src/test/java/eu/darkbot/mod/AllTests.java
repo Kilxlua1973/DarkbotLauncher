@@ -508,6 +508,11 @@ public final class AllTests {
             int seen = 0;
             for (int d : dots) if (d != 0) seen++;
             same(64, seen);
+            int[] again = new int[dots.length];
+            for (var bar : eu.darkbot.mod.ui.Badge.BARS) {
+                for (int x = bar.x(); x < bar.x() + bar.width(); x++) again[bar.y() * 13 + x] = bar.argb();
+            }
+            yes(java.util.Arrays.equals(dots, again), "die Streifen ergeben dasselbe Bild");
         });
         test("Weiche Bewegungen: Fenster und Spielerliste", () -> {
             start();

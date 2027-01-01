@@ -32,7 +32,7 @@ abstract class TabListMixin {
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;III)V"))
     private void darkbot$sign(GuiGraphicsExtractor g, Font font, Component name, int x, int y, int colour, Operation<Void> draw) {
         draw.call(g, font, name, x, y, colour);
-        Sign.draw(g, name, x, y);
+        Sign.draw(g, name, x, y, colour);
     }
 
     @WrapMethod(method = "extractRenderState")

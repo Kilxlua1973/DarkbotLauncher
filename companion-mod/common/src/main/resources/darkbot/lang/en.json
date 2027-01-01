@@ -202,7 +202,7 @@
  "nametags.own": "Show my own name",
  "nametags.clear": "No background",
  "badge": "Sign by your name",
- "badge.text": "The DarkBot sign beside your name. Only you can see it.",
+ "badge.text": "The DarkBot sign beside your name. Only you can see it. Above your figure it needs “Name tags”.",
  "badge.tag": "On the name tag",
  "badge.list": "In the player list",
  "arrowtrail": "Arrow trail",

@@ -6,6 +6,7 @@ import eu.darkbot.mod.Core;
 import eu.darkbot.mod.Features;
 import eu.darkbot.mod.ui.Badge;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -50,10 +51,10 @@ public final class Sign {
         return line != null ? line : name;
     }
 
-    /** The player list has just written this name. */
-    public static void draw(GuiGraphicsExtractor g, Component name, int x, int y) {
+    /** The player list has just written this name. Spectators are pale there, and so is the picture. */
+    public static void draw(GuiGraphicsExtractor g, Component name, int x, int y, int colour) {
         if (name == null || name != line || !on()) return;
-        Core.guard(Features.BADGE, () -> new McCanvas(g).picture(Badge.PICTURE, x + 1, y, Badge.WIDTH, Badge.HEIGHT, -1));
+        Core.guard(Features.BADGE, () -> new McCanvas(g).picture(Badge.PICTURE, x + 1, y, Badge.WIDTH, Badge.HEIGHT, colour | 0xFFFFFF));
     }
 
     /** The game has just handed in this name tag: the picture goes to the same place, in the same way. */
@@ -68,8 +69,15 @@ public final class Sign {
                 pose.rotate(camera.orientation);
                 pose.scale(0.025f, -0.025f, 0.025f);
                 var picture = Pictures.of(Badge.PICTURE);
-                // Behind a wall pale, and not at all while sneaking, just like the name.
-                if (through) to.submitCustomGeometry(pose, RenderTypes.textSeeThrough(picture), (last, out) -> quad(last, out, left, down, 0x80FFFFFF, light));
+                // Once more pale over the dark ground and through walls, and not at all while sneaking, just like the name. As bars, because
+                // those come to the same place as the name: a picture that is seen through walls crashes the game with improved transparency.
+                if (through) {
+                    for (Badge.Bar b : Badge.BARS) {
+                        float x = left + b.x();
+                        float y = down + b.y();
+                        to.submitTextBackground(pose, x, y, x + b.width(), y + 1, b.argb() & 0x80FFFFFF, Font.DisplayMode.SEE_THROUGH, light);
+                    }
+                }
                 int bright = through ? LightCoordsUtil.lightCoordsWithEmission(light, 2) : light;
                 int colour = through ? 0xFFFFFFFF : 0x80FFFFFF;
                 to.submitCustomGeometry(pose, RenderTypes.text(picture), (last, out) -> quad(last, out, left, down, colour, bright));
