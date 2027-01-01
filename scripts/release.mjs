@@ -25,7 +25,7 @@ export const INSTALL = `### So installierst du ihn
 - **Mac:** Lade die Datei, die auf \`.dmg\` endet: \`aarch64\` für Macs mit Apple-Chip (M1 und neuer), \`x64\` für Macs mit Intel. Zieh den Launcher in „Programme“ und öffne ihn einmal. Danach: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
 - **Linux:** \`.deb\` für Ubuntu und Debian, \`.AppImage\` für alle anderen (vorher ausführbar machen).
 
-Danach im Launcher mit Microsoft anmelden, eine Instanz anlegen und spielen. Neue Versionen holt er sich selbst.`;
+Danach im Launcher mit Microsoft anmelden, ein Profil anlegen und spielen. Neue Versionen holt er sich selbst.`;
 
 const versionOf = (env) => env.GITHUB_REF_NAME.replace(/^v/, '');
 const published = (tag) => new Error(`${tag} ist schon veröffentlicht. Bitte eine neue Version taggen.`);
