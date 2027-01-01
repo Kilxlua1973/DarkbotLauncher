@@ -179,7 +179,7 @@ describe('Mods des gewählten Profils', () => {
   const bar = () => screen.findByRole('group', { name: 'Mods in Zuletzt' });
 
   it('zeigt Bilder, Anzahl und die Liste, auch mit der Tastatur', async () => {
-    const rust = open([...many(21), item('Lampe', { icon: 'a/b.png' }), item('Aus', { enabled: false, file: 'aus.jar.disabled' }), item('Forge-Mod', { wrongLoader: true })]);
+    const rust = open([...many(20), item('Lampe', { icon: 'a/b.png' }), item('Netz', { origin: { title: 'Netz', number: '1', iconUrl: 'https://cdn.modrinth.com/x.png' } }), item('Aus', { enabled: false, file: 'aus.jar.disabled' }), item('Forge-Mod', { wrongLoader: true })]);
     const row = within(await bar());
     const toggle = row.getByRole('button', { name: '22 Mods dabei' });
     expect(toggle).toHaveTextContent('+14');
@@ -194,8 +194,14 @@ describe('Mods des gewählten Profils', () => {
     expect(entries).toHaveLength(24);
     expect(entries.find((e) => e.textContent?.includes('Aus'))).toHaveTextContent('aus');
     expect(entries.find((e) => e.textContent?.includes('Forge-Mod'))).toHaveTextContent('anderer Loader');
+    // Auch Bilder holt sie nicht aus dem Netz.
+    expect([...document.querySelectorAll('.dbl-modbar img')].map((i) => i.getAttribute('src')).join()).not.toContain('modrinth');
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(row.getByRole('region')).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(row.queryByRole('region')).toBeNull();
+    expect(toggle).toHaveFocus();
     // Die Startseite fragt Modrinth nicht nach unbekannten Dateien.
     expect(rust.sent('content_identify')).toHaveLength(0);
 

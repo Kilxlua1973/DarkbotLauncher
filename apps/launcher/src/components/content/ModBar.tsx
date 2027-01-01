@@ -1,6 +1,6 @@
 // Zeile auf der Startseite: welche Mods im gewählten Profil dabei sind. Aufgeklappt steht die ganze Liste
-// da, „Ändern“ führt zum Reiter „Mods“. Hier wird nur gelesen, was auf der Platte liegt: Modrinth fragt
-// erst der Reiter selbst nach unbekannten Dateien.
+// da, „Ändern“ führt zum Reiter „Mods“. Hier wird nur gelesen, was auf der Platte liegt: Mit Modrinth
+// spricht erst der Reiter selbst.
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useT } from '../../i18n';
@@ -18,9 +18,9 @@ import { itemName, itemVersion } from './ContentTab';
 const SHOWN = 8;
 
 const pictureOf = (profile: string, i: ContentItem) => (i.icon ? modPicture(profile, i.icon) : undefined);
-/** Zuerst das Bild aus der Datei: Das gibt es auch ohne Internet. */
+/** Nur das Bild aus der Datei: Das gibt es auch ohne Internet. Sonst steht der Anfangsbuchstabe da. */
 const ModPicture = ({ profile, item, size }: { profile: string; item: ContentItem; size: number }) => (
-  <ContentPicture sources={[pictureOf(profile, item), item.origin?.iconUrl]} name={itemName(item)} size={size} />
+  <ContentPicture sources={[pictureOf(profile, item)]} name={itemName(item)} size={size} />
 );
 
 export function ModBar({ profile }: { profile: InstanceView }) {
@@ -28,7 +28,13 @@ export function ModBar({ profile }: { profile: InstanceView }) {
   const go = useNav((s) => s.go);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useDismiss(box, open, () => setOpen(false));
+  const toggle = useRef<HTMLButtonElement>(null);
+  const region = useRef<HTMLDivElement>(null);
+  useDismiss(box, open, () => {
+    // Wer in der Liste stand, steht danach wieder auf dem Knopf und nicht am Anfang der Seite.
+    if (region.current?.contains(document.activeElement)) toggle.current?.focus();
+    setOpen(false);
+  });
   // Ohne Mod-Loader liest Minecraft keine Mods, auch wenn welche im Ordner liegen.
   const moddable = profile.loader !== 'vanilla';
   const place: Place = { id: profile.id, kind: 'mod', world: null };
@@ -38,14 +44,13 @@ export function ModBar({ profile }: { profile: InstanceView }) {
   const all = list.data?.items ?? [];
   const on = all.filter((i) => i.enabled && !i.wrongLoader);
   // Was ein Bild hat, zuerst; sonst bleibt die Reihenfolge der Liste.
-  const hasPicture = (i: ContentItem) => Boolean(i.icon ?? i.origin?.iconUrl);
-  const front = [...on.filter(hasPicture), ...on.filter((i) => !hasPicture(i))].slice(0, SHOWN);
+  const front = [...on.filter((i) => i.icon), ...on.filter((i) => !i.icon)].slice(0, SHOWN);
   const text = !list.data ? t('modBar.unreadable') : on.length === 0 ? t('modBar.none') : on.length === 1 ? t('modBar.one') : t('modBar.many', { n: on.length });
 
   return (
     <div ref={box} role="group" aria-label={t('modBar.title', { name: profile.name })} className="dbl-row dbl-modbar">
       {all.length > 0 ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="dbl-modbar__open">
+        <button ref={toggle} type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="dbl-modbar__open">
           <Icon name="down" size={12} className={`text-text-muted ${open ? 'rotate-180' : ''}`} />
           {front.length > 0 && (
             <span aria-hidden="true" className="dbl-modbar__pictures">
@@ -69,7 +74,7 @@ export function ModBar({ profile }: { profile: InstanceView }) {
       </button>
 
       {open && all.length > 0 && (
-        <div role="region" aria-label={t('modBar.title', { name: profile.name })} tabIndex={0} className="dbl-popup dbl-modbar__list">
+        <div ref={region} role="region" aria-label={t('modBar.title', { name: profile.name })} tabIndex={0} className="dbl-popup dbl-modbar__list">
           <ul className="grid grid-cols-1 gap-1">
             {all.map((i) => (
               <li key={i.file} className={`flex items-center gap-3 px-2 py-1 text-sm ${on.includes(i) ? '' : 'text-text-muted'}`}>
