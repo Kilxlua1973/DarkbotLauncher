@@ -32,6 +32,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
+import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,7 +69,7 @@ public final class MenuTest implements FabricClientGameTest {
         // Whatever it was: the next step starts in the world, with everything as in the beginning.
         if (world != null) {
             game.runOnClient(mc -> {
-                if (mc.gui.screen() != null) mc.gui.setScreen(null);
+                if (mc.screen != null) mc.setScreen(null);
                 for (Feature f : Features.all()) f.reset();
                 // The notes about new recipes would cover a quarter of every picture.
                 Features.NO_POPUPS.set(true);
@@ -94,7 +95,7 @@ public final class MenuTest implements FabricClientGameTest {
      */
     private void frame(String name) {
         game.waitTicks(3);
-        game.runOnClient(mc -> Screenshot.grab(mc.gameDirectory, name + ".png", mc.gameRenderer.mainRenderTarget(), 1, said -> {}));
+        game.runOnClient(mc -> Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), 1, said -> {}));
         game.waitTicks(3);
     }
 
@@ -109,7 +110,10 @@ public final class MenuTest implements FabricClientGameTest {
     }
 
     private void look(float yaw, float pitch) {
-        input.lookAt(yaw, pitch);
+        game.runOnClient(mc -> {
+            mc.player.setYRot(yaw);
+            mc.player.setXRot(pitch);
+        });
         game.waitTicks(2);
     }
 
@@ -119,7 +123,7 @@ public final class MenuTest implements FabricClientGameTest {
     }
 
     private boolean screen(Predicate<Screen> is) {
-        return game.computeOnClient(mc -> is.test(mc.gui.screen()));
+        return game.computeOnClient(mc -> is.test(mc.screen));
     }
 
     /** With the real mouse, at a point in the coordinates of the window. */
@@ -154,7 +158,7 @@ public final class MenuTest implements FabricClientGameTest {
     private double[] corner(int which) {
         return game.computeOnClient(mc -> {
             int n = 0;
-            for (GuiEventListener one : mc.gui.screen().children()) {
+            for (GuiEventListener one : mc.screen.children()) {
                 if (one instanceof CornerButton b && n++ == which) return new double[] {b.getX() + 5, b.getY() + 5};
             }
             throw new AssertionError("no button " + which);
@@ -203,7 +207,7 @@ public final class MenuTest implements FabricClientGameTest {
         context.setScreen(TitleScreen::new);
 
         try (TestSingleplayerContext made = context.worldBuilder().create()) {
-            made.getConnection().waitForChunksRender();
+            made.getClientWorld().waitForChunksRender();
             world = made;
             int[] at = context.computeOnClient(mc -> new int[] {mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ()});
             x = at[0];
@@ -223,9 +227,9 @@ public final class MenuTest implements FabricClientGameTest {
             game.setScreen(() -> new DisconnectedScreen(new TitleScreen(), Component.literal("Probe"), Component.translatable("disconnect.timeout")));
             game.waitTicks(10);
             picture("90-getrennt");
-            Screen first = game.computeOnClient(mc -> mc.gui.screen());
-            game.waitFor(mc -> mc.gui.screen() != first, 200);
-            game.waitFor(mc -> mc.gui.screen() instanceof DisconnectedScreen, 600);
+            Screen first = game.computeOnClient(mc -> mc.screen);
+            game.waitFor(mc -> mc.screen != first, 200);
+            game.waitFor(mc -> mc.screen instanceof DisconnectedScreen, 600);
             game.waitTicks(10);
             picture("91-wieder-getrennt");
         });
@@ -295,9 +299,6 @@ public final class MenuTest implements FabricClientGameTest {
             // Its field for searching takes letters.
             view(360, 180 - 145 + 37, InputConstants.MOUSE_BUTTON_LEFT);
             input.typeChars("zoom");
-            // The key of the friends list of the game is a letter like any other here.
-            input.pressKey(InputConstants.KEY_O);
-            yes(screen(s -> s != null && s.isInputCaptured()), "the field has the keys");
             picture("14-menue-suche");
             boolean before = game.computeOnClient(mc -> Features.ZOOM.chosen());
             view(200, 100, InputConstants.MOUSE_BUTTON_LEFT);
@@ -501,6 +502,19 @@ public final class MenuTest implements FabricClientGameTest {
             game.setScreen(() -> new PauseScreen(true));
             picture("81-pause");
         });
+        step("borderless", () -> {
+            game.runOnClient(mc -> mc.getWindow().toggleFullScreen());
+            game.waitTicks(10);
+            LOG.info("== full screen of the game: {}", window());
+            on(Features.BORDERLESS);
+            game.waitTicks(10);
+            LOG.info("== borderless: {}", window());
+            yes(window().startsWith("no monitor, no frame"), "borderless: " + window());
+            game.runOnClient(mc -> mc.getWindow().toggleFullScreen());
+            game.waitTicks(10);
+            yes(window().startsWith("no monitor, frame"), "a window again: " + window());
+            LOG.info("== window again: {}", window());
+        });
         step("clean picture", () -> {
             game.runOnClient(mc -> Core.game().cleanShot());
             game.waitTicks(10);
@@ -509,6 +523,14 @@ public final class MenuTest implements FabricClientGameTest {
                 return there == null ? 0L : there.length;
             });
             yes(pictures > 0, "no picture was saved");
+        });
+    }
+
+    private String window() {
+        return game.computeOnClient(mc -> {
+            long at = mc.getWindow().handle();
+            return (GLFW.glfwGetWindowMonitor(at) == 0 ? "no monitor" : "monitor") + (GLFW.glfwGetWindowAttrib(at, GLFW.GLFW_DECORATED) == 0 ? ", no frame" : ", frame")
+                + ", " + mc.getWindow().getX() + "/" + mc.getWindow().getY() + ", " + mc.getWindow().getScreenWidth() + " x " + mc.getWindow().getScreenHeight();
         });
     }
 
@@ -566,7 +588,7 @@ public final class MenuTest implements FabricClientGameTest {
             picture("60-inventar");
             yes(screen(s -> s.children().stream().anyMatch(net.minecraft.client.gui.components.EditBox.class::isInstance)), "no field to search");
             double[] field = game.computeOnClient(mc -> {
-                for (GuiEventListener one : mc.gui.screen().children()) {
+                for (GuiEventListener one : mc.screen.children()) {
                     if (one instanceof net.minecraft.client.gui.components.EditBox b) return new double[] {b.getX() + 10, b.getY() + 6};
                 }
                 throw new AssertionError();
@@ -629,7 +651,7 @@ public final class MenuTest implements FabricClientGameTest {
 
     /** The middle of a place of the hotbar in the open inventory: a window of 176 × 166 in the middle. */
     private double[] hotbar(int number) {
-        return game.computeOnClient(mc -> new double[] {(mc.gui.screen().width - 176) / 2 + 16 + 18 * number, (mc.gui.screen().height - 166) / 2 + 150});
+        return game.computeOnClient(mc -> new double[] {(mc.screen.width - 176) / 2 + 16 + 18 * number, (mc.screen.height - 166) / 2 + 150});
     }
 
     private int count(int slot) {

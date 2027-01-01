@@ -8,9 +8,10 @@ import eu.darkbot.mod.hud.Part;
 import eu.darkbot.mod.mc.Hooks;
 import eu.darkbot.mod.mc.McCanvas;
 import eu.darkbot.mod.mc.Names;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.Hud;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.numbers.BlankFormat;
 import net.minecraft.network.chat.numbers.NumberFormat;
@@ -23,46 +24,43 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** What Minecraft shows over the world: moved, bigger, hidden; and ours on top. */
-@Mixin(Hud.class)
+@Mixin(Gui.class)
 abstract class HudMixin {
     @Shadow
     @Final
     private Minecraft minecraft;
 
-    @Shadow
-    private boolean isHidden;
-
-    @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void darkbot$clean(GuiGraphics g, CallbackInfo ci) {
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
+    private void darkbot$clean(GuiGraphics g, DeltaTracker time, CallbackInfo ci) {
         if (Hooks.hidesHud()) ci.cancel();
     }
 
-    @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void darkbot$ours(GuiGraphics g, CallbackInfo ci) {
-        if (isHidden || minecraft.gui.hud.getDebugOverlay().showDebugScreen()) return;
+    @Inject(method = "render", at = @At("TAIL"))
+    private void darkbot$ours(GuiGraphics g, DeltaTracker time, CallbackInfo ci) {
+        if (minecraft.options.hideGui || minecraft.getDebugOverlay().showDebugScreen()) return;
         g.nextStratum();
         Hooks.frame(g);
     }
 
-    private static void part(Part part, GuiGraphics g, Operation<Void> draw) {
+    private static void part(Part part, GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
         if (!Hooks.active()) {
-            draw.call(g);
+            draw.call(g, time);
             return;
         }
         McCanvas c = new McCanvas(g);
         if (!part.begin(c)) return;
-        draw.call(g);
+        draw.call(g, time);
         part.end(c);
     }
 
-    @WrapMethod(method = "extractBossOverlay")
-    private void darkbot$bossBar(GuiGraphics g, Operation<Void> draw) {
-        part(Features.BOSS_BAR, g, draw);
+    @WrapMethod(method = "renderBossOverlay")
+    private void darkbot$bossBar(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.BOSS_BAR, g, time, draw);
     }
 
-    @WrapMethod(method = "extractScoreboardSidebar")
-    private void darkbot$scoreboard(GuiGraphics g, Operation<Void> draw) {
-        part(Features.SCOREBOARD, g, draw);
+    @WrapMethod(method = "renderScoreboardSidebar")
+    private void darkbot$scoreboard(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.SCOREBOARD, g, time, draw);
     }
 
     @ModifyExpressionValue(
@@ -75,39 +73,39 @@ abstract class HudMixin {
     /** Many servers write their address here. */
     @ModifyArg(
         method = "displayScoreboardSidebar",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"),
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;drawString(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"),
         index = 1)
     private Component darkbot$names(Component line) {
         return Names.clean(line);
     }
 
-    @WrapMethod(method = "extractTitle")
-    private void darkbot$title(GuiGraphics g, Operation<Void> draw) {
-        part(Features.TITLE, g, draw);
+    @WrapMethod(method = "renderTitle")
+    private void darkbot$title(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.TITLE, g, time, draw);
     }
 
-    @WrapMethod(method = "extractOverlayMessage")
-    private void darkbot$actionBar(GuiGraphics g, Operation<Void> draw) {
-        part(Features.ACTION_BAR, g, draw);
+    @WrapMethod(method = "renderOverlayMessage")
+    private void darkbot$actionBar(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.ACTION_BAR, g, time, draw);
     }
 
-    @WrapMethod(method = "extractHotbarAndDecorations")
-    private void darkbot$hotbar(GuiGraphics g, Operation<Void> draw) {
-        part(Features.HOTBAR, g, draw);
+    @WrapMethod(method = "renderHotbarAndDecorations")
+    private void darkbot$hotbar(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.HOTBAR, g, time, draw);
     }
 
-    @WrapMethod(method = "extractEffects")
-    private void darkbot$effects(GuiGraphics g, Operation<Void> draw) {
-        part(Features.EFFECT_ICONS, g, draw);
+    @WrapMethod(method = "renderEffects")
+    private void darkbot$effects(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.EFFECT_ICONS, g, time, draw);
     }
 
-    @WrapMethod(method = "extractChat")
-    private void darkbot$chat(GuiGraphics g, Operation<Void> draw) {
-        part(Features.CHAT, g, draw);
+    @WrapMethod(method = "renderChat")
+    private void darkbot$chat(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        part(Features.CHAT, g, time, draw);
     }
 
-    @WrapMethod(method = "extractCrosshair")
-    private void darkbot$crosshair(GuiGraphics g, Operation<Void> draw) {
-        if (!Hooks.active() || !Features.CROSSHAIR.on()) draw.call(g);
+    @WrapMethod(method = "renderCrosshair")
+    private void darkbot$crosshair(GuiGraphics g, DeltaTracker time, Operation<Void> draw) {
+        if (!Hooks.active() || !Features.CROSSHAIR.on()) draw.call(g, time);
     }
 }

@@ -31,6 +31,6 @@ abstract class AvatarMixin {
     private boolean darkbot$own(boolean shown, Avatar who, double distance) {
         if (shown || !Hooks.active() || !Features.NAME_TAGS.on() || !Features.NAME_TAGS.own.get()) return shown;
         Minecraft mc = Minecraft.getInstance();
-        return who == mc.player && !mc.options.getCameraType().isFirstPerson() && mc.screen == null && !mc.gui.hud.isHidden();
+        return who == mc.player && !mc.options.getCameraType().isFirstPerson() && mc.screen == null && !mc.options.hideGui;
     }
 }

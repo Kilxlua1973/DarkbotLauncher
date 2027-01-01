@@ -17,7 +17,7 @@ abstract class ScreenMixin {
     public abstract boolean isInGameUi();
 
     /** Inventory and chests without the dark veil. */
-    @Inject(method = "extractTransparentBackground", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "renderTransparentBackground", at = @At("HEAD"), cancellable = true)
     private void darkbot$clear(GuiGraphics g, CallbackInfo ci) {
         if (Hooks.active() && Features.CLEAR_WINDOWS.on() && isInGameUi() && Minecraft.getInstance().level != null) ci.cancel();
     }

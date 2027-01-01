@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.entity.state.ItemEntityRenderState;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionfc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -22,7 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ItemEntityRenderer.class)
 abstract class ItemEntityMixin {
     private static final String SUBMIT =
-        "submit(Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V";
+        "submit(Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;)V";
 
     @Inject(
         method = "extractRenderState(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;F)V",
@@ -36,10 +37,10 @@ abstract class ItemEntityMixin {
         if (!Hooks.active() || !Features.ITEM_PHYSICS.on()) move.call(pose, x, y, z);
     }
 
-    @WrapOperation(method = SUBMIT, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotate(Lcom/mojang/math/Axis;F)V"))
-    private void darkbot$lie(PoseStack pose, Axis axis, float angle, Operation<Void> turn, @Local(argsOnly = true) ItemEntityRenderState state) {
+    @WrapOperation(method = SUBMIT, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;mulPose(Lorg/joml/Quaternionfc;)V"))
+    private void darkbot$lie(PoseStack pose, Quaternionfc way, Operation<Void> turn, @Local(argsOnly = true) ItemEntityRenderState state) {
         if (!Hooks.active() || !Features.ITEM_PHYSICS.on()) {
-            turn.call(pose, axis, angle);
+            turn.call(pose, way);
             return;
         }
         AABB box = state.item.getModelBoundingBox();
@@ -48,9 +49,9 @@ abstract class ItemEntityMixin {
         // Several of one kind lie on each other; every thing lies in its own direction.
         float half = (float) (flat ? box.getZsize() * (0.5 + 0.75 * (state.count - 1)) : box.getYsize() / 2);
         pose.translate(0, half + 0.005f, 0);
-        turn.call(pose, Axis.YP, state.bobOffset);
-        if (!lies) turn.call(pose, Axis.XP, state.ageInTicks * 0.2f);
-        else if (flat) turn.call(pose, Axis.XP, (float) Math.PI / 2);
+        turn.call(pose, Axis.YP.rotation(state.bobOffset));
+        if (!lies) turn.call(pose, Axis.XP.rotation(state.ageInTicks * 0.2f));
+        else if (flat) turn.call(pose, Axis.XP.rotation((float) Math.PI / 2));
         Vec3 middle = box.getCenter();
         pose.translate(-middle.x, -middle.y, -middle.z);
     }

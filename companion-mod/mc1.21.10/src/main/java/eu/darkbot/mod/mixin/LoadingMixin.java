@@ -20,8 +20,8 @@ abstract class LoadingMixin extends Screen {
         super(title);
     }
 
-    @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void darkbot$tip(GuiGraphics g, CallbackInfo ci) {
+    @Inject(method = "render", at = @At("TAIL"))
+    private void darkbot$tip(GuiGraphics g, int mouseX, int mouseY, float partial, CallbackInfo ci) {
         if (!Hooks.active() || !Features.TIPS.on()) return;
         McCanvas c = new McCanvas(g);
         String line = Tips.line(System.currentTimeMillis());

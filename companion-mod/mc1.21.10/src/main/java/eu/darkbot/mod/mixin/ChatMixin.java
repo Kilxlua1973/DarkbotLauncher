@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 abstract class ChatMixin {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
-    @ModifyVariable(method = "addMessage", at = @At("HEAD"), argsOnly = true)
+    @ModifyVariable(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V", at = @At("HEAD"), argsOnly = true)
     private Component darkbot$line(Component text) {
         if (!Hooks.active()) return text;
         Component clean = Names.clean(text);
@@ -34,7 +34,7 @@ abstract class ChatMixin {
 
     /** The second number the game asks for here: how dark it is behind the lines. */
     @ModifyExpressionValue(
-        method = "extractRenderState(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V",
+        method = "render",
         at = @At(value = "INVOKE", target = "Ljava/lang/Double;floatValue()F", ordinal = 1))
     private float darkbot$clear(float dark) {
         return Hooks.active() && Features.CHAT.on() && Features.CHAT.clear.get() ? 0 : dark;

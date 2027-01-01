@@ -11,5 +11,5 @@
   "environment": "client",
   "entrypoints": { "client": ["eu.darkbot.mod.mc.DarkBotMod"] },
   "mixins": ["darkbot.mixins.json"],
-  "depends": { "fabricloader": ">=0.17.0", "minecraft": ["26.4", "26.4.1"], "java": ">=25" }
+  "depends": { "fabricloader": ">=0.17.0", "minecraft": ["1.21.10"], "java": ">=21" }
 }

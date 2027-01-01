@@ -1,14 +1,12 @@
 package eu.darkbot.mod.mixin;
 
 import com.mojang.authlib.minecraft.UserApiService;
-import com.mojang.authlib.services.signaling.MinecraftServicesSignalingService;
-import com.mojang.authlib.services.ProfileResult;
+import com.mojang.authlib.yggdrasil.ProfileResult;
 import com.mojang.realmsclient.gui.RealmsDataFetcher;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.screens.social.PlayerSocialManager;
-import net.minecraft.client.gui.screens.social.RemoteFriendListUpdateHandler;
 import net.minecraft.client.multiplayer.ProfileKeyPairManager;
 import net.minecraft.client.multiplayer.chat.report.ReportingContext;
 import net.minecraft.client.telemetry.ClientTelemetryManager;
@@ -35,13 +33,6 @@ public interface MinecraftAccess {
     @Accessor("userPropertiesFuture")
     void darkbot$properties(CompletableFuture<UserApiService.UserProperties> properties);
 
-    @Accessor("remoteFriendListUpdateHandler")
-    RemoteFriendListUpdateHandler darkbot$friendUpdates();
-
-    @Mutable
-    @Accessor("remoteFriendListUpdateHandler")
-    void darkbot$friendUpdates(RemoteFriendListUpdateHandler updates);
-
     @Mutable
     @Accessor("playerSocialManager")
     void darkbot$social(PlayerSocialManager social);
@@ -56,10 +47,6 @@ public interface MinecraftAccess {
 
     @Accessor("reportingContext")
     void darkbot$reporting(ReportingContext reporting);
-
-    @Mutable
-    @Accessor("signalingClient")
-    void darkbot$signals(MinecraftServicesSignalingService signals);
 
     @Mutable
     @Accessor("realmsDataFetcher")

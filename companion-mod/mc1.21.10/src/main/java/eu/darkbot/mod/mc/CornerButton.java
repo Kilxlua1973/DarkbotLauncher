@@ -48,7 +48,7 @@ public final class CornerButton extends AbstractWidget {
     @Override
     public boolean keyPressed(KeyEvent e) {
         InputWithModifiers key = e;
-        if (!isActive() || !isVisible() || !key.isSelection()) return false;
+        if (!isActive() || !visible || !key.isSelection()) return false;
         playDownSound(Minecraft.getInstance().getSoundManager());
         click.run();
         return true;

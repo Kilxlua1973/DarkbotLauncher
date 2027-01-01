@@ -10,6 +10,8 @@ import eu.darkbot.mod.mc.Names;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -20,13 +22,13 @@ abstract class TabListMixin {
         return Names.clean(name);
     }
 
-    @WrapMethod(method = "extractRenderState")
-    private void darkbot$list(GuiGraphics g, Operation<Void> draw) {
+    @WrapMethod(method = "render")
+    private void darkbot$list(GuiGraphics g, int width, Scoreboard scores, Objective shown, Operation<Void> draw) {
         McCanvas c = new McCanvas(g);
         if (!Hooks.active()) {
-            draw.call(g);
+            draw.call(g, width, scores, shown);
         } else if (Features.TAB_LIST.begin(c)) {
-            draw.call(g);
+            draw.call(g, width, scores, shown);
             Features.TAB_LIST.end(c);
         }
     }

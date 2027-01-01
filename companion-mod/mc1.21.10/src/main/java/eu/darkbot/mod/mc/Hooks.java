@@ -4,6 +4,7 @@ import eu.darkbot.mod.Core;
 import eu.darkbot.mod.Features;
 import eu.darkbot.mod.Keys;
 import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,7 +18,7 @@ public final class Hooks {
     static final Logger LOG = LoggerFactory.getLogger("DarkBot");
 
     /** What this version has built, apart from the displays. */
-    static final Set<String> BUILT = Set.of(
+    private static final Set<String> BUILT = Set.of(
         "crosshair", "bossbar", "scoreboard", "title", "actionbar", "tablist", "chat", "hotbar", "effecticons", "menusize", "clearwindows",
         "fullbright", "zoom", "freelook", "fov", "nofog", "sky", "time", "weather", "outline", "hitboxes", "hitcolour", "itemphysics", "glint",
         "shinypotions", "handitem", "lowfire", "lowshield", "hidearmor", "oldanimations", "nohurtcam", "particles", "nametags", "arrowtrail",
@@ -30,8 +31,15 @@ public final class Hooks {
     private static int cleanShot;
     /** The key that comes next was held down for a while and is not pressed anew. */
     private static boolean again;
+    /** How near the world is in this picture; the game asks several times for one. */
+    private static double zoom = 1;
+    private static boolean zoomed;
 
     private Hooks() {}
+
+    private static Set<String> built() {
+        return Borderless.possible() ? BUILT : BUILT.stream().filter(id -> !id.equals("borderless")).collect(Collectors.toUnmodifiableSet());
+    }
 
     /** Something went wrong that nobody of ours can do without: the game goes on without all of it. */
     private static void broken(String where, Throwable e) {
@@ -44,7 +52,7 @@ public final class Hooks {
         try {
             if (!started) {
                 started = true;
-                Core.start(new McGame(), BUILT, System.getenv(), LOG::info);
+                Core.start(new McGame(), built(), System.getenv(), LOG::info);
             }
             Core.tick();
         } catch (RuntimeException e) {
@@ -54,6 +62,7 @@ public final class Hooks {
         Core.guard(Features.HIT_COLOUR, Tints::hit);
         Core.guard(Features.GLINT, Tints::glint);
         Core.guard(Features.ARROW_TRAIL, Trail::tick);
+        Core.guard(Features.BORDERLESS, Borderless::tick);
         if (Core.game().inWorld()) Connection.playing();
     }
 
@@ -111,8 +120,17 @@ public final class Hooks {
         return cleanShot > 0;
     }
 
+    public static double zoom() {
+        if (!zoomed) {
+            zoomed = true;
+            zoom = Features.ZOOM.step(Core.passed());
+        }
+        return zoom;
+    }
+
     /** After each frame. */
     public static void frameDone() {
+        zoomed = false;
         if (cleanShot == 0 || --cleanShot != 1) return;
         Minecraft mc = Minecraft.getInstance();
         Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), text -> mc.execute(() -> mc.gui.getChat().addMessage(text)));
