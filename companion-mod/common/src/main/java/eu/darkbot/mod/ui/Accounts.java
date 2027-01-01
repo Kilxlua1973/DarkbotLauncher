@@ -48,7 +48,7 @@ public final class Accounts implements View {
         }
         List<String> words = said == null ? List.of() : ui.wrap(said, w - 16, true);
         int lines = Math.min(2, words.size());
-        float room = h - 54 - 8 * Math.max(1, lines);
+        float room = h - 56 - 10 * Math.max(1, lines);
         float off = ui.scroll("accounts", x + 8, y + 30, w - 16, room, all.size() * 27);
         for (int i = 0; i < all.size(); i++) {
             Launcher.Account a = all.get(i);
@@ -67,7 +67,7 @@ public final class Accounts implements View {
         ui.scrollEnd();
         for (int i = 0; i < lines; i++) {
             String line = i == 1 && words.size() > 2 ? String.join(" ", words.subList(1, words.size())) : words.get(i);
-            ui.small(ui.fit(line, w - 16, true), x + 8, y + h - 21 - 8 * (lines - i), bad ? t.warn() : t.good());
+            ui.small(ui.fit(line, w - 16, true), x + 8, y + h - 23 - 10 * (lines - i), bad ? t.warn() : t.good());
         }
         ui.button(Texts.of("accounts.add"), "plus", x + 8, y + h - 19, w - 16, 14, false, () -> Core.launcher().showLogin().exceptionally(e -> null));
     }

@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -85,6 +86,16 @@ public final class MenuTest implements FabricClientGameTest {
     private void picture(String name) {
         game.waitTicks(3);
         game.takeScreenshot(name);
+    }
+
+    /**
+     * What the game itself drew last. The pictures of the test are drawn in the middle of a tick, where Minecraft keeps
+     * its lines (hitboxes) for the next real one.
+     */
+    private void frame(String name) {
+        game.waitTicks(3);
+        game.runOnClient(mc -> Screenshot.grab(mc.gameDirectory, name + ".png", mc.gameRenderer.mainRenderTarget(), 1, said -> {}));
+        game.waitTicks(3);
     }
 
     private void on(Feature... features) {
@@ -370,7 +381,7 @@ public final class MenuTest implements FabricClientGameTest {
             on(Features.HITBOXES, Features.HEALTH, Features.ITEM_NAMES, Features.HIT_COLOUR, Elements.CPS, Elements.COMBO);
             game.runOnClient(mc -> Elements.REACH.set(true));
             look(0, 15);
-            picture("30-kuh");
+            frame("30-kuh");
             input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
             game.waitTicks(2);
             game.takeScreenshot("31-treffer");
@@ -453,12 +464,15 @@ public final class MenuTest implements FabricClientGameTest {
         });
         step("arrow trail", () -> {
             on(Features.ARROW_TRAIL);
+            game.runOnClient(mc -> mc.options.setCameraType(CameraType.FIRST_PERSON));
             command("item replace entity @a weapon.mainhand with minecraft:bow", "give @a minecraft:arrow 5");
-            game.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
             look(20, -15);
             input.holdMouseFor(InputConstants.MOUSE_BUTTON_RIGHT, 25);
-            game.waitTicks(4);
+            // From straight behind all dots lie in one place.
+            look(50, -10);
+            int dots = game.computeOnClient(mc -> Integer.parseInt(mc.particleEngine.countParticles()));
             game.takeScreenshot("42-pfeilspur");
+            yes(dots > 4, dots + " dots behind the arrow");
             game.waitTicks(40);
             command("item replace entity @a weapon.mainhand with minecraft:iron_sword[enchantments={\"minecraft:sharpness\":3}]");
         });
