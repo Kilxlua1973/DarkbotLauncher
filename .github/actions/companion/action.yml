@@ -1,0 +1,29 @@
+# Baut die Mod für das Menü im Spiel (companion-mod/) und legt die fertigen Dateien dorthin, wo der Launcher sie
+# einbaut. Gradle kommt direkt von gradle.org, mit fester Version und Prüfsumme.
+name: Mod für das Menü im Spiel bauen
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: |
+          21
+          25
+
+    - name: Gradle holen und prüfen
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSLO --retry 3 https://services.gradle.org/distributions/gradle-9.9.4-bin.zip
+        echo "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b  gradle-9.9.4-bin.zip" | sha256sum -c
+        unzip -q gradle-9.9.4-bin.zip
+        echo "$PWD/gradle-9.9.4/bin" >> "$GITHUB_PATH"
+
+    - name: Bauen und testen
+      shell: bash
+      run: |
+        gradle --no-daemon --console=plain -p companion-mod build
+        cp companion-mod/mc*/build/libs/darkbot-*.jar apps/launcher/src-tauri/companion/
+        rm -f apps/launcher/src-tauri/companion/*-test.jar
+        ls -l apps/launcher/src-tauri/companion

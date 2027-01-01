@@ -1,6 +1,6 @@
 [package]
 name = "dbl-loaders"
-description = "Modloader für den Darkbot Launcher: Fabric und Quilt (Versionslisten, Profile mit geprüften Bibliotheken)"
+description = "Modloader für den Darkbot Launcher: Fabric und Quilt (Profile mit geprüften Bibliotheken), Forge und NeoForge (ihre Installer)"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -17,13 +17,20 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
-tokio = { version = "=1.54.2", features = ["fs", "time", "sync", "macros"] }
+tokio = { version = "=1.54.2", features = ["fs", "io-util", "time", "rt", "sync", "macros", "process"] }
 url = "=2.5.9"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+# One launcher at a time runs an installer.
+fs4 = "=1.1.1"
 
 [dev-dependencies]
 dbl-loaders = { path = ".", features = ["test-util"] }
+dbl-java = { path = "../dbl-java" }
+dbl-launch = { path = "../dbl-launch" }
+dbl-auth = { path = "../dbl-auth" }
 tokio = { version = "=1.54.2", features = ["full"] }
 wiremock = "=0.6.5"
+sha2 = "=0.11.3"
 
 [lints]
 workspace = true

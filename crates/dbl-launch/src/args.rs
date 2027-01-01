@@ -297,6 +297,13 @@ pub fn build(input: &LaunchInput<'_>, auth: &LaunchAuth) -> LaunchResult<LaunchC
         Some(list) => args.extend(collect(Some(list), os, &features)?),
         None => args.extend(legacy_jvm(os)),
     }
+    // Forge and NeoForge sort out the original client jar by its name, `${version_name}.jar`; the
+    // patched one takes its place. Here it is called like the Minecraft version.
+    if v.jar_id() != v.id {
+        for a in args.iter_mut().filter(|a| a.starts_with("-DignoreList=")) {
+            a.push_str(&format!(",{}.jar", v.jar_id()));
+        }
+    }
     let mut log_config = None;
     if let Some(client) = v.logging.as_ref().and_then(|l| l.client.as_ref()) {
         let id = safe_id(&client.file.id).map_err(|e| LaunchError::Unsafe(e.to_string()))?;

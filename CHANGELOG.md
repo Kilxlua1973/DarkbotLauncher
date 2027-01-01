@@ -16,9 +16,15 @@
 - Skins: eigene Sammlung mit Vorschau in 3D, anziehen mit einem Klick.
 - Capes: eine eigene Seite. Aus jedem Bild wird ein Cape, auf Wunsch auch für die Flügel, oder du malst eines mit der
   Vorlage. Deine eigenen siehst im Spiel nur du; die Capes aus deinem Minecraft-Konto sehen alle.
+- DarkBot-Menü im Spiel (rechte Umschalttaste), für Minecraft 26.4, 26.4.1 und 1.21.10 mit Fabric oder Quilt: Konto
+  wechseln ohne Neustart, Anzeigen wie FPS und Tasten frei verschieben, Zoom, Helligkeit, Wegpunkte, Capes und vieles mehr.
+  Alles ist einzeln an- und ausschaltbar, das ganze Menü in den Einstellungen des Profils.
 - Oben im Fenster stehen laufende Spiele mit „Beenden“, die letzten Meldungen und dein Konto.
 - Neues Aussehen in Schwarz und Rot wie dark-bot.eu. Schrift, Startbild, Funken oder Schnee stellst du selbst ein. Das
   alte Aussehen gibt es weiter als Theme „Violett“.
+- Modloader Forge und NeoForge: beim Anlegen oder später in den Einstellungen des Profils wählen, der Launcher lädt und
+  richtet alles ein. Forge geht ab Minecraft 1.7.10, NeoForge ab 1.20.2. Übernommene Profile damit starten jetzt
+  auch.
 
 ## 0.1.3 – 2026-12-31
 
@@ -63,7 +69,7 @@ Anmelden, Version wählen, spielen. Java und Ordner richtet der Launcher selbst 
   auf dem Desktop, direkt in eine Welt oder auf einen Server starten.
 - Instanzen aus anderen Launchern übernehmen: offizieller Minecraft Launcher, Prism, PolyMC, MultiMC, CurseForge,
   Modrinth App, ATLauncher, GDLauncher und FTB App. Als eigene Kopie oder verknüpft, dann ohne zusätzlichen Platz.
-- Modloader Fabric und Quilt: beim Anlegen oder später in den Einstellungen der Instanz wählen, der Launcher lädt alles
+- Modloader Fabric und Quilt: beim Anlegen oder später in den Einstellungen des Profils wählen, der Launcher lädt alles
   Nötige. Jede Datei kommt vom offiziellen Server und wird geprüft.
 - Mit einem schon geprüften Konto startet das Spiel auch ohne Internet.
 - Live-Log mit Suche (Zugangsdaten sind immer ausgeblendet). Bei einem Absturz stehen Ursache und Lösung da; das Log

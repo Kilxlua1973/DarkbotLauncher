@@ -78,7 +78,8 @@ tasks.register('spieltest', net.fabricmc.loom.task.prod.ClientProductionRunTask)
     group = 'verification'
     mods.from gametestJar
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    jvmArgs.addAll '-Dfabric.client.gametest', '-Xmx3G'
+    // Without the last one the test world never lets the player in.
+    jvmArgs.addAll '-Dfabric.client.gametest', '-Xmx3G', '-Dfabric.client.gametest.disableNetworkSynchronizer=true'
     programArgs.addAll '--username', 'DB_Tester'
     runDir = layout.buildDirectory.dir('spieltest')
     // In German: the longer words must fit everywhere.

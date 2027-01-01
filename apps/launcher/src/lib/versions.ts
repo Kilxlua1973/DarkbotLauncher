@@ -54,6 +54,8 @@ export const installInstance = (id: string) => invoke<InstallResult>('instance_i
 export interface LoaderVersion {
   version: string;
   stable: boolean;
+  /** Forge names one for many Minecraft versions. */
+  recommended?: boolean;
 }
 
 /** No pre-release part (`0.30.0-beta.2`); a build part (`0.10.6+build.214`) does not count. */
@@ -61,9 +63,9 @@ export function isStableVersion(version: string): boolean {
   return !(version.split('+')[0] ?? '').includes('-');
 }
 
-/** Default loader version: the newest stable one, else the newest. */
+/** Default loader version: the one its makers recommend, else the newest stable one, else the newest. */
 export function defaultLoaderVersion(list: LoaderVersion[]): string {
-  return (list.find((v) => v.stable) ?? list[0])?.version ?? '';
+  return (list.find((v) => v.recommended) ?? list.find((v) => v.stable) ?? list[0])?.version ?? '';
 }
 
 /** Loader versions for a Minecraft version, newest first. */

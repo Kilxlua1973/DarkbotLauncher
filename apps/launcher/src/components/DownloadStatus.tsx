@@ -45,13 +45,16 @@ export function DownloadStatus({ named = false }: Props) {
               <>
                 {named && `${name}: `}
                 {progress.phase && progress.phase !== 'game' && `${t(`versions.phase.${progress.phase}`)} `}
-                {t('versions.progressText', {
-                  percent: percent(progress),
-                  files: progress.doneFiles,
-                  total: progress.totalFiles,
-                  mb: formatMB(progress.doneBytes),
-                  totalMb: formatMB(progress.totalBytes),
-                })}
+                {/* Forge and NeoForge: first their files, then the steps of their installer. */}
+                {progress.phase === 'loader' && progress.totalBytes === 0
+                  ? t('versions.stepsText', { step: Math.min(progress.doneFiles + 1, progress.totalFiles), total: progress.totalFiles })
+                  : t('versions.progressText', {
+                      percent: percent(progress),
+                      files: progress.doneFiles,
+                      total: progress.totalFiles,
+                      mb: formatMB(progress.doneBytes),
+                      totalMb: formatMB(progress.totalBytes),
+                    })}
                 {progress.failedFiles > 0 && ` · ${t('versions.failedFiles', { count: progress.failedFiles })}`}
               </>
             ) : (

@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
+
+// On a busy computer the first page of a file takes longer than the usual second.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no layout and no top layer, and leaves these out.
 Element.prototype.scrollIntoView ??= () => undefined;

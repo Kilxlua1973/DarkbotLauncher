@@ -6,7 +6,7 @@ use std::path::Path;
 
 use dbl_core::paths::DataDirs;
 use dbl_download::plan::{plan_assets, plan_version, UrlPolicy};
-use dbl_download::version::VersionJson;
+use dbl_download::version::{LoaderFile, VersionJson};
 use dbl_download::{DownloadError, Os};
 
 fn load(name: &str) -> VersionJson {
@@ -92,4 +92,45 @@ fn assets_einmal_je_hash() {
 
     let bad = dbl_download::assets::AssetIndex::parse(r#"{"objects":{"x":{"hash":"../../x","size":1}}}"#).unwrap();
     assert!(plan_assets(&bad, &dirs(), "https://resources.download.minecraft.net").is_err());
+}
+
+/// Forge: the patched game has no address, further files of the installer do.
+#[test]
+fn files_a_loader_makes_are_not_loaded_but_its_others_are() {
+    let mut v = load("26.4.1-gekuerzt.json");
+    let before = plan_version(&v, &dirs(), &LINUX, UrlPolicy::Official).unwrap().tasks.len();
+    v.libraries.push(
+        serde_json::from_value(serde_json::json!({
+            "name": "net.minecraftforge:forge:26.4.1-68.0.4:client",
+            "downloads": { "artifact": {
+                "path": "net/minecraftforge/forge/26.4.1-68.0.4/forge-26.4.1-68.0.4-client.jar",
+                "url": "", "sha1": "f665d229b83c07c8dea0ea784d7de6c609c7ce2d", "size": 1
+            } }
+        }))
+        .unwrap(),
+    );
+    let file = |path: &str, url: Option<&str>, sha1: Option<&str>| LoaderFile {
+        path: path.into(),
+        sha1: sha1.map(Into::into),
+        size: None,
+        url: url.map(Into::into),
+    };
+    let sha = "029250575d3aa2cf80b56dffb66238a1eeaea2ac";
+    let maven = "https://maven.minecraftforge.net/net/x/a.jar";
+    v.loader_files = vec![file("net/x/made.jar", None, None), file("net/x/a.jar", Some(maven), Some(sha))];
+    let plan = plan_version(&v, &dirs(), &LINUX, UrlPolicy::Official).unwrap();
+    assert_eq!(plan.tasks.len(), before + 1);
+    let task = plan.tasks.iter().find(|t| t.urls == [maven]).unwrap();
+    assert_eq!(task.dest, dirs().libraries().join("net/x/a.jar"));
+    assert_eq!(task.sha1.as_deref(), Some(sha));
+
+    for bad in [
+        file("net/x/a.jar", Some(maven), None),
+        file("../a.jar", Some(maven), Some(sha)),
+        file("net/x/a.jar", Some("https://evil.example/a.jar"), Some(sha)),
+    ] {
+        v.loader_files = vec![bad];
+        let err = plan_version(&v, &dirs(), &LINUX, UrlPolicy::Official).unwrap_err();
+        assert!(matches!(err, DownloadError::Unsafe(_)), "{err:?}");
+    }
 }

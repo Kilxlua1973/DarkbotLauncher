@@ -20,8 +20,15 @@ const OFFICIAL_HOSTS: [&str; 2] = [".mojang.com", ".minecraft.net"];
 
 /// The official servers of the mod loaders (exact host names): their version lists and
 /// their Maven repositories with the loader libraries.
-pub const LOADER_HOSTS: [&str; 4] =
-    ["meta.fabricmc.net", "maven.fabricmc.net", "meta.quiltmc.org", "maven.quiltmc.org"];
+pub const LOADER_HOSTS: [&str; 7] = [
+    "meta.fabricmc.net",
+    "maven.fabricmc.net",
+    "meta.quiltmc.org",
+    "maven.quiltmc.org",
+    "files.minecraftforge.net",
+    "maven.minecraftforge.net",
+    "maven.neoforged.net",
+];
 
 /// Mojang server, or one of the mod loaders' own servers ([`LOADER_HOSTS`]), over HTTPS.
 pub fn is_allowed_url(url: &str) -> bool {
@@ -143,7 +150,8 @@ pub fn plan_version(v: &VersionJson, dirs: &DataDirs, os: &Os, policy: UrlPolicy
             // Without any download information (rare at Mojang): nothing to load.
             continue;
         };
-        if let Some(a) = &downloads.artifact {
+        // Without an address: from the installer of a loader, nothing to load.
+        if let Some(a) = downloads.artifact.as_ref().filter(|a| !a.url.is_empty()) {
             plan.tasks.push(artifact_task(a, libs.join(library_artifact_path(lib, a)?), policy)?);
         }
         // Alte Versionen: native Bibliothek als „Klassifikator“ (z. B. natives-windows-64).
@@ -155,6 +163,13 @@ pub fn plan_version(v: &VersionJson, dirs: &DataDirs, os: &Os, policy: UrlPolicy
                 plan.tasks.push(artifact_task(a, dest, policy)?);
             }
         }
+    }
+
+    for f in &v.loader_files {
+        let Some(url) = f.url.as_ref().filter(|u| !u.is_empty()) else { continue };
+        let sha1 = f.sha1.as_deref().and_then(|s| normalize_sha1(s).ok());
+        let sha1 = sha1.ok_or_else(|| DownloadError::Unsafe(format!("Prüfsumme fehlt bei {}", f.path)))?;
+        plan.tasks.push(Task::new(checked(url, policy)?, libs.join(safe_relative(&f.path)?), Some(sha1), f.size));
     }
 
     if let Some(file) = v.logging.as_ref().and_then(|l| l.client.as_ref()).map(|c| &c.file) {
@@ -227,6 +242,10 @@ mod tests {
         assert!(!is_allowed_url("http://maven.fabricmc.net/x.jar"), "https only");
         assert!(!is_allowed_url("https://evil.maven.fabricmc.net/x.jar"), "exact host names");
         assert!(!is_allowed_url("https://maven.fabricmc.net.evil.example/x.jar"));
+        for ok in ["maven.minecraftforge.net", "files.minecraftforge.net", "maven.neoforged.net"] {
+            assert!(is_allowed_url(&format!("https://{ok}/x.jar")), "{ok}");
+        }
+        assert!(!is_allowed_url("https://minecraftforge.net/x") && !is_allowed_url("https://neoforged.net/x"));
         assert!(!is_official_url("https://evilmojang.com/x"));
     }
 

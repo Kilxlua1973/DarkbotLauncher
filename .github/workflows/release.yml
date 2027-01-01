@@ -68,8 +68,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release.mjs draft
 
+  # Das Menü im Spiel: eine Mod je Minecraft-Version, steckt im Launcher (companion-mod/).
+  companion:
+    name: Mod für das Menü im Spiel
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/companion
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: companion
+          path: apps/launcher/src-tauri/companion/*.jar
+          if-no-files-found: error
+
   build:
-    needs: create-release
+    needs: [create-release, companion]
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -95,8 +110,15 @@ jobs:
     env:
       HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && vars.DBL_UPDATER_PUBKEY != '' }}
       HAS_WIN_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      # Fehlt eine davon, bricht der Bau ab (src-tauri/build.rs).
+      DARKBOT_COMPANION: 26.4 1.21.10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: companion
+          path: apps/launcher/src-tauri/companion
 
       - name: Systembibliotheken für Tauri (Linux)
         if: runner.os == 'Linux'

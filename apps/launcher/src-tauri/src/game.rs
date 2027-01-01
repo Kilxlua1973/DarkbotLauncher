@@ -216,7 +216,7 @@ pub struct InstanceView {
     id: String,
     name: String,
     minecraft: String,
-    /// `vanilla`, `fabric`, … (vanilla, Fabric and Quilt can start)
+    /// `vanilla`, `fabric`, … (vanilla, Fabric, Quilt, Forge and NeoForge can start)
     loader: &'static str,
     loader_version: Option<String>,
     favorite: bool,
@@ -324,6 +324,8 @@ pub async fn instance_create(
         None => Loader::Vanilla,
         Some(NewLoader { kind: LoaderKind::Fabric, version }) => Loader::Fabric { version },
         Some(NewLoader { kind: LoaderKind::Quilt, version }) => Loader::Quilt { version },
+        Some(NewLoader { kind: LoaderKind::Forge, version }) => Loader::Forge { version },
+        Some(NewLoader { kind: LoaderKind::NeoForge, version }) => Loader::NeoForge { version },
     };
     let extras = extras.unwrap_or_default();
     let mut inst = Instance::new(name.trim(), version.trim(), now());
@@ -511,7 +513,7 @@ async fn prepare_launch(
     })
     .await
     .map_err(blocking_err)??;
-    // Vanilla: the Minecraft version; Fabric/Quilt: their profile merged with it.
+    // Vanilla: the Minecraft version; the mod loaders: their profile merged with it.
     let version_id = Target::of(&inst)?.version_id();
     let dirs = state.dirs.clone();
     let d = dirs.clone();
