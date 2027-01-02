@@ -1,6 +1,7 @@
 //! Tauri commands for skins and capes. The collection is only on this computer:
 //! `skins/<id>.png` and their names in `skins/skins.json`. What the account wears is at Minecraft.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -31,14 +32,25 @@ pub struct Skin {
     texture: Option<String>,
 }
 
+struct Own {
+    /// Always the same, so that none of them can be in the collection twice.
+    id: Uuid,
+    name: &'static str,
+    png: &'static [u8],
+}
+
+const fn own(id: u128, name: &'static str, png: &'static [u8]) -> Own {
+    Own { id: Uuid::from_u128(id), name, png }
+}
+
 /// Our own ones: with these the collection starts (see `branding/scripts/skin.mjs`).
 /// New ones go to the end, `OWN_BEFORE` stays as it is.
-const OWN: [(&str, &[u8]); 5] = [
-    ("DarkBot", include_bytes!("../../src/assets/skins/darkbot.png")),
-    ("Asche", include_bytes!("../../src/assets/skins/asche.png")),
-    ("Glut", include_bytes!("../../src/assets/skins/glut.png")),
-    ("Knochen", include_bytes!("../../src/assets/skins/knochen.png")),
-    ("Ritter", include_bytes!("../../src/assets/skins/ritter.png")),
+const OWN: [Own; 5] = [
+    own(0xdb1d_0000_0000_4000_8000_0000_0000_0001, "DarkBot", include_bytes!("../../src/assets/skins/darkbot.png")),
+    own(0xdb1d_0000_0000_4000_8000_0000_0000_0002, "Asche", include_bytes!("../../src/assets/skins/asche.png")),
+    own(0xdb1d_0000_0000_4000_8000_0000_0000_0003, "Glut", include_bytes!("../../src/assets/skins/glut.png")),
+    own(0xdb1d_0000_0000_4000_8000_0000_0000_0004, "Knochen", include_bytes!("../../src/assets/skins/knochen.png")),
+    own(0xdb1d_0000_0000_4000_8000_0000_0000_0005, "Ritter", include_bytes!("../../src/assets/skins/ritter.png")),
 ];
 /// So many of them had a collection from before `own.txt` was written.
 const OWN_BEFORE: usize = 4;
@@ -64,11 +76,35 @@ fn io(e: impl std::fmt::Display) -> CommandError {
     err("CONTENT_IO", e.to_string())
 }
 
+/// `skins.json` as it is, also with skins whose picture is missing right now. None: there is none yet.
+fn read(dir: &Path) -> std::io::Result<Option<Vec<Skin>>> {
+    match std::fs::read(dir.join("skins.json")) {
+        Ok(text) => Ok(Some(serde_json::from_slice(&text)?)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// What the page shows.
 fn load(dir: &Path) -> Vec<Skin> {
-    let all: Vec<Skin> =
-        std::fs::read(dir.join("skins.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let all = read(dir).inspect_err(|e| log::warn!("Skin-Sammlung: {e}")).ok().flatten().unwrap_or_default();
     // Somebody took the file away.
     all.into_iter().filter(|s| dir.join(format!("{}.png", s.id)).is_file()).collect()
+}
+
+/// The list to change and [`save`]. One that cannot be read never gets overwritten: damaged, it is put aside,
+/// and if something only holds the file right now, this fails.
+fn to_change(dir: &Path) -> Result<Vec<Skin>, CommandError> {
+    match read(dir) {
+        Ok(all) => Ok(all.unwrap_or_default()),
+        Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => {
+            log::warn!("Skin-Sammlung beschädigt: {e}");
+            std::fs::rename(dir.join("skins.json"), dir.join(format!("skins-{}.broken.json", Uuid::new_v4())))
+                .map_err(io)?;
+            Ok(Vec::new())
+        }
+        Err(e) => Err(io(e)),
+    }
 }
 
 fn save(dir: &Path, all: &[Skin]) -> Result<(), CommandError> {
@@ -82,23 +118,49 @@ fn plain_name(name: &str) -> String {
     Some(name.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Skin".into())
 }
 
-/// The collection, with each of our own skins put in once. `own.txt` says how many of them it already got.
+/// The collection, with each of our own skins put in once.
 fn list(dir: &Path) -> Result<Vec<Skin>, CommandError> {
-    static OWN_ONCE: Mutex<()> = Mutex::new(());
-    let _guard = OWN_ONCE.lock().unwrap_or_else(PoisonError::into_inner);
-    let given = dir.join("own.txt");
-    let had = match std::fs::read_to_string(&given) {
-        Ok(text) => text.trim().parse().unwrap_or(OWN.len()),
-        Err(_) if dir.join("skins.json").exists() => OWN_BEFORE,
-        Err(_) => 0,
-    };
-    if had < OWN.len() {
-        for (name, png) in OWN[had..].iter().rev() {
-            add(dir, png, name, SkinModel::Classic, None)?;
+    if let Err(e) = add_own(dir) {
+        // Looking at what is there works without it. Only the very first time there is nothing to show.
+        log::warn!("Eigene Skins: {} ({})", e.code, e.message);
+        if !dir.join("skins.json").exists() {
+            return Err(e);
         }
-        std::fs::write(&given, OWN.len().to_string()).map_err(io)?;
     }
     Ok(load(dir))
+}
+
+/// `own.txt` says how many of them the collection already got: whoever deletes one does not want it back.
+fn add_own(dir: &Path) -> Result<(), CommandError> {
+    let _guard = locked();
+    let given = dir.join("own.txt");
+    let all = read(dir).map_err(io)?;
+    let had = match std::fs::read_to_string(&given) {
+        Ok(text) => text.trim().parse().unwrap_or(OWN.len()),
+        Err(e) if e.kind() == ErrorKind::NotFound => all.as_ref().map_or(0, |_| OWN_BEFORE),
+        Err(e) => return Err(io(e)),
+    };
+    if had >= OWN.len() {
+        return Ok(());
+    }
+    let all = all.unwrap_or_default();
+    let new: Vec<&Own> = OWN[had..].iter().filter(|o| all.iter().all(|s| s.id != o.id)).collect();
+    if !new.is_empty() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+        for o in &new {
+            std::fs::write(dir.join(format!("{}.png", o.id)), o.png).map_err(io)?;
+        }
+        let skin = |o: &&Own| Skin {
+            id: o.id,
+            name: o.name.into(),
+            model: SkinModel::Classic,
+            added_at: now(),
+            texture: None,
+        };
+        // All in one go: after a stop in the middle it starts over.
+        save(dir, &new.iter().map(skin).chain(all).collect::<Vec<_>>())?;
+    }
+    std::fs::write(&given, OWN.len().to_string()).map_err(io)
 }
 
 fn add(dir: &Path, png: &[u8], name: &str, model: SkinModel, texture: Option<String>) -> Result<Skin, CommandError> {
@@ -108,8 +170,8 @@ fn add(dir: &Path, png: &[u8], name: &str, model: SkinModel, texture: Option<Str
     let _guard = locked();
     std::fs::create_dir_all(dir).map_err(io)?;
     let skin = Skin { id: Uuid::new_v4(), name: plain_name(name), model, added_at: now(), texture };
+    let mut all = to_change(dir)?;
     std::fs::write(dir.join(format!("{}.png", skin.id)), png).map_err(io)?;
-    let mut all = load(dir);
     all.insert(0, skin.clone());
     save(dir, &all)?;
     Ok(skin)
@@ -166,7 +228,7 @@ pub async fn skin_wear(
 
 fn remember(dir: &Path, id: Uuid, texture: Option<String>) -> Result<(), CommandError> {
     let _guard = locked();
-    let mut all = load(dir);
+    let mut all = to_change(dir)?;
     if let Some(skin) = all.iter_mut().find(|s| s.id == id) {
         skin.texture = texture;
     }
@@ -250,7 +312,7 @@ pub async fn skin_change(
     let dir = folder(state.dirs());
     blocking(move || {
         let _guard = locked();
-        let mut all = load(&dir);
+        let mut all = to_change(&dir)?;
         if let Some(skin) = all.iter_mut().find(|s| s.id == id) {
             skin.name = name.map_or_else(|| skin.name.clone(), |n| plain_name(&n));
             skin.model = model.unwrap_or(skin.model);
@@ -270,7 +332,7 @@ pub async fn skin_delete(state: State<'_, GameState>, id: Uuid) -> Result<(), Co
     let (dir, trash) = (folder(state.dirs()), trash(state.dirs()));
     blocking(move || {
         let _guard = locked();
-        let mut all = load(&dir);
+        let mut all = to_change(&dir)?;
         std::fs::create_dir_all(&trash).map_err(io)?;
         std::fs::rename(dir.join(format!("{id}.png")), trash.join(format!("{id}.png"))).map_err(io)?;
         all.retain(|s| s.id != id);
@@ -287,8 +349,9 @@ pub async fn skin_restore(state: State<'_, GameState>, skin: Skin) -> Result<(),
 
 fn restore(dir: &Path, trash: &Path, skin: Skin) -> Result<(), CommandError> {
     let _guard = locked();
-    let mut all = load(dir);
+    let mut all = to_change(dir)?;
     std::fs::rename(trash.join(format!("{}.png", skin.id)), dir.join(format!("{}.png", skin.id))).map_err(io)?;
+    all.retain(|s| s.id != skin.id);
     all.push(Skin { name: plain_name(&skin.name), ..skin });
     all.sort_by_key(|s| std::cmp::Reverse(s.added_at));
     save(dir, &all)
@@ -344,6 +407,69 @@ mod tests {
         assert_eq!(names(list(&dir).unwrap()), ["Ritter"]);
         save(&dir, &[]).unwrap();
         assert!(list(&dir).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_old_collection_survives() {
+        let dir = std::env::temp_dir().join(format!("dbl-app-skins-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let names = || list(&dir).unwrap().into_iter().map(|s| s.name).collect::<Vec<_>>();
+        let (json, given) = (dir.join("skins.json"), dir.join("own.txt"));
+        let a = add(&dir, OWN[0].png, "A", SkinModel::Slim, None).unwrap();
+        let b = add(&dir, OWN[1].png, "B", SkinModel::Classic, None).unwrap();
+
+        // `own.txt` cannot be written: no error, no second knight.
+        std::fs::create_dir(&given).unwrap();
+        assert_eq!([names(), names()], [["B", "A"], ["B", "A"]]);
+        std::fs::remove_dir(&given).unwrap();
+        // The picture of A is away for a moment, just when the knight comes.
+        let (pic, away) = (dir.join(format!("{}.png", a.id)), dir.join("away"));
+        std::fs::rename(&pic, &away).unwrap();
+        assert_eq!(names(), ["Ritter", "B"]);
+        std::fs::rename(&away, &pic).unwrap();
+        assert_eq!(names(), ["Ritter", "B", "A"]);
+        // Written, but it stopped before `own.txt`.
+        std::fs::remove_file(&given).unwrap();
+        assert_eq!([names().len(), names().len()], [3, 3]);
+
+        // Damaged: looking changes nothing, and adding puts it aside.
+        std::fs::remove_file(&given).unwrap();
+        let good = std::fs::read(&json).unwrap();
+        for bad in [&good[..good.len() / 2], b"", b"{}"] {
+            std::fs::write(&json, bad).unwrap();
+            assert!(names().is_empty());
+            assert_eq!(std::fs::read(&json).unwrap(), bad);
+            assert!(!given.exists());
+        }
+        std::fs::write(&json, &good[..40]).unwrap();
+        add(&dir, OWN[2].png, "C", SkinModel::Classic, None).unwrap();
+        let broken: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|f| f.ok().map(|f| f.path()))
+            .filter(|p| p.to_string_lossy().ends_with(".broken.json"))
+            .collect();
+        assert_eq!(broken.len(), 1);
+        assert_eq!(std::fs::read(&broken[0]).unwrap(), &good[..40]);
+        assert!(dir.join(format!("{}.png", b.id)).is_file());
+        // Something holds the list: nothing is written, adding says so.
+        std::fs::remove_file(&json).unwrap();
+        std::fs::create_dir(&json).unwrap();
+        assert!(names().is_empty());
+        assert_eq!(add(&dir, OWN[2].png, "D", SkinModel::Classic, None).unwrap_err().code, "CONTENT_IO");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_first_start_that_stops_starts_over() {
+        let dir = std::env::temp_dir().join(format!("dbl-app-skins-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // The list cannot be written: its temporary name is taken by a folder.
+        std::fs::create_dir_all(dir.join("skins.json.tmp")).unwrap();
+        assert_eq!(list(&dir).unwrap_err().code, "CONTENT_IO");
+        std::fs::remove_dir(dir.join("skins.json.tmp")).unwrap();
+        assert_eq!(list(&dir).unwrap().len(), OWN.len());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), OWN.len() + 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
