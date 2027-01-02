@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- Neuer Skin „Ritter“ in Schwarz und Rot. Er liegt einmal in deiner Skin-Sammlung, auch wenn du den Launcher schon hast.
+
 ## 0.2.2 – 2027-01-01
 
 - Auf der Startseite steht über „Spielen“, welche Mods im gewählten Profil dabei sind, mit ihren Bildern. Ein Klick zeigt

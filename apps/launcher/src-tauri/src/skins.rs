@@ -32,12 +32,16 @@ pub struct Skin {
 }
 
 /// Our own ones: with these the collection starts (see `branding/scripts/skin.mjs`).
-const OWN: [(&str, &[u8]); 4] = [
+/// New ones go to the end, `OWN_BEFORE` stays as it is.
+const OWN: [(&str, &[u8]); 5] = [
     ("DarkBot", include_bytes!("../../src/assets/skins/darkbot.png")),
     ("Asche", include_bytes!("../../src/assets/skins/asche.png")),
     ("Glut", include_bytes!("../../src/assets/skins/glut.png")),
     ("Knochen", include_bytes!("../../src/assets/skins/knochen.png")),
+    ("Ritter", include_bytes!("../../src/assets/skins/ritter.png")),
 ];
+/// So many of them had a collection from before `own.txt` was written.
+const OWN_BEFORE: usize = 4;
 
 /// One change of the list at a time.
 static LIST: Mutex<()> = Mutex::new(());
@@ -78,12 +82,21 @@ fn plain_name(name: &str) -> String {
     Some(name.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Skin".into())
 }
 
-/// The collection, on the very first look with our own skins in it.
+/// The collection, with each of our own skins put in once. `own.txt` says how many of them it already got.
 fn list(dir: &Path) -> Result<Vec<Skin>, CommandError> {
-    if !dir.join("skins.json").exists() {
-        for (name, png) in OWN.iter().rev() {
+    static OWN_ONCE: Mutex<()> = Mutex::new(());
+    let _guard = OWN_ONCE.lock().unwrap_or_else(PoisonError::into_inner);
+    let given = dir.join("own.txt");
+    let had = match std::fs::read_to_string(&given) {
+        Ok(text) => text.trim().parse().unwrap_or(OWN.len()),
+        Err(_) if dir.join("skins.json").exists() => OWN_BEFORE,
+        Err(_) => 0,
+    };
+    if had < OWN.len() {
+        for (name, png) in OWN[had..].iter().rev() {
             add(dir, png, name, SkinModel::Classic, None)?;
         }
+        std::fs::write(&given, OWN.len().to_string()).map_err(io)?;
     }
     Ok(load(dir))
 }
@@ -322,8 +335,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dbl-app-skins-own-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let names = |all: Vec<Skin>| all.into_iter().map(|s| s.name).collect::<Vec<_>>();
-        assert_eq!(names(list(&dir).unwrap()), ["DarkBot", "Asche", "Glut", "Knochen"]);
+        assert_eq!(names(list(&dir).unwrap()), ["DarkBot", "Asche", "Glut", "Knochen", "Ritter"]);
         // Only once: whoever deletes them does not want them back.
+        save(&dir, &[]).unwrap();
+        assert!(list(&dir).unwrap().is_empty());
+        // A collection from before the knight gets him, and nothing else, once.
+        std::fs::remove_file(dir.join("own.txt")).unwrap();
+        assert_eq!(names(list(&dir).unwrap()), ["Ritter"]);
         save(&dir, &[]).unwrap();
         assert!(list(&dir).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
