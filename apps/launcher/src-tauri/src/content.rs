@@ -15,6 +15,7 @@ use dbl_core::paths::DataDirs;
 use dbl_download::hash::sha512_file;
 use dbl_download::{Cancel, Downloader, Task};
 use dbl_instances::KEEP_FREE;
+use dbl_loaders::{LoaderKind, LoaderVersion};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
@@ -189,6 +190,13 @@ fn loader_too_old(loader: &Loader, items: &[Item]) -> Option<LoaderTooOld> {
     let needs = needy.iter().filter_map(|i| i.meta.min_loader.as_ref()).max_by(|a, b| compare_versions(a, b))?.clone();
     let needed_by = needy.iter().map(|i| i.meta.name.clone().unwrap_or_else(|| i.file.clone())).collect();
     Some(LoaderTooOld { has: has.clone(), needs, needed_by })
+}
+
+/// The newest finished Fabric Loader, if these mods need a newer one than `loader` and it is enough for them.
+fn better_loader(loader: &Loader, items: &[Item], versions: &[LoaderVersion]) -> Option<Loader> {
+    let needs = loader_too_old(loader, items)?.needs;
+    let newest = versions.iter().find(|v| v.stable)?.version.clone();
+    (!dbl_loaders::compare_versions(&newest, &needs).is_lt()).then_some(Loader::Fabric { version: newest })
 }
 
 fn view(place: &Place) -> ContentView {
@@ -769,7 +777,7 @@ pub async fn pack_import(
 ) -> Result<InstanceView, CommandError> {
     let path = PathBuf::from(path);
     let _busy = state.begin_copy(Uuid::new_v4())?;
-    let done = downloads.alone(&app, |cancel| build_pack(&app, &state, &content, path, None, cancel)).await;
+    let done = downloads.alone(&app, |cancel| build_pack(&app, &state, &downloads, &content, path, None, cancel)).await;
     finish_pack(&app, noted("Modpack importieren", done)?)
 }
 
@@ -798,7 +806,7 @@ pub async fn pack_install(
         let staging = Staging::new(state.dirs());
         let path = staging.0.join("paket.mrpack");
         content.fetch(&app, vec![plan::task(plan::checked(file)?, path.clone())], cancel.clone()).await?;
-        build_pack(&app, &state, &content, path, Some(version.clone()), cancel).await
+        build_pack(&app, &state, &downloads, &content, path, Some(version.clone()), cancel).await
     };
     let done = downloads.alone(&app, job).await;
     finish_pack(&app, noted("Modpack laden", done)?)
@@ -814,6 +822,7 @@ fn finish_pack(app: &AppHandle, inst: Instance) -> Result<InstanceView, CommandE
 async fn build_pack(
     app: &AppHandle,
     state: &GameState,
+    downloads: &DownloadsState,
     content: &ContentState,
     path: PathBuf,
     version: Option<Version>,
@@ -850,8 +859,23 @@ async fn build_pack(
     })
     .await?;
     content.fetch(app, pack.tasks(&dir), cancel.clone()).await?;
+    let mods_dir = dir.join(Kind::Mod.folder());
     let (p, d) = (path, dir);
     blocking(move || Ok(pack::unpack(&p, &d)?)).await?;
+    if cancel.is_cancelled() {
+        return Err(err("cancelled", "Abgebrochen."));
+    }
+    // Some packs name a Fabric Loader that is too old for their own mods: the game would not start. If the list
+    // cannot be loaded now, the pack's own stays and the list of mods tells it.
+    let loader = inst.game.loader.clone();
+    let items = blocking(move || Ok(mods::list(&mods_dir, Kind::Mod, loader_name(&loader), None))).await?;
+    if loader_too_old(&inst.game.loader, &items).is_some() {
+        let found = downloads.loaders()?.versions(LoaderKind::Fabric, &pack.minecraft, &cancel).await;
+        if let Some(better) = found.ok().and_then(|list| better_loader(&inst.game.loader, &items, &list)) {
+            log::info!("Modpack: {:?} reicht den Mods nicht, genommen wird {better:?}", inst.game.loader);
+            inst.game.loader = better;
+        }
+    }
     if cancel.is_cancelled() {
         return Err(err("cancelled", "Abgebrochen."));
     }
@@ -984,6 +1008,16 @@ mod tests {
         assert_eq!((found.has.as_str(), found.needs.as_str()), ("0.19.2", "0.19.10"));
         assert_eq!(found.needed_by, ["kotlin.jar", "lampe.jar"]);
         assert_eq!(loader_too_old(&fabric("0.20.1"), &mods), None);
+        // A new profile from a modpack takes the newest finished one, if that is enough.
+        let list = |all: &[(&str, bool)]| -> Vec<LoaderVersion> {
+            let one = |&(v, stable): &(&str, bool)| LoaderVersion { version: v.into(), stable, recommended: false };
+            all.iter().map(one).collect()
+        };
+        let known = list(&[("0.21.0-beta.1", false), ("0.20.1", true), ("0.19.10", true)]);
+        assert_eq!(better_loader(&fabric("0.19.2"), &mods, &known), Some(fabric("0.20.1")));
+        assert_eq!(better_loader(&fabric("0.19.10"), &mods, &known), None, "what is enough stays");
+        assert_eq!(better_loader(&fabric("0.19.2"), &mods, &list(&[("0.19.5", true)])), None, "would not help");
+        assert_eq!(better_loader(&fabric("0.19.2"), &mods, &[]), None);
         // Quilt counts differently; it judges itself.
         assert_eq!(loader_too_old(&Loader::Quilt { version: "0.1.0".into() }, &mods), None);
     }

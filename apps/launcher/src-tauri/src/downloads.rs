@@ -85,7 +85,7 @@ impl DownloadsState {
         self.java.clone().map_err(|message| CommandError { code: "error", message })
     }
 
-    fn loaders(&self) -> Result<Arc<LoaderClient>, CommandError> {
+    pub fn loaders(&self) -> Result<Arc<LoaderClient>, CommandError> {
         self.loaders.clone().map_err(|message| CommandError { code: "error", message })
     }
 }

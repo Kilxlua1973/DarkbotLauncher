@@ -11,7 +11,9 @@ export function useGameErrorText() {
     if (isCommandError(e)) {
       for (const prefix of ['launchError', 'authError']) {
         const key = `${prefix}.${e.code}` as MessageKey;
-        if (key in MESSAGES.de) return t(key);
+        // „Dieses Paket geht nicht: …“ – der Grund steht hinter dem Doppelpunkt und soll nicht verloren gehen.
+        const why = e.code === 'PACK_INVALID' ? e.message.split(/: (.*)/s)[1]?.replace(/\.$/, '') : undefined;
+        if (key in MESSAGES.de) return why ? `${t(key)} ${t('pack.why', { why })}` : t(key);
       }
     }
     return errorMessage(e);

@@ -142,7 +142,47 @@ fn only_known_servers_and_only_with_a_checksum() {
     assert_eq!(change("version", &|i| i["dependencies"] = json!({ "fabric-loader": "1" })), invalid);
     assert_eq!(change("two", &|i| i["dependencies"]["forge"] = json!("1")), invalid);
     assert_eq!(change("size", &|i| i["files"][0]["fileSize"] = json!(9u64 * 1024 * 1024 * 1024)), invalid);
-    assert_eq!(change("twice", &|i| i["files"] = json!([file("mods/a.jar"), file("mods/A.jar")])), invalid);
+    let other = |path: &str| {
+        let mut f = file(path);
+        f["hashes"]["sha512"] = json!("c".repeat(128));
+        f
+    };
+    assert_eq!(change("twice", &|i| i["files"] = json!([file("mods/a.jar"), other("mods/A.jar")])), invalid);
+    assert_eq!(
+        change("twice-bad", &|i| {
+            let mut f = file("mods/a.jar");
+            f["downloads"] = json!(["https://evil.example/a.jar"]);
+            i["files"] = json!([file("mods/a.jar"), f]);
+        }),
+        invalid,
+        "a second entry is checked like every other one"
+    );
+}
+
+#[test]
+fn the_same_file_listed_twice_is_loaded_once() {
+    let mut big = file("mods/A.jar");
+    big["hashes"]["sha512"] = json!("B".repeat(128));
+    let path = save("same", &index(vec![file("mods/a.jar"), file("mods/b.jar"), file("mods/a.jar"), big]), &[]);
+    let pack = read(&path).unwrap();
+    assert_eq!(
+        pack.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+        [PathBuf::from("mods").join("a.jar"), PathBuf::from("mods").join("b.jar")]
+    );
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A pack from this computer: DBL_TEST_PACK=/path/to/x.mrpack cargo test -p dbl-content --test pack -- --ignored
+#[test]
+#[ignore = "needs a pack"]
+fn a_pack_from_here() {
+    let path = PathBuf::from(std::env::var("DBL_TEST_PACK").unwrap());
+    let pack = read(&path).unwrap();
+    println!("{} {} {:?}: {} files, {} bytes", pack.name, pack.minecraft, pack.loader, pack.files.len(), pack.bytes);
+    let game = std::env::temp_dir().join(format!("dbl-pack-here-{}", std::process::id()));
+    std::fs::create_dir_all(&game).unwrap();
+    println!("unpacked: {}", unpack(&path, &game).unwrap());
+    std::fs::remove_dir_all(&game).unwrap();
 }
 
 #[test]

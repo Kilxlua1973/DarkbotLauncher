@@ -152,7 +152,7 @@ pub fn read(path: &Path) -> ContentResult<Pack> {
         return Err(bad("zu viele Dateien"));
     }
     let mut files = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for f in index.files {
         if f.env.as_ref().and_then(|e| e.client.as_deref()) == Some("unsupported") {
             continue;
@@ -165,9 +165,13 @@ pub fn read(path: &Path) -> ContentResult<Pack> {
         if f.downloads.is_empty() || !f.downloads.iter().all(|u| is_allowed(u)) {
             return Err(bad(format!("„{}“ kommt nicht von einer erlaubten Quelle", clean(&f.path, 80))));
         }
-        // Two entries for one file would be loaded into each other.
-        if !seen.insert(f.path.to_lowercase()) {
-            return Err(bad(format!("„{}“ steht zweimal darin", clean(&f.path, 80))));
+        // Some packs list the same file twice: once is enough. Two different files for one place would be
+        // loaded into each other.
+        if let Some(before) = seen.insert(f.path.to_lowercase(), f.hashes.sha512.to_lowercase()) {
+            if before == f.hashes.sha512.to_lowercase() {
+                continue;
+            }
+            return Err(bad(format!("„{}“ steht zweimal mit verschiedenem Inhalt darin", clean(&f.path, 80))));
         }
         unpacked = unpacked.saturating_add(f.file_size.unwrap_or(0));
         files.push(PackFile {

@@ -3,6 +3,10 @@
 ## Unveröffentlicht
 
 - Neuer Skin „Ritter“ in Schwarz und Rot. Er liegt einmal in deiner Skin-Sammlung, auch wenn du den Launcher schon hast.
+- Modpacks, in deren Liste dieselbe Datei zweimal steht, gehen jetzt. Die Datei wird einmal geladen.
+- Verlangt ein Modpack einen Fabric Loader, der für seine eigenen Mods zu alt ist, nimmt der Launcher gleich die neueste
+  fertige Version.
+- Geht ein Modpack wirklich nicht, steht der genaue Grund dabei.
 
 ## 0.2.2 – 2027-01-01
 
