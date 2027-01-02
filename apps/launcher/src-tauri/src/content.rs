@@ -870,8 +870,11 @@ async fn build_pack(
     let loader = inst.game.loader.clone();
     let items = blocking(move || Ok(mods::list(&mods_dir, Kind::Mod, loader_name(&loader), None))).await?;
     if loader_too_old(&inst.game.loader, &items).is_some() {
-        let found = downloads.loaders()?.versions(LoaderKind::Fabric, &pack.minecraft, &cancel).await;
-        if let Some(better) = found.ok().and_then(|list| better_loader(&inst.game.loader, &items, &list)) {
+        let found = match downloads.loaders() {
+            Ok(client) => client.versions(LoaderKind::Fabric, &pack.minecraft, &cancel).await.ok(),
+            Err(_) => None,
+        };
+        if let Some(better) = found.and_then(|list| better_loader(&inst.game.loader, &items, &list)) {
             log::info!("Modpack: {:?} reicht den Mods nicht, genommen wird {better:?}", inst.game.loader);
             inst.game.loader = better;
         }
