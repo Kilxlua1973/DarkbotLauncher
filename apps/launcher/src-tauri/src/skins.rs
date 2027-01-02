@@ -118,14 +118,15 @@ fn plain_name(name: &str) -> String {
     Some(name.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Skin".into())
 }
 
-/// The collection, with each of our own skins put in once.
+/// The collection, with each of our own skins put in once. One that cannot be read must not look like an empty one.
 fn list(dir: &Path) -> Result<Vec<Skin>, CommandError> {
-    if let Err(e) = add_own(dir) {
-        // Looking at what is there works without it. Only the very first time there is nothing to show.
+    let own = add_own(dir);
+    if read(dir).map_err(io)?.is_none() {
+        // The very first time, and nothing could be written.
+        own?;
+    } else if let Err(e) = own {
+        // Looking at what is there works without it.
         log::warn!("Eigene Skins: {} ({})", e.code, e.message);
-        if !dir.join("skins.json").exists() {
-            return Err(e);
-        }
     }
     Ok(load(dir))
 }
@@ -438,7 +439,7 @@ mod tests {
         let good = std::fs::read(&json).unwrap();
         for bad in [&good[..good.len() / 2], b"", b"{}"] {
             std::fs::write(&json, bad).unwrap();
-            assert!(names().is_empty());
+            assert_eq!(list(&dir).unwrap_err().code, "CONTENT_IO");
             assert_eq!(std::fs::read(&json).unwrap(), bad);
             assert!(!given.exists());
         }
@@ -455,7 +456,7 @@ mod tests {
         // Something holds the list: nothing is written, adding says so.
         std::fs::remove_file(&json).unwrap();
         std::fs::create_dir(&json).unwrap();
-        assert!(names().is_empty());
+        assert_eq!(list(&dir).unwrap_err().code, "CONTENT_IO");
         assert_eq!(add(&dir, OWN[2].png, "D", SkinModel::Classic, None).unwrap_err().code, "CONTENT_IO");
         std::fs::remove_dir_all(&dir).unwrap();
     }
